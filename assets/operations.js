@@ -393,16 +393,19 @@ function openContractConsent(e,id){
 const CONTRACT_INFO_LABELS={contractNumber:'Număr / dată contract',contractTotal:'Preț total menționat în contract (lei)',rentAmount:'Chirie sală menționată (lei)',servicesBreakdown:'Servicii distincte și tarife',vatTreatment:'TVA conform documentului',netTotal:'Total fără TVA (lei)',vatTotal:'TVA explicit (lei)',grossTotal:'Total cu TVA (lei)',rentalStart:'Închiriere · de la',rentalEnd:'Închiriere · până la',paymentTerms:'Termen de plată',priceBasis:'Baza de tarifare',unitPrice:'Tarif unitar explicit (lei)'};
 const CONTRACT_OP_STATUS={explicit:'Prevăzut în contract',partial:'Incomplet · de clarificat',missing:'Lipsește din contract',unclear:'Neconfirmat · verifică'};
 function contractOperationsHtml(plan){
- if(!plan?.length)return '<div class="suggested"><b>Nicio excepție operațională de validat.</b><p>Sarcinile evidente sunt deja în lista echipei.</p></div>';
+ const info=(plan||[]).filter(p=>p.informational),working=(plan||[]).filter(p=>!p.informational);
+ const reference=info.length?'<details class="contract-panel"><summary>Clauze informative ('+info.length+') · fără sarcini</summary>'+info.map(p=>'<div class="contract-suggestion">'+cap(({locator:'Republica',locatar:'Organizator',both:'Comună',unclear:'Parte neclară'})[p.party]||'De clarificat','amber')+'<p>'+esc(p.evidence)+'</p><small>'+(p.page?'Pagina '+p.page+' · ':'')+'Referință contractuală; fără responsabil intern sau termen implicit.</small></div>').join('')+'</details>':'';
+ plan=working;
+ if(!plan?.length)return '<div class="suggested"><b>Nicio excepție operațională de validat.</b><p>Sarcinile evidente sunt deja în lista echipei.</p></div>'+reference;
  return '<div class="contract-panel"><h4>Excepții și recomandări de validat</h4><p class="hint">Au rămas doar elementele care necesită o decizie sau o clarificare. Sarcinile evidente au fost deja atribuite. Sarcinile existente nu sunt dublate.</p>'+
  plan.slice().sort((a,b)=>Number(!!b.topic)-Number(!!a.topic)||Number(a.status==='explicit')-Number(b.status==='explicit')).map(p=>'<div class="contract-suggestion"><div class="detail-chips">'+cap(CONTRACT_OP_STATUS[p.status]||'De verificat',p.status==='explicit'?'green':p.status==='missing'?'red':'amber')+(p.party?cap(({locator:'Republica',locatar:'Organizator',both:'Comună',unclear:'Responsabilitate neclară'})[p.party]||'De clarificat','amber'):'')+(p.conditional?cap('Condițională','amber'):'')+(p.urgent&&!p.existing?cap('Urgentă · termen inițial depășit','red'):'')+'</div><b>'+esc(p.label)+'</b><p>'+esc(p.evidence||'Consultă documentul și anexele; informația nu a putut fi confirmată.')+'</p>'+(p.page?'<small>Pagina '+p.page+'</small>':'')+(p.existing?'<div class="suggested"><b>Sarcină existentă · '+esc(p.existing.state)+'</b><p>'+esc(p.existing.title)+' · '+esc(p.existing.owner||'Fără responsabil')+'</p>'+(p.evidence?'<label class="dep-choice"><input type="checkbox" data-contract-task="'+esc(p.key)+'" data-enrich="yes">Adaugă informația contractuală în nota sarcinii</label>':'')+'</div>':'<label class="dep-choice"><input type="checkbox" data-contract-task="'+esc(p.key)+'" '+(!p.owner&&!isManager()?'disabled':'')+'><b>'+esc(p.title)+'</b></label><div class="row2"><div><label>Responsabil</label><select data-contract-owner="'+esc(p.key)+'" '+(isManager()?'':'disabled')+'>'+ownerOptions(p.owner)+'</select></div><div><label>Termen propus</label><input type="date" data-contract-due="'+esc(p.key)+'" value="'+esc(p.due||'')+'" '+(isManager()?'':'disabled')+'></div></div>')+'</div>').join('')+
- '<p class="hint">Sarcinile bifate vor fi atribuite la salvarea selecției.</p>'+'</div>';
+ '<p class="hint">Sarcinile bifate vor fi atribuite la salvarea selecției.</p>'+'</div>'+reference;
 }
 function contractAutomaticHtml(a){
  if(!a)return '';
  const counts=[['Sarcini noi',a.createdCount||0],['Sarcini actualizate',a.updatedCount||0],['Deja existente',a.existingCount||0],['Urgente',a.urgentCount||0]];
  return '<details class="contract-panel contract-automatic"><summary><b>Automatizare operațională</b> · '+(a.createdCount||0)+' noi · '+(a.updatedCount||0)+' actualizate · '+(a.existingCount||0)+' existente'+(a.warnings?.length?' · ⚠':'')+'</summary><div class="contract-auto-grid">'+counts.map(([label,n])=>'<div class="suggested"><b>'+esc(n)+'</b><small>'+esc(label)+'</small></div>').join('')+'</div>'+
- (a.warnings?.length?'<div class="dependency">'+a.warnings.map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>':'')+
+ (!a.createdCount&&!a.updatedCount&&!a.warnings?.length&&a.existingCount>0?'<p class="hint">Sarcinile existente sunt păstrate. Nicio modificare operațională la această analiză.</p>':'')+
  ((a.created||[]).length?'<details><summary>Sarcini nou atribuite ('+a.created.length+')</summary>'+a.created.map(t=>'<div class="contract-auto-task"><b>'+esc(t.title)+'</b><small>'+esc(t.owner)+' · '+esc(t.due||'')+(t.urgent?' · Urgentă':'')+'</small></div>').join('')+'</details>':'')+
  ((a.updated||[]).length?'<details><summary>Sarcini actualizate ('+a.updated.length+')</summary>'+a.updated.map(t=>'<div class="contract-auto-task"><b>'+esc(t.title)+'</b><small>'+esc(t.owner)+'</small></div>').join('')+'</details>':'')+'</details>';
 }
@@ -421,6 +424,21 @@ function contractReferenceRows(fact){
 function contractTitleEquivalent(a,b){
  const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s*\(stand[ -]?up\)\s*$/i,'').replace(/\s+/g,' ').trim();
  return norm(a)===norm(b);
+}
+function contractPreselect(row,current,occupancyPairOk){
+ const blank=v=>v==null||String(v).trim()==='';
+ if(!blank(current[row.field])||!row.value||!row.evidence)return false;
+ if(row.field==='contractRef')return /\d/.test(row.value);
+ if(row.field==='contractDate')return actualDate(row.value);
+ if(['rentalStart','rentalEnd'].includes(row.field))return occupancyPairOk;
+ return false; // no inferred times, money or contractual exceptions.
+}
+function contractCriticalWarnings(warnings,automatic,context){
+ const list=[...(automatic||[]),...(warnings||[]).filter(x=>/tva|financiar|pre[tț]|sum[aă]|tarif|pl[aă]t|scaden|contract.*reprezenta|reprezenta.*contract|suprapun|neconcord|conflict|contradic|orar|program|interval|ocupare|orele|valut/i.test(x))];
+ if(context.vatUnknown&&!list.some(x=>/tva/i.test(x)))list.push('TVA neprecizat în contract. Verifică tratamentul înainte de confirmarea valorii.');
+ if(context.groupUnresolved&&!list.some(x=>/asociere financiar|mai multe reprezenta/i.test(x)))list.push('Confirmă dacă reprezentațiile sunt acoperite de același contract sau au contracte distincte.');
+ for(const mismatch of context.mismatches||[])if(!list.includes(mismatch))list.push(mismatch);
+ return [...new Set(list)];
 }
 function openContractReview(e,id,r){
  (r.events||[]).forEach(replaceEvent);mergeById(S.data.tasks,r.tasks||[]);
@@ -447,16 +465,29 @@ function openContractReview(e,id,r){
  const shownFacts=facts.filter(x=>!(x.field==='contractNumber'&&refs.length>0)&&!(x.field==='contractTotal'&&rent&&compare(rent.value,x.value)&&!facts.some(f=>f.field==='servicesBreakdown'))&&!rows.some(y=>y.field===x.field||x.field==='rentAmount'&&y.field==='valoare'&&compare(x.value,y.value)||x.field==='contractTotal'&&y.field==='valoare'&&compare(x.value,y.value)&&!facts.some(f=>f.field==='servicesBreakdown'))&&!unchanged.some(y=>y.field===x.field||x.field==='rentAmount'&&y.field==='valoare'&&compare(x.value,y.value)));
  const financeFacts=new Set(['contractTotal','rentAmount','servicesBreakdown','vatTreatment','netTotal','vatTotal','grossTotal','paymentTerms','priceBasis','unitPrice']);
  const factHtml=items=>items.length?'<div class="contract-panel"><h4>Informații contractuale</h4><p class="hint">Valori de referință; nu modifică automat evenimentul.</p>'+items.map(x=>'<div class="contract-suggestion"><b>'+esc(CONTRACT_INFO_LABELS[x.field])+'</b><p>'+esc(x.value)+'</p><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>').join('')+'</div>':'';
- const rowHtml=(x,i)=>'<div class="contract-suggestion"><label class="dep-choice"><input type="checkbox" data-contract-select="'+i+'"><b>'+esc(CONTRACT_FIELD_LABELS[x.field])+'</b></label><small>În calendar: '+esc(value(ref(x)[x.field]))+'</small><textarea rows="2" data-contract-value="'+i+'">'+esc(x.value)+'</textarea><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>';
+ const pairCompatible=!!rs&&!!re&&/^\d{2}:\d{2}$/.test(rs.value)&&/^\d{2}:\d{2}$/.test(re.value)&&rs.value!==re.value&&[rs,re].every(x=>!String(current[x.field]??'').trim()||equal(x));
+ const preselected=x=>['rentalStart','rentalEnd'].includes(x.field)?pairCompatible&&[rs,re].some(v=>!String(current[v.field]??'').trim()):contractPreselect(x,ref(x),pairCompatible);
+ const rowHtml=(x,i)=>'<div class="contract-suggestion"><label class="dep-choice"><input type="checkbox" data-contract-select="'+i+'" '+(preselected(x)?'checked':'')+'><b>'+esc(CONTRACT_FIELD_LABELS[x.field])+'</b>'+(preselected(x)?cap('Preselectat','green'):'')+'</label><small data-contract-current="'+i+'">În calendar: '+esc(value(ref(x)[x.field]))+'</small><textarea rows="2" data-contract-value="'+i+'">'+esc(x.value)+'</textarea><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>';
  const inFinance=x=>financeKeys.has(x.field)&&!['contractRef','contractDate'].includes(x.field);
  const suggestions=fin=>rows.map((x,i)=>inFinance(x)===fin?rowHtml(x,i):'').join('');
  const warnings=(r.warnings||[]).filter(x=>!x.startsWith('Mai multe reprezentații:'));
- const warningHtml=warnings.length?'<details class="dependency"><summary>Atenționări din contract ('+warnings.length+')</summary>'+warnings.map(x=>'<p>'+esc(x)+'</p>').join('')+'</details>':'';
+ const mismatches=rows.filter(x=>['data','start','sfarsit','rentalStart','rentalEnd'].includes(x.field)&&String(ref(x)[x.field]??'').trim()&&!equal(x)).map(x=>'Neconcordanță: '+CONTRACT_FIELD_LABELS[x.field]+' · calendar '+value(ref(x)[x.field])+' / contract '+x.value+'.');
+ if(rs&&re&&rs.value<re.value){
+  for(const show of candidates.length?candidates:[current]){
+   if(show.data!==current.data)continue;
+   if(show.start&&show.start<rs.value||show.sfarsit&&show.sfarsit>re.value)mismatches.push('Verifică dacă '+show.titlu+' ('+(show.start||'—')+'–'+(show.sfarsit||'—')+') este acoperit de intervalul contractual '+rs.value+'–'+re.value+'.');
+  }
+ }
+ const critical=contractCriticalWarnings(warnings,r.automatic?.warnings,{vatUnknown:facts.some(x=>x.field==='vatTreatment'&&/neprecizat|nespecificat|nu (?:este|se) preciz/i.test(x.value)),groupUnresolved:candidates.some(x=>x.id!==current.id&&(x.sharedContractId||x.id)!==rootId),mismatches});
+ const remaining=warnings.filter(x=>!critical.includes(x));
+ const criticalHtml=critical.length?'<div class="dependency"><b>De verificat înainte de salvare</b>'+critical.map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>':'';
+ const warningHtml=remaining.length?'<details class="dependency"><summary>Alte atenționări ('+remaining.length+')</summary>'+remaining.map(x=>'<p>'+esc(x)+'</p>').join('')+'</details>':'';
  const unchangedHtml=fin=>{const list=unchanged.filter(x=>inFinance(x)===fin);return list.length?'<details class="contract-panel"><summary>Deja în calendar ('+list.length+')</summary>'+list.map(x=>'<p>'+esc(CONTRACT_FIELD_LABELS[x.field])+' · '+esc(x.value)+'</p>').join('')+'</details>':'';};
  const groupHtml=candidates.length>1?'<div class="contract-panel"><h4>Un contract, o evidență financiară</h4><p>Asociază numai reprezentațiile acoperite de acest contract. Pentru contracte distincte lasă bifată doar reprezentația analizată.</p>'+candidates.map(x=>'<label class="dep-choice"><input type="checkbox" data-contract-show="'+esc(x.id)+'" '+(x.id===current.id||x.id===rootId||x.sharedContractId===rootId?'checked':'')+' '+(x.id===current.id||current.sharedContractId&&x.id===rootId||x.sharedContractId===rootId?'disabled':'')+'><span>'+esc(x.data+' · '+x.start+' · '+x.titlu)+(Number(x.valoare)>0?' · '+financeMoney(financeCents(x.valoare)):'')+'</span></label>').join('')+'<label>Eveniment financiar principal</label><select id="contractPrincipal">'+candidates.filter(x=>!x.sharedContractId).map(x=>'<option value="'+esc(x.id)+'" '+(x.id===rootId?'selected':'')+'>'+esc(x.data+' · '+x.start+' · '+x.titlu)+'</option>').join('')+'</select><p class="hint">Valorile bifate mai jos se salvează numai la principal. Nu se confirmă plăți și nu se șterg sume existente.</p>'+'</div>':'';
- const financial=(candidates.length>1&&!current.sharedContractId?'<p class="hint">Verifică dacă prețul este comun sau per reprezentație; alege explicit toate reprezentațiile acoperite.</p>':'')+groupHtml+
+ const groupUnresolved=candidates.some(x=>x.id!==current.id&&(x.sharedContractId||x.id)!==rootId);
+ const financial=(groupUnresolved?'<p class="hint">Verifică dacă prețul este comun sau per reprezentație; alege explicit toate reprezentațiile acoperite.</p>':'')+groupHtml+(groupUnresolved?'<label class="dep-choice"><input type="checkbox" id="contractSeparate">Confirm că doar reprezentațiile bifate sunt acoperite de acest contract (și nu celelalte).</label>':'')+
   (otherAmounts.length?'<div class="dependency"><b>Alte sume existente în producție — verifică să nu fie același contract</b>'+otherAmounts.map(x=>'<p>'+esc(x.data+' · '+x.start+' · '+x.titlu)+' · '+financeMoney(financeCents(x.valoare))+'</p>').join('')+'</div>':'')+suggestions(true)+factHtml(shownFacts.filter(x=>financeFacts.has(x.field)))+unchangedHtml(true);
- openSheet('<div class="sheet-heading"><div class="eyebrow">REVIZUIRE / AI</div><h3>Propuneri din contract</h3><p>'+esc(e.titlu)+' · Sarcinile evidente sunt atribuite automat. Validează numai datele contractuale, financiare și excepțiile.</p></div>'+contractAutomaticHtml(r.automatic)+'<div id="reviewData">'+warningHtml+suggestions(false)+factHtml(shownFacts.filter(x=>!financeFacts.has(x.field)))+unchangedHtml(false)+'</div><div id="reviewFin">'+financial+'</div><div id="reviewOps">'+contractOperationsHtml(r.operationalPlan)+'</div><div class="actions sticky-actions">'+(rows.length||groupHtml||(r.operationalPlan||[]).length?action('contractApply','Salvează selecția','pri'):'')+action('contractReviewBack','Înapoi')+'</div>');
+ openSheet('<div class="sheet-heading"><div class="eyebrow">REVIZUIRE / AI</div><h3>Propuneri din contract</h3><p>'+esc(e.titlu)+' · Sarcinile evidente sunt atribuite automat. Câmpurile contractuale clare și goale sunt preselectate. Verifică diferențele, finanțele și excepțiile.</p></div>'+contractAutomaticHtml(r.automatic)+criticalHtml+'<div id="reviewData">'+warningHtml+suggestions(false)+factHtml(shownFacts.filter(x=>!financeFacts.has(x.field)))+unchangedHtml(false)+'</div><div id="reviewFin">'+financial+'</div><div id="reviewOps">'+contractOperationsHtml(r.operationalPlan)+'</div><div class="actions sticky-actions">'+(rows.length||groupHtml||(r.operationalPlan||[]).length?action('contractApply','Salvează selecția','pri'):'')+action('contractReviewBack','Înapoi')+'</div>');
  formTabs($('sheet'),[['Date contractuale',[$('reviewData')]],['Financiar',[$('reviewFin')]],['Operațional',[$('reviewOps')]]],r.activeTab||'Date contractuale');
  $('sheet').appendChild($('contractReviewBack').closest('.actions'));
  // The selected values survive switching review tabs. Contractual occupancy is a pair.
@@ -464,6 +495,14 @@ function openContractReview(e,id,r){
  pair.forEach(i=>{const b=$('sheet').querySelector('[data-contract-select="'+i+'"]');b.onchange=()=>pair.forEach(j=>$('sheet').querySelector('[data-contract-select="'+j+'"]').checked=b.checked);});
  $('contractReviewBack').onclick=()=>{v2.detailTab='Documente';openDetail(e.id);};
  const controls=$('sheet');
+ if($('contractPrincipal'))$('contractPrincipal').onchange=()=>{
+  const selected=candidates.find(x=>x.id===$('contractPrincipal').value);
+  if(!selected)return;
+  rows.forEach((x,i)=>{if(!financeKeys.has(x.field))return;const b=controls.querySelector('[data-contract-select="'+i+'"]');b.checked=false;controls.querySelector('[data-contract-current="'+i+'"]').textContent='În calendar: '+value(selected[x.field]);});
+  if($('contractSeparate'))$('contractSeparate').checked=false;
+  toast('Principal schimbat: verifică din nou valorile financiare și datele contractului.');
+ };
+ controls.querySelectorAll('[data-contract-show]').forEach(b=>b.onchange=()=>{if($('contractSeparate'))$('contractSeparate').checked=false;});
  const selectedTasks=()=>[...controls.querySelectorAll('[data-contract-task]:checked')].map(b=>({key:b.dataset.contractTask,enrich:b.dataset.enrich==='yes',owner:controls.querySelector('[data-contract-owner="'+b.dataset.contractTask+'"]')?.value,due:controls.querySelector('[data-contract-due="'+b.dataset.contractTask+'"]')?.value}));
  if($('contractApply'))$('contractApply').onclick=async()=>{
   const button=$('contractApply'),fresh=S.data.events.find(x=>x.id===e.id);
@@ -473,6 +512,7 @@ function openContractReview(e,id,r){
   let items=[...controls.querySelectorAll('[data-contract-show]:checked')].map(b=>{const x=candidates.find(v=>v.id===b.dataset.contractShow);return {id:x.id,expectedModified:x.modificatLa};});
   if(!items.length)items=[{id:fresh.id,expectedModified:fresh.modificatLa}];
   const principalId=$('contractPrincipal')?.value||fresh.id;
+  if(groupUnresolved&&(Object.keys(financial).some(k=>!['contractRef','contractDate'].includes(k))||items.some(x=>x.id!==principalId&&(S.data.events.find(v=>v.id===x.id)?.sharedContractId||'')!==principalId))&&!$('contractSeparate')?.checked){controls.querySelector('[data-section="Financiar"]')?.click();return toast('Confirmă reprezentațiile acoperite de contract înainte de salvarea financiară.');}
   if(!items.some(x=>x.id===principalId))return toast('Alege principalul dintre reprezentațiile selectate.');
   const hasChanges=Object.keys(contract).length||Object.keys(financial).length||items.some(x=>(S.data.events.find(v=>v.id===x.id)?.sharedContractId||'')!==(x.id===principalId?'':principalId));
   if(!hasChanges&&!tasks.length)return toast('Nu ai selectat modificări.');
@@ -480,7 +520,7 @@ function openContractReview(e,id,r){
   let revision=r, saved=false;
   try{
    if(hasChanges){
-    const ok=await perform('contract_scope_apply',{eventId:e.id,id,reviewId:r.reviewId,principalId,items,financial,contract,single:items.length===1},res=>{
+    const ok=await perform('contract_scope_apply',{eventId:e.id,id,reviewId:r.reviewId,principalId,items,financial,contract,single:items.length===1,scopeConfirmed:$('contractSeparate')?.checked===true},res=>{
      (res.events||[]).forEach(replaceEvent);mergeById(S.data.tasks,res.tasks||[]);revision={...r,...res};saved=true;
     });
     if(!ok)return;

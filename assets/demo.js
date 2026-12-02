@@ -57,7 +57,9 @@ async function demoApi(action,args){
    if(items.length<(args.single===true?1:2)||ids.size!==items.length||!ids.has(event.id)||!ids.has(root?.id)||root.sharedContractId||selected.some(x=>!x||x.status!=='Confirmat'||x.productionId!==event.productionId))return err('Selecție invalidă sau modificată.');
    if(selected.some(x=>x.id!==root.id&&(x.sharedContractId&&x.sharedContractId!==root.id||['valoare','avans','pachetBar'].some(k=>Number(x[k])>0)||x.paymentTerms||x.invoiceSent||x.invoiceDueOverride||d.financialLedger.some(r=>r.eventId===x.id&&!r.anulatLa))))return err('Reprezentația are deja sume sau încasări.');
    if(d.events.some(x=>ids.has(x.sharedContractId)&&(!ids.has(x.id)||x.sharedContractId!==root.id)))return err('Păstrează asocierea existentă.');
-   const patch=args.financial||{};if(Object.keys(patch).some(k=>!['valoare','avans','pachetBar','paymentTerms','contractRef','contractDate'].includes(k)||root[k]!=null&&root[k]!==''&&String(root[k])!==String(patch[k])))return err('Valoare diferită existentă.');
+   const patch=args.financial||{};const oldRoot=event.sharedContractId||event.id,unresolved=d.events.some(x=>x.id!==event.id&&x.status==='Confirmat'&&event.productionId&&x.productionId===event.productionId&&(x.sharedContractId||x.id)!==oldRoot);
+   if((selected.some(x=>x.id!==root.id&&x.sharedContractId!==root.id)||unresolved&&Object.keys(patch).some(k=>!['contractRef','contractDate'].includes(k)))&&args.scopeConfirmed!==true)return err('Confirmă explicit reprezentațiile acoperite de contract.');
+   if(Object.keys(patch).some(k=>!['valoare','avans','pachetBar','paymentTerms','contractRef','contractDate'].includes(k)||root[k]!=null&&root[k]!==''&&String(root[k])!==String(patch[k])))return err('Valoare diferită existentă.');
    for(const x of selected)Object.assign(x,{sharedContractId:x.id===root.id?'':root.id,modificatLa:now},x.id===root.id?patch:{},x.id===event.id?args.contract||{}:{});
    persist();return {ok:true,events:structuredClone(selected),tasks:[],expectedModified:event.modificatLa,reviewId:'demo-review',principalId:root.id};
   }

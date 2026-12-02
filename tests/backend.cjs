@@ -438,4 +438,31 @@ test('review saves metadata at financial principal and occupancy at source witho
  assert.match(ev("contractScopePlan_(sc[0],{...sr,contract:{rentalStart:'17:00'}},sc,[]).error"),/ambele/);
  assert.equal(ev("contractScopePlan_(sc[0],{single:true,principalId:'one',items:[sr.items[0]],financial:{contractRef:'384'}},sc,[]).changes.length"),1);
 });
+test('general and incident-triggered clauses are reference only; permits remain actionable',()=>{
+ ev(`var incident={topic:'communication',title:'Înștiințează imediat locatorul despre tulburări care afectează folosința spațiului',evidence:'îl va înștiința imediat pe LOCATOR despre orice tulburare a unei terțe persoane',party:'locatar',page:4};var permit={topic:'safety',title:'Obține avizele',evidence:'Avize și aprobări doar dacă se impune',party:'locatar',conditional:true,page:3};var infoPlan=contractOpPlan_(a1,[],autoTemplates,[],autoLists.responsabili,[incident,permit],'2026-12-02');`);
+ assert.equal(ev("contractDuty_(incident).informational"),true);
+ assert.equal(ev("infoPlan.find(p=>p.topic==='communication').informational"),true);
+ assert.equal(ev("contractDuty_({title:'Soluționarea litigiilor',evidence:'Instanțele competente',party:'both'}).informational"),true);
+ assert.equal(ev("contractDuty_(permit).informational"),undefined);
+ assert.equal(ev("contractDuty_(permit).manual"),true);
+ ev("var infoAuto=contractAutoTaskPlan_(a1,[a1],autoTemplates,[],autoLists,[],{...autoData,obligations:[incident]},'2026-12-02','doc-incident')");
+ assert.equal(ev("infoAuto.created.some(t=>/tulburări/.test(t.sarcina))"),false);
+ assert.equal(ev("infoAuto.pending.some(p=>p.informational)"),true);
+});
+test('same document and canonical evidence keys prevent updates despite paraphrasing; a different document can add evidence',()=>{
+ ev(`var d1={...a1,productionId:'',sharedContractId:''};var docA={facts:[],operationalChecks:[{key:'rider',status:'partial',evidence:'Rider fără listă de echipamente',page:3}],obligations:[]};
+ var oneRun=contractAutoTaskPlan_(d1,[d1],autoTemplates,[],autoLists,[],docA,'2026-12-02','pdf-384');
+ var paraphrase={...docA,operationalChecks:[{key:'rider',status:'partial',evidence:'Nu s-a identificat anexa tehnică detaliată',page:3}]};
+ var repeatRun=contractAutoTaskPlan_(d1,[d1],autoTemplates,[],autoLists,oneRun.created,paraphrase,'2026-12-02','pdf-384');
+ var differentRun=contractAutoTaskPlan_(d1,[d1],autoTemplates,[],autoLists,oneRun.created,paraphrase,'2026-12-02','pdf-385');`);
+ assert.equal(ev("repeatRun.created.length"),0);
+ assert.equal(ev("repeatRun.updated.length"),0);
+ assert.equal(ev("differentRun.updated.some(t=>t.sablon==='S11')"),true);
+});
+test('single show, common multi-show, and Sunday series retain explicit financial scope',()=>{
+ ev(`var sundays=[{id:'sun1',status:'Confirmat',productionId:'SUNDAY',data:'2026-12-06',modificatLa:'1'},{id:'sun2',status:'Confirmat',productionId:'SUNDAY',data:'2026-12-13',modificatLa:'2'},{id:'sun3',status:'Confirmat',productionId:'SUNDAY',data:'2026-12-20',modificatLa:'3'}];var solo=contractScopePlan_(sundays[0],{single:true,principalId:'sun1',items:[{id:'sun1',expectedModified:'1'}],financial:{valoare:1000}},sundays,[]);
+ var multi=contractScopePlan_(sundays[0],{principalId:'sun1',items:sundays.slice(0,2).map(x=>({id:x.id,expectedModified:x.modificatLa})),financial:{valoare:2000}},sundays,[]);`);
+ assert.equal(ev("solo.changes.length"),1);assert.equal(ev("solo.changes[0].valoare"),1000);
+ assert.equal(ev("multi.changes.length"),2);assert.equal(ev("multi.changes[1].sharedContractId"),'sun1');assert.equal(ev("multi.changes[1].valoare"),undefined);assert.equal(ev("sundays[2].sharedContractId"),undefined);
+});
 console.log(checks.length+' backend checks passed');

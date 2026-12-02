@@ -1,6 +1,6 @@
 /* Cache static shell only: never cache OAuth tokens, API calls or spreadsheet data.
    On offline startup the shell can load, but the live data remains online-only. */
-const CACHE = 'republica-operations-v2-shell-21';
+const CACHE = 'republica-operations-v2-shell-22';
 const ASSETS = ['./','index.html','config.js','assets/base.css','assets/operations.css','assets/core.js','assets/demo.js','assets/legacy.js','assets/operations.js','assets/boot.js','assets/google-loader.js','logo-white.png','logo.png','icon-192.png','icon-512.png','manifest.webmanifest'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate', event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('republica-operations-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
