@@ -19,7 +19,12 @@ function cinemaTemplateWarning_(templates,ev) {
   return '';
 }
 function actionAllowed_(user,action){
-  return !!user && (action==='bootstrap'||(!user.readonly&&(!user.taskOnly||action==='task')));
+  if(!user)return false;
+  if(action==='bootstrap')return true;
+  if(user.readonly)return false;
+  if(['finance_add','finance_void'].includes(action))return !!(user.manager||user.accounting);
+  if(user.accounting)return false;
+  return !user.taskOnly||action==='task';
 }
 const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','feedback'];
 const TASK_STATES = ['De făcut','În lucru','Așteaptă','Gata','Anulată','Nu se aplică'];
@@ -61,6 +66,7 @@ function redactRider_(r) { if (!r || USER_.finance) return r; const v=Object.ass
 function redactData_(d) {
   d.events=d.events.map(redactEvent_); d.rider=d.rider.map(redactRider_);
   delete d.lists.comisioane;
+  if(!USER_.finance){delete d.financeReady;delete d.financialLedger;delete d.archivedFinancialEvents;}
   if (!USER_.finance) { d.documents=d.documents.filter(x=>!['Contract','Financiar','Dosar'].includes(x.tip)); }
   if(USER_.taskOnly){d.documents=[];d.rider=[];d.productions=d.productions.map(p=>{const {note,...rest}=p;return rest;});d.tasks=d.tasks.map(t=>t.responsabil===USER_.name?t:{...t,note:'',motiv:''});}
   return d;
@@ -171,7 +177,7 @@ function updateOperationsTask_(id,patch) {
     if(!t)return {error:'Sarcina nu există.'};
     if(String(t.modificatLa||'')!==String(patch.expectedModified||''))return {error:'Sarcina modificată între timp. Reîncarcă.'};
     const before=JSON.stringify(t),tp=readTemplates_().find(x=>x.cod===t.sablon);
-    if(!canUpdateTask_(t,USER_,team_().map(p=>p.name)))return {error:'Doar responsabilul sau managerul poate modifica sarcina atribuită unui membru cu acces activ.'};
+    if(!canUpdateTask_(t,USER_,team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name)))return {error:'Doar responsabilul sau managerul poate modifica sarcina atribuită unui membru cu acces activ.'};
     if(patch.dependsOn!==undefined&&String(patch.dependsOn)!==String(t.dependsOn||'')){if(!USER_.manager)return {error:'Doar managerul schimbă dependențele.'};const deps=splitIds_(patch.dependsOn);if(deps.some(d=>!all.some(x=>x.id===d))||dependencyCycle_(id,deps,all))return {error:'Dependență invalidă sau circulară.'};t.dependsOn=deps.join(',');}
     if(patch.stare!==undefined){
       if(!USER_.manager&&['Anulată','Nu se aplică'].includes(t.stare)&&patch.stare!==t.stare)return {error:'Doar managerul poate redeschide o sarcină exceptată sau anulată.'};
@@ -301,7 +307,7 @@ function validateOperationsTemplates() {
 
 /** Shared work may be updated by any authenticated writable member when no writable owner exists. */
 function canUpdateTask_(t,user,owners) {
-  if(!user || user.readonly) return false;
+  if(!user || user.readonly || user.accounting) return false;
   const owner=String(t.responsabil||'').trim();
   if(user.taskOnly) return owner===user.name;
   return user.manager || owner===user.name || !owner || owner===DE_TURA || !owners.includes(owner);
@@ -327,4 +333,67 @@ function cancelExistingTasks_(ev) {
     writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t);changed.push(strip_(t));
   });
   return changed;
+}
+
+/* Financial reconciliation: append-only confirmations, with audited voids. Existing Avans is NOT evidence. */
+const FIN_LEDGER='Incasari';
+const FIN_COLS=['id','eventId','tip','data','suma','referinta','note','istoric','confirmatDe','confirmatLa','anulatDe','anulatLa','motivAnulare'];
+const FIN_TYPES=['Încasare','Comision decontat'];
+function financialPermission_(){return !!USER_&&!USER_.readonly&&(USER_.accounting||USER_.manager);}
+function financeEvent_(e){return Object.fromEntries(['id','titlu','data','status','valoare','avans','adusDe','arhivat','tip','spatiu'].map(k=>[k,e[k]]));}
+function migrateFinancialLedger(){
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    const ss=ss_();let sh=ss.getSheetByName(FIN_LEDGER);
+    if(!sh)sh=ss.insertSheet(FIN_LEDGER);
+    if(sh.getMaxColumns()<FIN_COLS.length)sh.insertColumnsAfter(sh.getMaxColumns(),FIN_COLS.length-sh.getMaxColumns());
+    const headers=sh.getRange(1,1,1,FIN_COLS.length).getDisplayValues()[0];
+    if(headers.some((h,i)=>h&&h!==FIN_COLS[i]))throw Error('Foaia Incasari are antete incompatibile; nu a fost modificată.');
+    if(sh.getLastRow()>1&&headers.some((h,i)=>h!==FIN_COLS[i]))throw Error('Foaia Incasari conține date fără antete complete.');
+    if(headers.some((h,i)=>h!==FIN_COLS[i]))sh.getRange(1,1,1,FIN_COLS.length).setValues([FIN_COLS]);
+    sh.setFrozenRows(1);
+    return {ok:true};
+  }finally{lock.releaseLock();}
+}
+function financeRead_(){return ss_().getSheetByName(FIN_LEDGER)?readTable_(FIN_LEDGER,FIN_COLS,['suma']):[];}
+function financeCents_(n){if(n===''||n==null)return null;const x=Number(n);return Number.isFinite(x)&&x>=0&&x<=1000000000?Math.round(x*100):null;}
+function financeTotals_(evt,rows){
+  const valid=rows.filter(r=>r.eventId===evt.id&&!r.anulatLa);
+  const sum=type=>valid.filter(r=>r.tip===type).reduce((a,r)=>a+(financeCents_(r.suma)||0),0);
+  const contract=financeCents_(evt.valoare),received=sum('Încasare'),settled=sum('Comision decontat');
+  const eligible=evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana'&&contract!==null?Math.round(Math.min(contract,received)*20/100):0;
+  return {contract,received,settled,eligible,due:Math.max(0,eligible-settled),excess:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
+}
+function financeAdd_(input){
+  if(!financialPermission_())return {error:'Doar contabilitatea sau managerul poate confirma încasări și comisioane.'};
+  input=input||{};
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    if(!ss_().getSheetByName(FIN_LEDGER))return {error:'Registrul Incasari nu este configurat.'};
+    const evt=readAll_(false).find(e=>e.id===String(input.eventId||''));
+    if(!evt)return {error:'Eveniment necunoscut.'};
+    const tip=String(input.tip||''),data=String(input.data||''),sum=financeCents_(input.suma);
+    const ref=String(input.referinta||'').trim(),note=String(input.note||'').trim(),historical=input.istoric===true;
+    if(!FIN_TYPES.includes(tip)||!validDate_(data)||data>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')||sum===null||sum<=0||Math.abs(Number(input.suma)*100-sum)>1e-5||!ref||ref.length>200||note.length>1000)return {error:'Completează data efectivă (nu în viitor), suma pozitivă cu maximum două zecimale și referința documentului.'};
+    const all=financeRead_();
+    if(all.some(r=>!r.anulatLa&&r.eventId===evt.id&&r.tip===tip&&String(r.referinta||'').toLowerCase()===safeText_(ref).toLowerCase()))return {error:'Referința este deja înregistrată pentru acest eveniment.'};
+    const totals=financeTotals_(evt,all);
+    if(tip==='Comision decontat'&&!historical&&sum>totals.due)return {error:'Suma depășește comisionul eligibil încă nedecontat.'};
+    if(tip==='Comision decontat'&&historical&&!note)return {error:'Pentru un comision istoric explică plata/factura deja decontată.'};
+    const row={id:newSimpleId_('F',all),eventId:evt.id,tip,data,suma:sum/100,referinta:safeText_(ref),note:safeText_(note),istoric:historical?'DA':'',confirmatDe:USER_.email||USER_.name,confirmatLa:stamp_(),anulatDe:'',anulatLa:'',motivAnulare:''};
+    appendTableRows_(FIN_LEDGER,FIN_COLS,['suma'],[row]);
+    return {ok:true,row};
+  }finally{lock.releaseLock();}
+}
+function financeVoid_(id,reason){
+  if(!financialPermission_())return {error:'Doar contabilitatea sau managerul poate corecta registrul.'};
+  reason=String(reason||'').trim();if(!reason||reason.length>1000)return {error:'Motivul corecției este obligatoriu.'};
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    const row=financeRead_().find(r=>r.id===id);
+    if(!row||row.anulatLa)return {error:'Înregistrare inexistentă sau deja anulată.'};
+    row.anulatDe=USER_.email||USER_.name;row.anulatLa=stamp_();row.motivAnulare=safeText_(reason);
+    writeTableRow_(FIN_LEDGER,FIN_COLS,['suma'],row._row,row);
+    return {ok:true,row:strip_(row)};
+  }finally{lock.releaseLock();}
 }

@@ -128,4 +128,48 @@ test('API dispatch checks member role before any mutation (mocked OAuth)',()=>{
  assert.equal(ev("api('projection','task').ok"),true);
  for(const role of ['manager','communication','commercial','operations'])assert.equal(ev("api('"+role+"','save').ok"),true);
 });
+
+test('finance totals ignore unverified legacy advance and include only confirmed receipts',()=>{
+ ev("var finEvent={id:'f',status:'Confirmat',valoare:10000,avans:3000,adusDe:'Ioana'},finRows=[]");
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,finRows).balance"),1000000);
+ ev("finRows=[{eventId:'f',tip:'Încasare',suma:4000},{eventId:'f',tip:'Încasare',suma:9000,anulatLa:'1'}]");
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),80000);
+ assert.equal(ev("financeTotals_(finEvent,finRows).balance"),600000);
+ ev("finRows.push({eventId:'f',tip:'Comision decontat',suma:2000})");
+ assert.equal(ev("financeTotals_(finEvent,finRows).due"),0);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),120000);
+ ev("finRows.push({eventId:'f',tip:'Încasare',suma:7000})");
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),200000);
+ assert.equal(ev("financeTotals_({...finEvent,adusDe:'Mara'},finRows).eligible"),0);
+ assert.equal(ev("financeTotals_({...finEvent,status:'Anulat'},finRows).eligible"),0);
+ assert.equal(ev("financeTotals_({...finEvent,valoare:''},finRows).balance"),null);
+ assert.equal(ev("financeTotals_({...finEvent,valoare:''},finRows).eligible"),0);
+});
+test('finance API permissions and absence of ledger from non-finance roles',()=>{
+ ev("USER_={name:'Ioana',finance:true};");
+ assert.equal(ev("actionAllowed_(USER_,'finance_add')"),false);
+ assert.equal(ev("financeAdd_({}).error.includes('contabilitatea')"),true);
+ for(const role of ['commercial','communication','operations','projection','read'])assert.equal(ev("api('"+role+"','finance_add').error"),'forbidden');
+ assert.equal(ev("actionAllowed_({accounting:true,finance:true},'finance_add')"),true);
+ assert.equal(ev("actionAllowed_({accounting:true,finance:true},'save')"),false);
+ assert.equal(ev("actionAllowed_({accounting:true,readonly:true},'finance_add')"),false);
+ ev("USER_={finance:false};var finPrivate=redactData_({events:[],rider:[],documents:[],lists:{},financialLedger:[{suma:10}],archivedFinancialEvents:[{valoare:100}],financeReady:true})");
+ assert.equal(ev("'financialLedger' in finPrivate"),false);
+ assert.equal(ev("'archivedFinancialEvents' in finPrivate"),false);
+});
+test('finance write locks, duplicate references, premature commission, historical overpayment and voids',()=>{
+ ev("USER_={name:'Accounting',email:'accounting@example.test',finance:true,accounting:true};ss_=()=>({getSheetByName:()=>({})});readAll_=()=>[finEvent];finRows=[];readTable_=()=>finRows.map((r,i)=>({...r,_row:i+2}));appendTableRows_=(name,cols,num,rs)=>finRows.push(...rs);writeTableRow_=(name,cols,num,row,o)=>finRows[row-2]=o;var receipt={eventId:'f',tip:'Încasare',data:'2026-12-02',suma:4000,referinta:'Factura 123 / extras 1'}");
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:100}).error.includes('depășește')"),true);
+ assert.equal(ev("financeAdd_(receipt).ok"),true);
+ assert.equal(ev("financeAdd_(receipt).error.includes('deja')"),true);
+ assert.equal(ev("financeAdd_({...receipt,referinta:'Other',suma:10.123}).error.length>0"),true);
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:900}).error.includes('depășește')"),true);
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:2000,istoric:true,note:'Plătit înainte de confirmare'}).ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),120000);
+ assert.equal(ev("financeVoid_(finRows[0].id,'Extras greșit').ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).received"),0);
+ assert.equal(ev("financeVoid_(finRows[0].id,'again').error.length>0"),true);
+ assert.equal(ev("finRows.length"),2);
+});
 console.log(checks.length+' backend checks passed');
