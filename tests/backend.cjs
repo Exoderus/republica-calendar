@@ -119,6 +119,16 @@ test('resource endpoint rejects overlapping capacity and accepts sequential/canc
  assert.equal(ev("saveReservation_({...book,stare:'Anulat'}).ok"),true);
  assert.match(ev("saveReservation_({...book,end:book.start}).error"),/Interval/);
 });
+
+test('dedicated accounting confirmation grant preserves read-only and existing commercial access',()=>{
+ ev("ss_=()=>({getSheetByName:()=>({getLastRow:()=>6,getMaxColumns:()=>7,getRange:()=>({getDisplayValues:()=>[['Vicky','vicky@example.test','Doar citire','','Comercial','','DA'],['Alina','alina@example.test','Activ','','Comercial','','DA'],['Matei','matei@example.test','Doar citire','','Comercial','',''],['Ioana','ioana@example.test','Activ','','Comercial','',''],['Liviu','liviu@example.test','Activ','','Proiecție','','DA']]})})})");
+ assert.equal(ev("member_('vicky@example.test').readonly"),true);
+ assert.equal(ev("actionAllowed_(member_('vicky@example.test'),'finance_add')"),true);
+ for(const a of ['save','task','archive','document_save'])assert.equal(ev("actionAllowed_(member_('vicky@example.test'),'"+a+"')"),false);
+ assert.equal(ev("actionAllowed_(member_('alina@example.test'),'finance_add')"),true);
+ assert.equal(ev("actionAllowed_(member_('alina@example.test'),'save')"),true);
+ for(const n of ['matei','ioana','liviu'])assert.equal(ev("actionAllowed_(member_('"+n+"@example.test'),'finance_add')"),false);
+});
 test('API dispatch checks member role before any mutation (mocked OAuth)',()=>{
  ev("json_=x=>x;verify_=token=>token==='expired'?{error:'unauthorized'}:{email:token};member_=email=>({manager:{name:'M',manager:true,finance:true},projection:{name:'P',taskOnly:true},read:{name:'R',readonly:true},communication:{name:'C',finance:false,publish:true},commercial:{name:'S',finance:true},operations:{name:'O',finance:false}}[email]||null);getData=()=>({user:USER_});saveEvent=()=>({ok:true});taskUpdate=()=>({ok:true});var api=(token,action)=>doPost({postData:{contents:JSON.stringify({token,action})}})");
  assert.equal(ev("api('expired','bootstrap').error"),'unauthorized');
@@ -127,5 +137,51 @@ test('API dispatch checks member role before any mutation (mocked OAuth)',()=>{
  for(const role of ['projection','read'])assert.equal(ev("api('"+role+"','save').error"),'forbidden');
  assert.equal(ev("api('projection','task').ok"),true);
  for(const role of ['manager','communication','commercial','operations'])assert.equal(ev("api('"+role+"','save').ok"),true);
+});
+
+test('finance totals ignore unverified legacy advance and include only confirmed receipts',()=>{
+ ev("var finEvent={id:'f',status:'Confirmat',valoare:10000,avans:3000,adusDe:'Ioana'},finRows=[]");
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,finRows).balance"),1000000);
+ ev("finRows=[{eventId:'f',tip:'Încasare',suma:4000},{eventId:'f',tip:'Încasare',suma:9000,anulatLa:'1'}]");
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,finRows).balance"),600000);
+ assert.equal(ev("financeTotals_(finEvent,[{eventId:'f',tip:'Încasare',suma:9999.99}]).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,[{eventId:'f',tip:'Încasare',suma:10000}]).eligible"),200000);
+ ev("finRows.push({eventId:'f',tip:'Comision decontat',suma:2000})");
+ assert.equal(ev("financeTotals_(finEvent,finRows).due"),0);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),200000);
+ ev("finRows.push({eventId:'f',tip:'Încasare',suma:7000})");
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),200000);
+ assert.equal(ev("financeTotals_({...finEvent,adusDe:'Mara'},finRows).eligible"),0);
+ assert.equal(ev("financeTotals_({...finEvent,status:'Anulat'},finRows).eligible"),0);
+ assert.equal(ev("financeTotals_({...finEvent,valoare:''},finRows).balance"),null);
+ assert.equal(ev("financeTotals_({...finEvent,valoare:''},finRows).eligible"),0);
+});
+test('finance API permissions and absence of ledger from non-finance roles',()=>{
+ ev("USER_={name:'Ioana',finance:true};");
+ assert.equal(ev("actionAllowed_(USER_,'finance_add')"),false);
+ assert.equal(ev("financeAdd_({}).error.includes('contabilitatea')"),true);
+ for(const role of ['commercial','communication','operations','projection','read'])assert.equal(ev("api('"+role+"','finance_add').error"),'forbidden');
+ assert.equal(ev("actionAllowed_({accounting:true,finance:true,financeWrite:true},'finance_add')"),true);
+ assert.equal(ev("actionAllowed_({accounting:true,finance:true},'save')"),false);
+ assert.equal(ev("actionAllowed_({accounting:true,readonly:true},'finance_add')"),false);
+ ev("USER_={finance:false};var finPrivate=redactData_({events:[],rider:[],documents:[],lists:{},financialLedger:[{suma:10}],archivedFinancialEvents:[{valoare:100}],financeReady:true})");
+ assert.equal(ev("'financialLedger' in finPrivate"),false);
+ assert.equal(ev("'archivedFinancialEvents' in finPrivate"),false);
+});
+test('finance write locks, duplicate references, premature commission, historical overpayment and voids',()=>{
+ ev("USER_={name:'Accounting',email:'accounting@example.test',finance:true,accounting:true,financeWrite:true};ss_=()=>({getSheetByName:()=>({})});readAll_=()=>[finEvent];finRows=[];readTable_=()=>finRows.map((r,i)=>({...r,_row:i+2}));appendTableRows_=(name,cols,num,rs)=>finRows.push(...rs);writeTableRow_=(name,cols,num,row,o)=>finRows[row-2]=o;var receipt={eventId:'f',tip:'Încasare',data:'2026-12-02',suma:4000,referinta:'Factura 123 / extras 1'}");
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:100}).error.includes('depășește')"),true);
+ assert.equal(ev("financeAdd_(receipt).ok"),true);
+ assert.equal(ev("financeAdd_(receipt).error.includes('deja')"),true);
+ assert.equal(ev("financeAdd_({...receipt,referinta:'Other',suma:10.123}).error.length>0"),true);
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:900}).error.includes('depășește')"),true);
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:2000,istoric:true,note:'Plătit înainte de confirmare'}).ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),200000);
+ assert.equal(ev("financeVoid_(finRows[0].id,'Extras greșit').ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).received"),0);
+ assert.equal(ev("financeVoid_(finRows[0].id,'again').error.length>0"),true);
+ assert.equal(ev("finRows.length"),2);
 });
 console.log(checks.length+' backend checks passed');

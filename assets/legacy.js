@@ -618,7 +618,7 @@ const FIELDS = [
   ['tip','Tip'],['spatiu','Spațiu'],['data','Data'],['start','Ora început'],['sfarsit','Ora sfârșit'],
   ['status','Status'],['optiunePana','Opțiune valabilă până la'],['responsabil','Responsabil'],
   ['client','Client / partener'],['contact','Contact'],['adusDe','Contact adus de'],['sprijinTehnic','Sprijin tehnic la montaj'],['participanti','Participanți estimați'],
-  ['valoare','Valoare (lei)'],['avans','Avans (lei)'],['pachetBar','Pachet bar inclus (lei)'],['barInterval','Bar: interval'],
+  ['valoare','Valoare (lei)'],['avans','Avans contractual (lei)'],['pachetBar','Pachet bar inclus (lei)'],['barInterval','Bar: interval'],
   ['bilPlatforma','Bilete: platformă'],['bilLink','Bilete: link'],['capacitate','Capacitate'],['bilVandute','Bilete vândute'],
   ['tehnic','Necesar tehnic / de închiriat de la noi'],['bar','Bar și consum'],['note','Note'],
   ['spectatoriReali','Spectatori reali'],['consumBar','Consum bar realizat (lei)'],['feedback','Feedback client'],
@@ -801,7 +801,7 @@ function resultHtml(e) {
     ${peste ? `<div>Bar peste pachet</div><div>${lei(peste)}</div>` : ''}
     ${cost ? `<div>Cost echipamente</div><div class="neg">− ${lei(cost)}</div>` : ''}
     <div class="sum">Rezultat</div><div class="sum ${total < 0 ? 'neg' : ''}">${lei(total)}</div>
-  </div><div class="hint">Fără personal, consumabile și utilități. Avans încasat: ${lei(e.avans)}.</div></div>`;
+  </div><div class="hint">Fără personal, consumabile și utilități. Avans contractual, neconfirmat: ${lei(e.avans)}.</div></div>`;
 }
 
 function taskHtml(t, withEvent) {
@@ -978,8 +978,8 @@ function openForm(e, prefill) {
     </details>
     <details class="finance-section" ${hasLog ? 'open' : ''}><summary>Bani și logistică</summary>
       <div class="row2">
-        <div><label>Valoare (lei)</label><input id="f_valoare" inputmode="decimal" value="${f('valoare')}"><div class="hint" id="occHint2"></div></div>
-        <div><label>Avans (lei)</label><input id="f_avans" inputmode="decimal" value="${f('avans')}"></div>
+        <div><label>Valoare conform contractului (lei)</label><input id="f_valoare" inputmode="decimal" value="${f('valoare')}"><div class="hint" id="occHint2"></div></div>
+        <div><label>Avans contractual (lei)</label><input id="f_avans" inputmode="decimal" value="${f('avans')}"><div class="hint">Nu reprezintă încasare. Contabilitatea confirmă separat.</div></div>
       </div>
       <label>Pachet bar inclus pentru Organizator (lei)</label><input id="f_pachetBar" inputmode="decimal" value="${f('pachetBar')}">
       <label>Participanți estimați</label><input id="f_participanti" inputmode="numeric" value="${f('participanti')}">

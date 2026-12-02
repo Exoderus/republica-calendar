@@ -39,7 +39,7 @@ const LABELS = {
   titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
   sfarsit: 'Ora sfârșit', montaj: 'Montaj de la', demontaj: 'Demontaj până la', status: 'Status',
   responsabil: 'Responsabil', client: 'Client / partener', contact: 'Contact',
-  participanti: 'Participanți estimați', valoare: 'Valoare (lei)', avans: 'Avans (lei)',
+  participanti: 'Participanți estimați', valoare: 'Valoare contract (lei)', avans: 'Avans contractual (lei)',
   tehnic: 'Necesar tehnic', bar: 'Bar și consum', note: 'Note',
   optiunePana: 'Opțiune valabilă până la', module: 'Module', barInterval: 'Bar: interval',
   pachetBar: 'Pachet bar inclus (lei)', bilPlatforma: 'Bilete: platformă', bilLink: 'Bilete: link',
@@ -74,6 +74,8 @@ function doPost(e) {
     USER_ = me;
     if (req.action === 'bootstrap') return json_(getData());
     if (!actionAllowed_(me,req.action)) return json_({ error: 'forbidden', message: 'Nu ai dreptul de a efectua această operațiune.' });
+    if (req.action === 'finance_add') return json_(financeAdd_(req.row));
+    if (req.action === 'finance_void') return json_(financeVoid_(req.id,req.reason));
     if (req.action === 'save') return json_(saveEvent(req.event || {}, req.opts || {}));
     if (req.action === 'production_save') return json_(saveEntity_('Productii', PRODUCTION_COLS, [], req.row));
     if (req.action === 'resource_save') return json_(saveEntity_('Resurse', RESOURCE_COLS, ['cantitate'], req.row));
@@ -118,14 +120,17 @@ function verify_(token) {
 /** Foaia „Echipa”: Nume | Email Google | Acces (Activ / Inactiv) */
 function member_(email) {
   const sh = ss_().getSheetByName(SHEET_TEAM);
-  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 6)).getDisplayValues();
+  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 7)).getDisplayValues();
   const ok = ['activ', 'doar citire'];
   const r = rows.find(x => String(x[1]).trim().toLowerCase() === email && ok.indexOf(String(x[2]).trim().toLowerCase()) >= 0);
   if (!r) return null;
   const configuredRole=String(r[4]||'').trim();
   const operationalFinance=configuredRole==='Operațional + Financiar';
-  const role = ['Manager','Comercial','Operațional','Comunicare','Proiecție'].includes(configuredRole) ? configuredRole : 'Operațional';
-  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, taskOnly: role === 'Proiecție', department: r[5] || '', finance: role === 'Manager' || role === 'Comercial' || operationalFinance, publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
+  const readonly=String(r[2]).trim().toLowerCase()==='doar citire';
+  // Dedicated receipt permission, independent of the existing operational access.
+  const receiptGrant=String(r[6]||'').trim().toUpperCase()==='DA';
+  const role = ['Manager','Comercial','Operațional','Comunicare','Proiecție','Contabilitate'].includes(configuredRole) ? configuredRole : 'Operațional';
+  return { email: email, name: String(r[0]).trim() || email, readonly: readonly, role: role, taskOnly: role === 'Proiecție', accounting: role === 'Contabilitate', financeWrite: (receiptGrant && role !== 'Proiecție' && (role === 'Manager' || role === 'Comercial' || role === 'Contabilitate' || operationalFinance)) || (!readonly && (role === 'Manager' || role === 'Contabilitate')), department: r[5] || '', finance: role === 'Manager' || role === 'Comercial' || role === 'Contabilitate' || operationalFinance, publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
 }
 
 /* ---------- API ---------- */
@@ -135,12 +140,14 @@ function getData() {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const events = readAll_(false).filter(e => e.arhivat !== 'DA');
+    const all = readAll_(false);
+    const events = all.filter(e => e.arhivat !== 'DA');
     events.forEach(e => delete e._row);
     return redactData_({
       version: 2, user: USER_,
+      ...(USER_.finance ? {financeReady: !!ss_().getSheetByName(FIN_LEDGER), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
-      taskWritableOwners: team_().map(p=>p.name),
+      taskWritableOwners: team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name),
       templateWarning: templateWarning_(),
       modules: readModules_(),
       templates: readTemplates_(),
@@ -178,6 +185,7 @@ function saveEvent(input, opts) {
     if(proposed.spatiu==='Sala mare') proposed.configurare = existing && existing.spatiu==='Sala mare' ? existing.configurare : '';
     ev = clean_(proposed);
     const err = validate_(ev); if (err) return {error:err};
+    if(existing && !USER_.manager && (String(ev.adusDe||'')!==String(existing.adusDe||'') || financeCents_(ev.valoare)!==financeCents_(existing.valoare)) && financeRead_().some(r=>r.eventId===existing.id&&!r.anulatLa)) return {error:'Contractul are înregistrări financiare confirmate. Doar managerul poate modifica valoarea sau atribuirea.'};
     const templateIssue = templateWarning_();
     const workflowChanged = !existing || workflowChanged_(existing, ev);
     const cancelling = !!existing && ev.status===STATUS_ANULAT;
@@ -910,7 +918,8 @@ function fmtZi_(d) {
 function h_(s) { return String(s == null ? '' : s).replace(/^'/, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 function sendDigests_(today, cancelled, onlyName, previewTo) {
-  const events = readAll_(false).filter(e => e.arhivat !== 'DA');
+  const all = readAll_(false);
+    const events = all.filter(e => e.arhivat !== 'DA');
   const byId = {}; events.forEach(e => byId[e.id] = e);
   const allTasks = readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM), templates = readTemplates_();
   const tasks = allTasks.filter(t => taskOpen_(t) && (!t.eventId || (byId[t.eventId] && byId[t.eventId].status !== STATUS_ANULAT)));
