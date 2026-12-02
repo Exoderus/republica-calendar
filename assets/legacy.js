@@ -625,7 +625,7 @@ const FIELDS = [
   ['montaj','Montaj de la'],['demontaj','Demontaj până la'],['deschide','Deschide la montaj'],['inchide','Închide după demontaj'],
   ['echipOrg','Vin cu echipamentul lor'],['configurare','Configurare sală'],['contactTehnic','Contact tehnic organizator'],
   ['montajData','Montaj din ziua'],['proba','Probă de sunet'],['acces','Acces public de la'],
-  ['productionId','Producție'],['probaResponsabil','Responsabil probă de sunet'],['vizibil','Vizibil'],['titluPublic','Titlu public'],['descrierePublic','Descriere scurtă'],['afis','Afiș (link)'],['aprobatPublicare','Aprobat pentru publicare']
+  ['productionId','Producție'],['sharedContractId','Contract comun'],['probaResponsabil','Responsabil probă de sunet'],['vizibil','Vizibil'],['titluPublic','Titlu public'],['descrierePublic','Descriere scurtă'],['afis','Afiș (link)'],['aprobatPublicare','Aprobat pentru publicare']
 ];
 const PUBLIC_KEYS = ['vizibil','titluPublic','descrierePublic','afis','aprobatPublicare'];
 const TIPURI_PRIVATE = ['Închiriere sală','Închiriază un film','Intern','Rezervare terasă'];
@@ -729,7 +729,7 @@ function openDetail(id) {
     </div>`);
   $('dEdit').onclick = () => openForm(e);
   $('dLink').onclick = () => copyText(eventLink(e.id), 'Linkul fișei e copiat. Îl poți trimite pe WhatsApp sau email.');
-  $('dDup').onclick = () => { const c = Object.assign({}, e); delete c.id; c.status = 'Opțiune'; c.optiunePana = ''; ['spectatoriReali','consumBar','feedback','bilVandute','aprobatPublicare'].forEach(k => c[k] = ''); openForm(null, c); };
+  $('dDup').onclick = () => { const c = Object.assign({}, e); delete c.id; c.status = 'Opțiune'; c.optiunePana = ''; ['spectatoriReali','consumBar','feedback','bilVandute','aprobatPublicare','valoare','avans','pachetBar','sharedContractId'].forEach(k => c[k] = ''); openForm(null, c); };
   $('dArch').onclick = () => {
     if (!confirm('Arhivezi „' + shown(e.titlu) + '”? Dispare din calendar, dar rămâne în Sheet.')) return;
     call('archiveEvent', [e.id, e.modificatLa], r => {
@@ -1099,7 +1099,7 @@ function submit(e, force) {
   }
   const o = { force: !!force, reason: typeof force === 'string' ? force : '' };
   if (e) o.expectedModified = e.modificatLa;
-  else if ($('r_mode') && $('r_mode').value) o.repeat = { mode: $('r_mode').value, count: Number($('r_count').value) || 1 };
+  else if ($('r_mode') && $('r_mode').value) o.repeat = { mode: $('r_mode').value, count: Number($('r_count').value) || 1, financeScope: $('r_financeScope')?.value || '' };
   submit._last = { e: e, input: input, repeat: o.repeat };
   call('saveEvent', [input, o], r => {
     if (r.error) return toast(r.message || r.error, 7000);
@@ -1128,15 +1128,15 @@ function showConflicts(list, e) {
   openSheet(`<h3>Se suprapune cu ${list.length === 1 ? 'un eveniment' : list.length + ' evenimente'}</h3>
     <p style="margin-top:0;color:var(--muted)">În același spațiu și interval (inclusiv montaj, demontaj și pauza de pregătire dintre evenimente), sau același om de la noi prins în două locuri:</p>${html}
     <div class="actions"><button class="btn sec" id="cBack">Înapoi la formular</button><button class="btn pri" id="cForce">Salvează oricum</button></div>`);
-  $('cBack').onclick = () => { modularForm(e ? Object.assign({},e,saved) : null, saved); if(submit._last.repeat && $('r_mode')){$('r_mode').value=submit._last.repeat.mode;$('r_count').value=submit._last.repeat.count;} };
-  $('cForce').onclick = () => { if (!S.data.user.manager) return toast('Doar managerul poate aproba derogări.'); const reason=prompt('Motivul derogării (obligatoriu)'); if(!reason?.trim())return; modularForm(e ? Object.assign({},e,saved) : null, saved); if(submit._last.repeat && $('r_mode')){$('r_mode').value=submit._last.repeat.mode;$('r_count').value=submit._last.repeat.count;} submit(e, reason); };
+  $('cBack').onclick = () => { modularForm(e ? Object.assign({},e,saved) : null, saved); if(submit._last.repeat && $('r_mode')){$('r_mode').value=submit._last.repeat.mode;$('r_count').value=submit._last.repeat.count;if($('r_financeScope'))$('r_financeScope').value=submit._last.repeat.financeScope||'';} };
+  $('cForce').onclick = () => { if (!S.data.user.manager) return toast('Doar managerul poate aproba derogări.'); const reason=prompt('Motivul derogării (obligatoriu)'); if(!reason?.trim())return; modularForm(e ? Object.assign({},e,saved) : null, saved); if(submit._last.repeat && $('r_mode')){$('r_mode').value=submit._last.repeat.mode;$('r_count').value=submit._last.repeat.count;if($('r_financeScope'))$('r_financeScope').value=submit._last.repeat.financeScope||'';} submit(e, reason); };
 }
 
 function restoreForm(html, values, e) {
   $('sheet').innerHTML = html; enhanceTimes($('sheet'));
   Object.keys(values).forEach(k => { const el = $('f_' + k); if (el) el.value = shown(values[k]); });
   const rp = submit._last.repeat;
-  if (rp && $('r_mode')) { $('r_mode').value = rp.mode; $('r_count').value = rp.count; }
+  if (rp && $('r_mode')) { $('r_mode').value = rp.mode; $('r_count').value = rp.count; if($('r_financeScope'))$('r_financeScope').value=rp.financeScope||''; }
   $('fCancel').onclick = () => e ? openDetail(e.id) : closeSheet();
   $('fSave').onclick = () => submit(e, false);
   const mods = String(values.module || '').split(',');

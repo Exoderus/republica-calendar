@@ -248,6 +248,28 @@ test('mixed contract preserves stated VAT and distinct services without mapping 
  assert.equal(ev("mixedContract.facts.find(x=>x.field==='grossTotal').value"),'11190');
  assert.match(ev("mixedContract.warnings[0]"),/Contract cu servicii/);
 });
+test('required facts preserve full shared rent and occupation without applying show times',()=>{
+ ev(`var sharedFacts=contractSuggestions_({contractFacts:{contractTotal:{value:'10000',evidence:'Preț total 10.000 lei',page:2},rentAmount:{value:'10000',evidence:'Chirie 10.000 lei',page:2},rentalStart:{value:'17:00',evidence:'Folosință de la 17:00',page:1},rentalEnd:{value:'22:00',evidence:'Folosință până la 22:00',page:1}},suggestions:[],warnings:[]},true)`);
+ assert.equal(ev("sharedFacts.facts.find(x=>x.field==='contractTotal').value"),'10000');
+ assert.equal(ev("sharedFacts.facts.find(x=>x.field==='rentalEnd').value"),'22:00');
+ assert.equal(ev("sharedFacts.suggestions.length"),0);
+ assert.match(ev("contractSuggestions_({contractFacts:{contractTotal:null},suggestions:[]},true).warnings.join(' ')"),/Analiza financiară este incompletă/);
+});
+test('contract scope rejects cycles and protects existing amounts and receipts',()=>{
+ ev(`var group=[{id:'a',status:'Confirmat',valoare:10000},{id:'b',status:'Confirmat',sharedContractId:'a'},{id:'c',status:'Confirmat',valoare:1000}]`);
+ assert.equal(ev("contractScopeError_({...group[1]},group[1],group,[])"),'');
+ assert.match(ev("contractScopeError_({...group[1],valoare:10000},group[1],group,[])"),/exclusiv/);
+ assert.match(ev("contractScopeError_({...group[0],status:'Anulat'},group[0],group,[])"),/active/);
+ assert.match(ev("contractScopeError_({id:'c',sharedContractId:'b'},group[2],group,[])"),/valid/);
+ assert.match(ev("contractScopeError_({id:'c',sharedContractId:'a'},group[2],group,[])"),/deja sume/);
+ assert.match(ev("contractScopeError_({id:'d',sharedContractId:'a'},{id:'d'},group,[{eventId:'d',suma:5}])"),/încasări/);
+});
+test('recurring contract total is booked once, per-show tariff remains separate',()=>{
+ ev(`var first={id:'a',valoare:10000,avans:2000,pachetBar:500};var recurring=Array.from({length:5},(_,i)=>applySeriesContract_({...first,id:'r'+i},[first],'series'))`);
+ assert.equal(ev("recurring.reduce((s,e)=>s+Number(e.valoare||0),10000)"),10000);
+ assert.equal(ev("recurring.every(e=>e.sharedContractId==='a'&&!e.avans&&!e.pachetBar)"),true);
+ assert.equal(ev("applySeriesContract_({...first},[first],'each').valoare"),10000);
+});
 // Isolated AI accounting fixture: no live service or user data.
 ev(`var aiProps={},aiFetches=0,aiResponseStatus=200,aiResponse={status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"answer":"ok","tasks":[]}'}]}],usage:{input_tokens:1000,output_tokens:500}};PropertiesService={getScriptProperties:()=>({getProperty:k=>aiProps[k]??null,setProperty:(k,v)=>aiProps[k]=v,deleteProperty:k=>delete aiProps[k],getProperties:()=>({...aiProps})})};aiMonth_=()=>'2026-12';aiHash_=x=>JSON.stringify(x);aiCacheWrite_=(p,k,result,model)=>p.setProperty(k,JSON.stringify({until:Date.now()+10000,model,result}));aiCacheUnpack_=e=>e.result;UrlFetchApp={fetch:()=>{aiFetches++;return {getResponseCode:()=>aiResponseStatus,getContentText:()=>JSON.stringify(aiResponse)}}};USER_={name:'Mihai',email:'owner@example.test',manager:true,finance:true};team_=()=>[{name:'Mihai',email:'owner@example.test',role:'Manager'},{name:'Alt manager',email:'other@example.test',role:'Manager'}];var aiPayload={model:'gpt-6-luna',max_output_tokens:2000,input:[{content:[{type:'input_text',text:'test'}]}]};var aiValidate=x=>x;`);
 test('AI permissions separate manager budget, projection and accounting',()=>{assert.equal(ev("actionAllowed_(USER_,'ai_budget')"),true);assert.equal(ev("actionAllowed_({name:'Alt manager',email:'other@example.test',manager:true},'ai_budget')"),false);assert.equal(ev("actionAllowed_({finance:true},'ai_usage')"),false);assert.equal(ev("aiModes_({taskOnly:true}).join(',')"),'brief,risk,question');assert.equal(ev("aiModes_({accounting:true}).length"),0);assert.equal(ev("aiModes_({publish:true}).includes('communication')"),true);});

@@ -61,7 +61,7 @@ async function demoApi(action,args){
   d.financialLedger=d.financialLedger||[];
   if(action==='finance_void'){const r=d.financialLedger.find(x=>x.id===args.id);if(!r||r.anulatLa||!args.reason?.trim())return err('Corecție invalidă');Object.assign(r,{anulatLa:now,anulatDe:d.user.name,motivAnulare:args.reason});persist();return {ok:true,row:structuredClone(r)};}
   const i=args.row||{},e=d.events.find(x=>x.id===i.eventId),sum=financeCents(i.suma);
-  if(!e||!sum||!actualDate(i.data)||i.data>d.now||!i.referinta?.trim()||!['Încasare','Comision decontat'].includes(i.tip))return err('Confirmare invalidă');
+  if(!e||e.sharedContractId||!sum||!actualDate(i.data)||i.data>d.now||!i.referinta?.trim()||!['Încasare','Comision decontat'].includes(i.tip))return err('Confirmare invalidă');
   if(d.financialLedger.some(r=>!r.anulatLa&&r.eventId===i.eventId&&r.tip===i.tip&&r.referinta.toLowerCase()===i.referinta.toLowerCase()))return err('Referință duplicată');
   if(i.tip==='Comision decontat'&&(!i.istoric&&sum>financeTotals(e,d.financialLedger).due||i.istoric&&!i.note?.trim()))return err('Comision invalid');
   const row={...i,id:id('DF'),suma:sum/100,confirmatDe:d.user.name,confirmatLa:now};d.financialLedger.push(row);persist();return {ok:true,row:structuredClone(row)};
@@ -79,7 +79,10 @@ async function demoApi(action,args){
   if(cur?.aprobatPublicare==='DA'&&['titlu','titluPublic','data','start','sfarsit','acces','spatiu','descrierePublic','afis','bilLink','status'].some(k=>String(cur[k]||'')!==String(e[k]||'')))e.aprobatPublicare='';
   if(e.status==='Opțiune'){e.optiunePana=e.optiunePana||[e.data,addDaysIso(d.now,10)].sort()[0];if(e.optiunePana>e.data)e.optiunePana=e.data;}else e.optiunePana='';
   const dates=[e.data],count=Math.max(1,Math.min(52,Number(o.repeat?.count)||1));if(!cur&&o.repeat?.mode){for(let j=1;j<count;j++){let date=new Date(e.data+'T12:00:00');if(o.repeat.mode==='saptamanal'||o.repeat.mode==='doua')date.setDate(date.getDate()+j*(o.repeat.mode==='doua'?14:7));else date.setMonth(date.getMonth()+j);dates.push(iso(date));}}
+  if(e.sharedContractId){const parent=d.events.find(x=>x.id===e.sharedContractId);if(!parent||parent.id===e.id||parent.sharedContractId||parent.status==='Anulat'||['valoare','avans','pachetBar'].some(k=>Number(e[k])>0)||cur&&cur.sharedContractId!==e.sharedContractId&&(['valoare','avans','pachetBar'].some(k=>Number(cur[k])>0)||d.financialLedger?.some(r=>r.eventId===cur.id&&!r.anulatLa)))return err('Contract comun invalid sau sume existente.');}
+  if(dates.length>1&&!e.sharedContractId&&['valoare','avans','pachetBar'].some(k=>Number(e[k])>0)&&!['series','each'].includes(o.repeat?.financeScope))return err('Alege suma pe serie sau reprezentație.');
   const rows=dates.map((dt,j)=>({...e,id:cur?.id||id('DE'),data:dt,montajData:e.montajData?addDaysIso(e.montajData,dayN(dt)-dayN(e.data)):'',modificatLa:now,creatLa:e.creatLa||now}));
+  if(o.repeat?.financeScope==='series'&&!e.sharedContractId)rows.slice(1).forEach(r=>Object.assign(r,{sharedContractId:rows[0].id,valoare:'',avans:'',pachetBar:''}));
   const clashes=rows.flatMap(r=>d.events.filter(x=>x.id!==r.id&&x.status!=='Anulat'&&r.status!=='Anulat'&&(x.spatiu===r.spatiu||[x.spatiu,r.spatiu].includes('Toată locația'))&&r.spatiu!=='Terasă'&&x.spatiu!=='Terasă'&&(()=>{let [a,b]=eventInterval(r),[c,z]=eventInterval(x);return a<z+d.lists.pauza&&c<b+d.lists.pauza;})()));
   if(clashes.length&&(!o.force||!o.reason))return {needsConfirm:true,conflicts:clashes};
   rows.forEach(v=>{const existing=d.events.find(x=>x.id===v.id);if(existing)Object.assign(existing,v);else d.events.push(v);demoSync(d,v);});d.history.push([now,'Mihai','Salvat',rows[0].id,rows[0].titlu,o.reason||'']);persist();return {ok:true,events:structuredClone(rows),tasks:structuredClone(d.tasks)};

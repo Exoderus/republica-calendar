@@ -33,7 +33,7 @@ const COLS = ['id', 'titlu', 'tip', 'spatiu', 'data', 'start', 'sfarsit', 'monta
   'tehnic', 'bar', 'note', 'creatDe', 'creatLa', 'modificatDe', 'modificatLa', 'arhivat', 'optiunePana',
   'module', 'barInterval', 'pachetBar', 'bilPlatforma', 'bilLink', 'capacitate', 'bilVandute', 'spectatoriReali', 'consumBar', 'feedback',
   'deschide', 'inchide', 'echipOrg', 'configurare', 'contactTehnic', 'acces', 'proba', 'montajData',
-  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil'];
+  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId'];
 
 const LABELS = {
   titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
@@ -48,7 +48,7 @@ const LABELS = {
   deschide: 'Deschide la montaj', inchide: 'Închide după demontaj', echipOrg: 'Vin cu echipamentul lor',
   configurare: 'Configurare sală', contactTehnic: 'Contact tehnic organizator',
   acces: 'Acces public de la', proba: 'Probă de sunet', montajData: 'Montaj din ziua',
-  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet'
+  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet', sharedContractId: 'Contract comun (eveniment financiar)'
 };
 
 const EDITABLE = Object.keys(LABELS);
@@ -193,6 +193,7 @@ function saveEvent(input, opts) {
     if(proposed.spatiu==='Sala mare') proposed.configurare = existing && existing.spatiu==='Sala mare' ? existing.configurare : '';
     ev = clean_(proposed);
     const err = validate_(ev); if (err) return {error:err};
+    const scopeError=contractScopeError_(ev,existing,all,financeRead_()); if(scopeError)return {error:scopeError};
     if(existing && !USER_.manager && (String(ev.adusDe||'')!==String(existing.adusDe||'') || financeCents_(ev.valoare)!==financeCents_(existing.valoare)) && financeRead_().some(r=>r.eventId===existing.id&&!r.anulatLa)) return {error:'Contractul are înregistrări financiare confirmate. Doar managerul poate modifica valoarea sau atribuirea.'};
     const templateIssue = templateWarning_();
     const workflowChanged = !existing || workflowChanged_(existing, ev);
@@ -245,10 +246,13 @@ function saveEvent(input, opts) {
     // Eveniment nou (eventual repetat)
     if (ev.status === STATUS_OPTIUNE) ev.optiunePana = optMin_(ev.optiunePana, ev.data);
     const dates = repeatDates_(ev.data, opts.repeat);
+    const repeatScope=USER_.finance?opts.repeat?.financeScope:'';
+    if(dates.length>1&&!ev.sharedContractId&&hasContractAmounts_(ev)&&!['series','each'].includes(repeatScope))return {error:'Alege dacă sumele sunt pentru întreaga serie sau pentru fiecare reprezentație.'};
     const rows = [];
     let conflicts = [];
     dates.forEach(d => {
       const copy = Object.assign({}, ev, { data: d });
+      applySeriesContract_(copy,rows,repeatScope);
       if (ev.montajData) copy.montajData = addDays_(d, -daysBetween_(ev.montajData, ev.data));
       if (copy.optiunePana && copy.optiunePana > d) copy.optiunePana = d;
       conflicts = conflicts.concat(findConflicts_(copy, all.concat(rows), []).map(c => Object.assign(c, { pentru: d })));
@@ -258,6 +262,7 @@ function saveEvent(input, opts) {
     });
     if (conflicts.length && !(opts.force && USER_.manager && String(opts.reason || '').trim())) return { needsConfirm: true, conflicts: conflicts };
 
+    ensureContractScopeColumn_(sh);
     const start = sh.getLastRow() + 1;
     ensureRows_(sh, start + rows.length);
     formatRows_(sh, start, rows.length);
@@ -284,6 +289,7 @@ function archiveEvent(id, expectedModified) {
       const fresh = Object.assign({}, cur); delete fresh._row;
       return redactResponse_({ staleEdit: true, current: fresh });
     }
+    if(all.some(e=>e.sharedContractId===id&&e.arhivat!=='DA'&&e.status!=='Anulat'))return {error:'Contractul este comun altor reprezentații active. Reatribuie contractul înainte de arhivare.'};
     const user = currentUser_();
     const merged = Object.assign({}, cur, { arhivat: 'DA', modificatDe: user, modificatLa: stamp_() });
     writeRow_(ss_().getSheetByName(SHEET_EV), cur._row, merged);
@@ -307,11 +313,25 @@ function currentUser_() {
 
 function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss.SSS'); }
 
+// Append-only extension. Never overwrite an occupied column or existing event data.
+function contractScopeColumnReady_(sh){
+  if(sh.getMaxColumns()<COLS.length)return false;
+  const h=sh.getRange(1,COLS.length).getDisplayValue();
+  if(h&&h!=='sharedContractId')throw Error('Coloana pentru contracte comune este ocupată.');
+  return h==='sharedContractId';
+}
+function ensureContractScopeColumn_(sh){
+  if(contractScopeColumnReady_(sh))return;
+  if(sh.getMaxColumns()<COLS.length)sh.insertColumnsAfter(sh.getMaxColumns(),COLS.length-sh.getMaxColumns());
+  if(sh.getLastRow()>1&&sh.getRange(2,COLS.length,sh.getLastRow()-1,1).getValues().some(r=>r[0]!==''&&r[0]!=null))throw Error('Coloana contracte comune conține date fără antet.');
+  sh.getRange(1,COLS.length).setValue('sharedContractId');
+}
 function readAll_(fillMissingIds) {
   const sh = ss_().getSheetByName(SHEET_EV);
   const last = sh.getLastRow();
   if (last < 2) return [];
-  const vals = sh.getRange(2, 1, last - 1, COLS.length).getValues();
+  const width=contractScopeColumnReady_(sh)?COLS.length:COLS.length-1;
+  const vals = sh.getRange(2, 1, last - 1, width).getValues();
   const out = [];
   const missing = [];
   vals.forEach((r, i) => {
@@ -354,6 +374,7 @@ function toRow_(e) {
 }
 
 function writeRow_(sh, row, e) {
+  ensureContractScopeColumn_(sh);
   formatRows_(sh, row, 1);
   sh.getRange(row, 1, 1, COLS.length).setValues([toRow_(e)]);
 }
