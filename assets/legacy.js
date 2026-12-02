@@ -384,16 +384,15 @@ function renderHome() {
   // Contracte aduse, pe oameni, în luna aleasă (după data evenimentului; anulatele nu se numără)
   const aym = S.adusYm || today.slice(0, 7);
   const [ay, am] = aym.split('-').map(Number);
-  const com = D.lists.comisioane || {};
   const adus = D.events.filter(e => e.adusDe && e.status !== 'Anulat' && e.data.slice(0, 7) === aym).sort((a, b) => a.data.localeCompare(b.data));
   const byP = {}; adus.forEach(e => (byP[e.adusDe] = byP[e.adusDe] || []).push(e));
   const rowsA = Object.entries(byP).sort((a, b) => b[1].length - a[1].length);
   h += `<section class="panel span3" id="adusPanel"><h4>Contracte aduse · ${esc(RO_LUNI[am - 1])} ${ay} <span style="display:flex;gap:6px"><button class="navbtn" id="aPrev">&#8249;</button><button class="navbtn" id="aNext">&#8250;</button></span></h4>` +
-    (rowsA.length ? `<table class="adus"><tr><th>Adus de</th><th>Contracte</th><th>Confirmate</th><th>Valoare confirmată</th><th>Comision</th></tr>` + rowsA.map(([n, l]) => {
+    (rowsA.length ? `<table class="adus"><tr><th>Adus de</th><th>Contracte</th><th>Confirmate</th><th>Valoare confirmată</th></tr>` + rowsA.map(([n, l]) => {
       const c = l.filter(e => e.status === 'Confirmat'), v = c.reduce((a, e) => a + (Number(e.valoare) || 0), 0);
-      return `<tr class="ahead" data-p="${esc(n)}"><td><b>${esc(n)}</b></td><td>${l.length}</td><td>${c.length}${l.length > c.length ? ` <span class="hint">+ ${l.length - c.length} opțiuni</span>` : ''}</td><td>${lei0(v)}</td><td>${com[n] ? lei0(v * com[n] / 100) + ` <span class="hint">${com[n]}%</span>` : '<span class="hint">—</span>'}</td></tr>` +
-        l.map(e => `<tr class="arow" data-id="${esc(e.id)}"><td colspan="2">${esc(shortDay(e.data))} · ${esc(shown(e.titlu))}</td><td>${esc(e.status)}</td><td>${e.valoare ? lei0(Number(e.valoare)) : '<span class="hint">fără valoare</span>'}</td><td></td></tr>`).join('');
-    }).join('') + `</table><div class="hint" style="margin-top:6px">După data evenimentului. Comisionul se calculează doar pe evenimentele confirmate, din câmpul Valoare. Procentele se setează în Sheet, tabul Liste.</div>`
+      return `<tr class="ahead" data-p="${esc(n)}"><td><b>${esc(n)}</b></td><td>${l.length}</td><td>${c.length}${l.length > c.length ? ` <span class="hint">+ ${l.length - c.length} opțiuni</span>` : ''}</td><td>${lei0(v)}</td></tr>` +
+        l.map(e => `<tr class="arow" data-id="${esc(e.id)}"><td colspan="2">${esc(shortDay(e.data))} · ${esc(shown(e.titlu))}</td><td>${esc(e.status)}</td><td>${e.valoare ? lei0(Number(e.valoare)) : '<span class="hint">fără valoare</span>'}</td></tr>`).join('');
+    }).join('') + `</table><div class="hint" style="margin-top:6px">După data evenimentului. Valoarea este suma contractelor confirmate.</div>`
       : `<div class="nothing">Niciun contract cu „Contact adus de” completat în ${esc(RO_LUNI[am - 1])}.</div>`) + `</section>`;
 
   // Ocupare 30 de zile
@@ -499,7 +498,7 @@ function openBrief(day) {
     h += `<div class="sec"><h4>Oamenii zilei</h4><div class="ppl">` + Object.entries(ppl).map(([n, l]) => `<div>${esc(n)}</div><div>${l.map(esc).join('<br>')}</div>`).join('') + `</div></div>`;
     h += `<div class="sec"><h4>Evenimentele</h4>` + evs.map(e => {
       const r = readiness(e), mods = modsOf(e).map(modName);
-      const lines = [e.status + (e.tip ? ' · ' + e.tip : ''), e.client && 'client: ' + shown(e.client) + (e.contact ? ' (' + shown(e.contact) + ')' : ''), e.contactTehnic && 'tehnic organizator: ' + shown(e.contactTehnic), e.configurare && 'sala: ' + e.configurare, e.participanti && e.participanti + ' persoane estimate', mods.length && 'necesar: ' + mods.join(', '), r.total && 'pregătire: ' + r.gata + '/' + r.total, e.note && 'note: ' + shown(e.note)].filter(Boolean);
+      const lines = [e.status + (e.tip ? ' · ' + e.tip : ''), e.client && 'client: ' + shown(e.client) + (e.contact ? ' (' + shown(e.contact) + ')' : ''), e.contactTehnic && 'tehnic organizator: ' + shown(e.contactTehnic), e.configurare && e.spatiu !== 'Sala mare' && 'sala: ' + e.configurare, e.participanti && e.participanti + ' persoane estimate', mods.length && 'necesar: ' + mods.join(', '), r.total && 'pregătire: ' + r.gata + '/' + r.total, e.note && 'note: ' + shown(e.note)].filter(Boolean);
       return `<div class="evc" style="border-left-color:${esc(colorOf(e.spatiu))}"><b>${esc(shown(e.titlu))}</b> · ${esc(e.spatiu)} · ${esc(e.data === day ? timeRange(e) : 'montaj pentru ' + shortDay(e.data))}<div class="m">${lines.map(esc).join('<br>')}</div></div>`;
     }).join('') + `</div>`;
   }
@@ -676,7 +675,7 @@ function montajHtml(e) {
   if (e.echipOrg) r.push(['Echipament', esc(echipVal(e.echipOrg))]);
   if (inchiriaza(e.echipOrg) && shown(e.tehnic)) r.push(['De închiriat de la noi', esc(shown(e.tehnic))]);
   if (e.sprijinTehnic) r.push(['Sprijin tehnic', esc(e.sprijinTehnic)]);
-  if (e.configurare) r.push(['Sala', esc(e.configurare)]);
+  if (e.configurare && e.spatiu !== 'Sala mare') r.push(['Sala', esc(e.configurare)]);
   if (e.contactTehnic) r.push(['Tehnic organizator', esc(shown(e.contactTehnic))]);
   return `<div class="sec"><h4>Montaj și demontaj</h4><div class="kv">${r.map(([a, b]) => `<div>${a}</div><div>${b}</div>`).join('')}</div></div>`;
 }
@@ -735,7 +734,7 @@ function openDetail(id) {
     if (!confirm('Arhivezi „' + shown(e.titlu) + '”? Dispare din calendar, dar rămâne în Sheet.')) return;
     call('archiveEvent', [e.id, e.modificatLa], r => {
       if (r.staleEdit) { replaceEvent(r.current); toast('Între timp evenimentul a fost modificat. Verifică și încearcă din nou.', 4500); openDetail(id); return; }
-      if (r.error) return toast(r.error, 4500);
+      if (r.error) return toast(r.message || r.error, 7000);
       mergeById(S.data.tasks, r.tasks);
       S.data.events = S.data.events.filter(x => x.id !== id); closeSheet(); render(); toast('Arhivat');
     });
@@ -944,7 +943,7 @@ function openForm(e, prefill) {
         <div class="hint">Lista ajunge la omul de la montaj în brief, ca să pregătească echipamentele din timp.</div></div>
       <label>Sprijin tehnic la montaj</label><select id="f_sprijinTehnic">${opts(SPRIJIN_OPTS, v.sprijinTehnic, '—')}</select>
       <div class="hint" id="tehCost" style="display:none">Tehnicianul nostru înseamnă cost de om: include-l în Valoare și în contract, separat de chiria echipamentelor.</div>
-      <label>Responsabil probă de sunet</label><select id="f_probaResponsabil">${opts(L.responsabili, v.probaResponsabil, "—")}</select><label>Configurare sală</label><select id="f_configurare">${opts(CONFIG_OPTS, v.configurare, '—')}</select>
+      <label>Responsabil probă de sunet</label><select id="f_probaResponsabil">${opts(L.responsabili, v.probaResponsabil, "—")}</select><div id="configurareBox"><label>Configurare sală</label><select id="f_configurare">${opts(CONFIG_OPTS, v.configurare, '—')}</select></div>
       <label>Contact tehnic organizator (nume, telefon)</label><input id="f_contactTehnic" value="${f('contactTehnic')}" placeholder="omul lor de sunet / lumini">
     </div>
     <div id="optBox"><label>Rezervare temporară valabilă până la</label><input id="f_optiunePana" type="date" value="${f('optiunePana')}"><div class="hint">Minim ${ZILE_OPTIUNE} zile. Nu se anulează singură: cu 3 zile înainte de termen responsabilul primește mail să confirme cu clientul, și tot așa zilnic până se decide.</div></div>
@@ -955,7 +954,7 @@ function openForm(e, prefill) {
     </div>
     <label>Contact adus de</label><input id="f_adusDe" list="adusList" value="${f('adusDe')}" placeholder="cine a adus clientul (alege sau scrie un nume)" autocomplete="off">
     <datalist id="adusList">${L.responsabili.map(x => `<option value="${esc(x)}">`).join('')}</datalist>
-    <div class="hint">Contează pentru comisioane, de exemplu evenimentele aduse de Ioana.</div>
+
     <label>Necesar logistic</label>
     <div class="mods" id="modsBox">${(S.data.modules || []).map(m => `<label class="mod"><input type="checkbox" value="${esc(m.cod)}" ${modsOf(v).includes(m.cod) ? 'checked' : ''}>${esc(m.nume)}</label>`).join('')}</div>
     <div class="hint">${(S.data.modules || []).length ? `Fiecare bifă creează sarcinile oamenilor implicați. Concession se bifează singur peste ${esc(L.pragConcession)} de spectatori în ${esc(L.spatiuConcession)}.` : 'Lista de module nu s-a încărcat. Motorul din Apps Script trebuie actualizat.'}</div>
@@ -1056,7 +1055,9 @@ function bindMods(isNew, v) {
   };
   ['f_montaj','f_demontaj','f_start','f_sfarsit','f_montajData','f_data'].forEach(id => $(id).addEventListener('input', dur));
   dur();
-  $('f_spatiu').onchange = conc;
+  const syncConfigurare = () => { const main=$('f_spatiu').value==='Sala mare'; $('configurareBox').hidden=main; $('f_configurare').disabled=main; };
+  $('f_spatiu').onchange = () => { conc(); syncConfigurare(); };
+  syncConfigurare();
   paint();
 }
 function bindOptBox() {
@@ -1101,7 +1102,7 @@ function submit(e, force) {
   else if ($('r_mode') && $('r_mode').value) o.repeat = { mode: $('r_mode').value, count: Number($('r_count').value) || 1 };
   submit._last = { e: e, input: input, repeat: o.repeat };
   call('saveEvent', [input, o], r => {
-    if (r.error) return toast(r.error, 4500);
+    if (r.error) return toast(r.message || r.error, 7000);
     if (r.staleEdit) {
       replaceEvent(r.current);
       toast('Între timp ' + nameOf(r.current.modificatDe) + ' a modificat evenimentul. Am încărcat versiunea nouă; refă modificarea.', 6000);
@@ -1115,8 +1116,8 @@ function submit(e, force) {
     // după salvare deschidem fișa, ca să se vadă clar că evenimentul e în calendar, oricât de departe ar fi data
     const first = r.events[0];
     openDetail(first.id);
-    toast(r.events.length > 1 ? 'Am adăugat ' + r.events.length + ' evenimente, primul ' + shortDay(first.data) + ' ' + first.data.slice(0, 4)
-      : (e ? 'Salvat' : 'Salvat în calendar: ' + longDate(first.data)), 4000);
+    toast(r.warning || (r.events.length > 1 ? 'Am adăugat ' + r.events.length + ' evenimente, primul ' + shortDay(first.data) + ' ' + first.data.slice(0, 4)
+      : (e ? 'Salvat' : 'Salvat în calendar: ' + longDate(first.data))), r.warning?7000:4000);
   });
 }
 

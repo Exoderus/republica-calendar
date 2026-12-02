@@ -36,7 +36,8 @@ function redactEvent_(e) {
 function redactRider_(r) { if (!r || USER_.finance) return r; const v=Object.assign({},r); delete v.cost; delete v.pret; return v; }
 function redactData_(d) {
   d.events=d.events.map(redactEvent_); d.rider=d.rider.map(redactRider_);
-  if (!USER_.finance) { delete d.lists.comisioane; d.documents=d.documents.filter(x=>!['Contract','Financiar','Dosar'].includes(x.tip)); }
+  delete d.lists.comisioane;
+  if (!USER_.finance) { d.documents=d.documents.filter(x=>!['Contract','Financiar','Dosar'].includes(x.tip)); }
   return d;
 }
 function redactResponse_(r) {
@@ -131,7 +132,7 @@ function syncOperationsTasks_(pairs) {
     relevant.filter(t=>t.sablon&&taskOpen_(t)).forEach(t=>{
       const tp=templates.find(x=>x.cod===t.sablon);if(!tp||!tp.dependsOn)return;
       const ids=splitIds_(tp.dependsOn).map(code=>{const match=relevant.find(x=>x.sablon===code&&x.stare!==T_CANCEL);return match?match.id:'missing:'+code;});
-      const value=ids.join(',');if(t.dependsOn!==value){t.dependsOn=value;mark(t);}
+      const value=[...new Set(splitIds_(t.dependsOn).filter(id=>!id.startsWith('missing:')).concat(ids.filter(id=>!id.startsWith('missing:')||created.includes(t)||splitIds_(t.dependsOn).includes(id))))].join(',');if(t.dependsOn!==value){t.dependsOn=value;mark(t);}
     });
   });
   changed.forEach(t=>{if(t._row)writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t);});
@@ -145,9 +146,10 @@ function updateOperationsTask_(id,patch) {
     if(!t)return {error:'Sarcina nu există.'};
     if(String(t.modificatLa||'')!==String(patch.expectedModified||''))return {error:'Sarcina modificată între timp. Reîncarcă.'};
     const before=JSON.stringify(t),tp=readTemplates_().find(x=>x.cod===t.sablon);
-    if(!USER_.manager&&t.responsabil!==USER_.name)return {error:'Doar responsabilul sau managerul poate modifica sarcina.'};
+    if(!canUpdateTask_(t,USER_,team_().map(p=>p.name)))return {error:'Doar responsabilul sau managerul poate modifica sarcina atribuită unui membru cu acces activ.'};
     if(patch.dependsOn!==undefined&&String(patch.dependsOn)!==String(t.dependsOn||'')){if(!USER_.manager)return {error:'Doar managerul schimbă dependențele.'};const deps=splitIds_(patch.dependsOn);if(deps.some(d=>!all.some(x=>x.id===d))||dependencyCycle_(id,deps,all))return {error:'Dependență invalidă sau circulară.'};t.dependsOn=deps.join(',');}
     if(patch.stare!==undefined){
+      if(!USER_.manager&&['Anulată','Nu se aplică'].includes(t.stare)&&patch.stare!==t.stare)return {error:'Doar managerul poate redeschide o sarcină exceptată sau anulată.'};
       if(!TASK_STATES.includes(patch.stare))return {error:'Stare invalidă.'};
       if(['Nu se aplică','Anulată'].includes(patch.stare)&&(!USER_.manager||!String(patch.motiv||'').trim()))return {error:'Exceptarea necesită manager și justificare.'};
       if(!['Gata','Nu se aplică'].includes(patch.stare)&&['Gata','Nu se aplică'].includes(t.stare)&&all.some(x=>splitIds_(x.dependsOn).includes(t.id)&&x.stare==='Gata'))return {error:'Redeschide întâi sarcinile dependente deja finalizate.'};
@@ -159,7 +161,7 @@ function updateOperationsTask_(id,patch) {
     if(patch.termen!==undefined){if(!USER_.manager)return {error:'Doar managerul schimbă termenul.'};if(patch.termen&&!validDate_(patch.termen))return {error:'Termen invalid.'};t.termen=patch.termen;t.termManual='DA';}
     if(patch.prioritate!==undefined&&USER_.manager&&P_LEVELS.includes(patch.prioritate))t.prioritate=patch.prioritate;
     if(patch.note!==undefined)t.note=safeText_(patch.note);
-    if(patch.motiv!==undefined)t.motiv=safeText_(patch.motiv);
+    if(patch.motiv!==undefined&&USER_.manager)t.motiv=safeText_(patch.motiv);
     t.modificatDe=currentUser_();t.modificatLa=stamp_();
     writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t);
     log_(t.modificatDe,'Sarcină',t.eventId,t.sarcina,before+' → '+JSON.stringify(t));
@@ -270,4 +272,33 @@ function validateOperationsTemplates() {
     if(dependencyCycle_(t.cod,deps,tasks)) throw Error('Dependență circulară: '+t.cod);
   });
   return {ok:true,templates:tpl.length};
+}
+
+/** Shared work may be updated by any authenticated writable member when no writable owner exists. */
+function canUpdateTask_(t,user,owners) {
+  if(!user || user.readonly) return false;
+  const owner=String(t.responsabil||'').trim();
+  return user.manager || owner===user.name || !owner || owner===DE_TURA || !owners.includes(owner);
+}
+function templateWarning_() {
+  try { validateOperationsTemplates(); return ''; }
+  catch(e) { return 'Șabloane: '+String(e.message||e); }
+}
+function workflowChanged_(a,b) {
+  return ['data','start','sfarsit','montaj','montajData','demontaj','deschide','inchide','proba','acces','status','module','productionId','responsabil','probaResponsabil','echipOrg','sprijinTehnic','participanti','spatiu','tip'].some(k=>String(a[k]||'')!==String(b[k]||''));
+}
+/** Archive/cancel existing tasks without attempting template generation. Keep completed work and shared tasks needed by another show. */
+function cancelExistingTasks_(ev) {
+  const all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM), events=readAll_(false);
+  const changed=[];
+  all.filter(t=>t.eventId===ev.id || (ev.productionId&&t.productionId===ev.productionId)).forEach(t=>{
+    if(t.productionId){
+      const other=events.filter(e=>e.id!==ev.id&&e.productionId===t.productionId&&e.arhivat!=='DA'&&e.status!==STATUS_ANULAT&&modsOf_(e).includes(t.modul)).sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start))[0];
+      if(other){if(t.eventId!==ev.id)return;t.eventId=other.id;}
+      else {if(!taskOpen_(t))return;t.stare=T_CANCEL;}
+    } else {if(!taskOpen_(t))return;t.stare=T_CANCEL;}
+    t.modificatDe=currentUser_();t.modificatLa=stamp_();
+    writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t);changed.push(strip_(t));
+  });
+  return changed;
 }

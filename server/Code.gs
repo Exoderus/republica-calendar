@@ -138,6 +138,8 @@ function getData() {
     return redactData_({
       version: 2, user: USER_,
       lists: readLists_(),
+      taskWritableOwners: team_().map(p=>p.name),
+      templateWarning: templateWarning_(),
       modules: readModules_(),
       templates: readTemplates_(),
       events: events,
@@ -171,9 +173,13 @@ function saveEvent(input, opts) {
     const proposed = Object.assign({}, existing || {}, input);
     if (!USER_.finance) FINANCE_FIELDS.forEach(k => proposed[k] = existing ? existing[k] : '');
     if (!USER_.publish) proposed.aprobatPublicare = existing ? existing.aprobatPublicare : '';
+    if(proposed.spatiu==='Sala mare') proposed.configurare = existing && existing.spatiu==='Sala mare' ? existing.configurare : '';
     ev = clean_(proposed);
     const err = validate_(ev); if (err) return {error:err};
-    validateOperationsTemplates();
+    const templateIssue = templateWarning_();
+    const workflowChanged = !existing || workflowChanged_(existing, ev);
+    const cancelling = !!existing && ev.status===STATUS_ANULAT;
+    if(templateIssue && workflowChanged && !cancelling) return {error:templateIssue+' — schimbarea afectează sarcinile. Remediază șablonul înainte de salvare.'};
     if(existing && ev.status!=='Anulat' && !USER_.manager && modsOf_(existing).some(m=>!modsOf_(ev).includes(m)&&readTemplates_().some(t=>t.modul===m&&t.critica))) return {error:'Doar managerul poate elimina un modul critic.'};
     if (ev.productionId && !readTable_('Productii', PRODUCTION_COLS, []).some(p => p.id === ev.productionId)) return {error:'Producție necunoscută.'};
     if (ev.aprobatPublicare === 'DA' && (!existing || existing.aprobatPublicare !== 'DA') && (ev.status !== 'Confirmat' || !publicComplete_(ev))) return {error:'Pentru publicare: confirmă evenimentul și completează descrierea, afișul și linkul de bilete (dacă se aplică).'};
@@ -210,11 +216,11 @@ function saveEvent(input, opts) {
       }
       writeRow_(sh, cur._row, merged);
       log_(user, 'Modificat', merged.id, merged.titlu, changes.join('; ') + (conflicts.length ? ' | Derogare: ' + safeText_(opts.reason) : ''));
-      const tasks = syncTasks_([{ ev: merged, prev: cur }]);
+      const tasks = cancelling ? cancelExistingTasks_(merged) : workflowChanged ? syncTasks_([{ ev: merged, prev: cur }]) : [];
       if(merged.status===STATUS_ANULAT) cancelResourceBookings_(merged.id);
       notifyChange_(cur, merged);
       delete merged._row;
-      return redactResponse_({ ok: true, events: [merged], conflicts: conflicts, tasks: tasks });
+      return redactResponse_({ ok: true, events: [merged], conflicts: conflicts, tasks: tasks, warning: templateIssue ? templateIssue+' — sarcinile existente au fost păstrate.' : '' });
     }
 
     // Eveniment nou (eventual repetat)
@@ -249,7 +255,6 @@ function saveEvent(input, opts) {
 /** Nu ștergem nimic: evenimentul primește „Arhivat = DA” și dispare din aplicație, dar rămâne în Sheet. */
 function archiveEvent(id, expectedModified) {
   if (!USER_.manager) return {error:'Doar managerul poate arhiva.'};
-  validateOperationsTemplates();
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
@@ -264,7 +269,7 @@ function archiveEvent(id, expectedModified) {
     const merged = Object.assign({}, cur, { arhivat: 'DA', modificatDe: user, modificatLa: stamp_() });
     writeRow_(ss_().getSheetByName(SHEET_EV), cur._row, merged);
     log_(user, 'Arhivat', id, cur.titlu, summary_(cur));
-    const tasks = syncTasks_([{ ev: merged, prev: cur }]);
+    const tasks = cancelExistingTasks_(merged);
     cancelResourceBookings_(merged.id);
     notifyChange_(cur, merged);
     return { ok: true, id: id, tasks: tasks };
@@ -371,9 +376,7 @@ function readLists_() {
     spatii: spatii, tipuri: col(3), responsabili: col(5), statusuri: col(7),
     pragConcession: Number(set['Prag concession (spectatori)']) || 150,
     spatiuConcession: set['Spațiu concession'] || 'Sala mare',
-    pauza: set['Pauză între evenimente (min)'] === '' || set['Pauză între evenimente (min)'] == null ? 30 : (Number(set['Pauză între evenimente (min)']) || 0),
-    // rânduri de forma „Comision Ioana (%)” = 20
-    comisioane: Object.keys(set).reduce((o, k) => { const m = /^Comision (.+) \(%\)$/.exec(k); if (m && Number(set[k])) o[m[1].trim()] = Number(set[k]); return o; }, {})
+    pauza: set['Pauză între evenimente (min)'] === '' || set['Pauză între evenimente (min)'] == null ? 30 : (Number(set['Pauză între evenimente (min)']) || 0)
   };
 }
 
@@ -839,10 +842,14 @@ function dailyRun(o) {
   o = (o && o.onlyTo !== undefined) ? o : {};
   USER_ = { email: 'automat', name: 'Calendar (automat)' };
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  if (!o.dryCancel && PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BACKUP') === 'yes') backup_(today);
-  if (PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_NOTIFICATIONS') !== 'yes') return {sent:0, disabled:true};
-  const cancelled = [];
-  return sendDigests_(today, cancelled, o.onlyTo || '', o.previewTo || '');
+  let backupError='';
+  if (!o.dryCancel && PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BACKUP') === 'yes') {
+    try { backup_(today); } catch(e) { backupError=String(e); console.error('Backup eșuat: '+backupError); }
+  }
+  const enabled=PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_NOTIFICATIONS') === 'yes';
+  const result=enabled?sendDigests_(today, [], o.onlyTo || '', o.previewTo || ''):{sent:0,disabled:true};
+  if(backupError) throw Error('Backup eșuat; notificările au fost procesate separat: '+backupError);
+  return result;
 }
 
 /** Termenul unei opțiuni noi: cel puțin ZILE_OPTIUNE zile de azi, dar nu după ziua evenimentului. */
@@ -1007,6 +1014,7 @@ function backup_(today) {
     file.makeCopy(name, folder);
   } catch (err) {
     try { log_('Calendar (automat)', 'Eroare backup', '', '', String(err && err.message || err)); } catch (_) {}
+    throw err;
   }
 }
 

@@ -1,6 +1,6 @@
 # Republica | 1963 — Operations V2
 
-**Branch de dezvoltare, nu producție.** Noua versiune păstrează Google Sheets + Apps Script și identitatea Republica, cu panou operațional, agendă, calendar săptămânal/lunar și planificare orară, Kanban, producții, resurse, documente și publicare. Configurația implicită este DEMO cu date fictive, persistate local; nu consumă serviciul original.
+**Producție: https://calendar.republica1963.ro/ (main); test: develop/operations-v2.** Noua versiune păstrează Google Sheets + Apps Script și identitatea Republica, cu panou operațional, agendă, calendar săptămânal/lunar și planificare orară, Kanban, producții, resurse, documente și publicare. Configurația din main este live. Testele browserului interceptează config.js cu DEMO și blochează rețeaua externă; nu consumă serviciul original.
 
 ## Preview și testare
 
@@ -34,3 +34,6 @@ Aplicația este PWA; cache-ul include doar shell-ul static, nu datele reale, API
 - Bara de stare operațională nu este o autorizație de acces public; confirmarea efectivă rămâne decizia echipei.
 - Feed-ul public este pregătit; integrarea în site-ul principal, ziar și ecrane necesită configurarea consumatorilor separați.
 - Browser smoke test este furnizat pentru rulare pe o stație cu Chromium. Nu substituie testarea deployment-ului real.
+
+- Sarcinile fără cont activ cu drept de editare (inclusiv Omul de tură) pot fi actualizate de membrii cu acces Activ, fără schimbarea responsabilului; managerul păstrează atribuirea, termenul, dependențele și excepțiile.
+- Dacă Șabloane sunt invalide, modificările fără impact asupra fluxului rămân posibile; crearea și modificările care necesită regenerare sunt blocate cu motiv exact. Arhivarea nu depinde de șabloane.

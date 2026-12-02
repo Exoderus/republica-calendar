@@ -13,10 +13,38 @@ test('production shared task counted for every representation',()=>{assert.equal
 test('option expiration cannot exceed event date',()=>assert.equal(ev("optMin_('2027-01-02','2026-12-03')"),'2026-12-03'));
 ev(`var fixtureEvents=[{id:'e1',titlu:'Show 1',data:'2026-12-03',start:'18:00',status:'Confirmat',module:'tech',productionId:'p',responsabil:'Mihai'},{id:'e2',titlu:'Show 2',data:'2026-12-03',start:'21:00',status:'Confirmat',module:'tech',productionId:'p',responsabil:'Mihai'}];var fixtureTasks=[];var fixtureTemplates=[{cod:'rider',modul:'tech',sarcina:'Rider',responsabil:'Mihai',zile:4,critica:true,scope:'producție',dependsOn:''},{cod:'confirm',modul:'tech',sarcina:'Confirmare',responsabil:'Mihai',zile:2,critica:true,scope:'producție',dependsOn:'rider'}];readAll_=()=>fixtureEvents;readTemplates_=()=>fixtureTemplates;readTable_=(sheet)=>sheet===SHEET_TASKS?fixtureTasks.map((t,i)=>({...t,_row:i+2})):[];appendTableRows_=(name,cols,num,rows)=>fixtureTasks.push(...rows.map(x=>({...x})));writeTableRow_=(n,c,nu,row,o)=>fixtureTasks[row-2]={...o};log_=()=>{};USER_={name:'Mihai',manager:true,finance:true,publish:true};readLists_=()=>({responsabili:['Mihai','Ioana'],spatii:[{name:'Sala mare'}],statusuri:['Confirmat','Opțiune','Anulat'],pauza:30});`);
 test('generated dependencies and no duplicate shared tasks',()=>{ev("syncOperationsTasks_(fixtureEvents.map(e=>({ev:e,prev:null})))");assert.equal(ev("fixtureTasks.length"),2);assert.equal(ev("fixtureTasks[1].dependsOn===fixtureTasks[0].id"),true);ev("syncOperationsTasks_(fixtureEvents.map(e=>({ev:e,prev:null})))");assert.equal(ev("fixtureTasks.length"),2);});
+ev("var originalTeam=team_;team_=()=>[{name:'Mihai'},{name:'Ioana'}]");
 test('server rejects blocked completion, stale edits, and unprivileged reassignment',()=>{assert.match(ev("updateOperationsTask_(fixtureTasks[1].id,{stare:'Gata',expectedModified:fixtureTasks[1].modificatLa}).error"),/dependențele/);assert.match(ev("updateOperationsTask_(fixtureTasks[0].id,{stare:'Gata',expectedModified:'old'}).error"),/între timp/);ev("USER_={name:'Bogdan',manager:false,finance:false}");assert.match(ev("updateOperationsTask_(fixtureTasks[0].id,{stare:'Gata',expectedModified:fixtureTasks[0].modificatLa}).error"),/responsabilul/);ev("USER_={name:'Mihai',manager:true,finance:true,publish:true}");});
 test('unblock dependent task after completion',()=>{assert.equal(ev("updateOperationsTask_(fixtureTasks[0].id,{stare:'Gata',expectedModified:fixtureTasks[0].modificatLa}).ok"),true);assert.equal(ev("updateOperationsTask_(fixtureTasks[1].id,{stare:'Gata',expectedModified:fixtureTasks[1].modificatLa}).ok"),true);});
 test('server validation of event payload',()=>{assert.equal(ev("validate_({titlu:'test',data:'2026-02-30',start:'12:00',spatiu:'Sala mare'})"),'Data nu e validă.');assert.equal(ev("validate_({titlu:'test',data:'2026-12-02',start:'30:00',spatiu:'Sala mare'})"),'Oră invalidă.');assert.equal(ev("validate_({titlu:'test',data:'2026-12-02',start:'12:00',status:'Confirmat',spatiu:'Sala mare',afis:'javascript:alert(1)'})"),'Folosește linkuri HTTPS valide.');});
 test('read API filters finance and prevents live record leaks',()=>{ev("USER_={name:'Bogdan',finance:false}");assert.equal(ev("'valoare' in redactEvent_({titlu:'a',valoare:200})"),false);assert.equal(ev("'cost' in redactRider_({cost:100})"),false);});
 test('public feed excludes option and private records and internal fields',()=>{ev("readAll_=()=>[{id:'a',titlu:'public',descrierePublic:'OK',afis:'https://example.com/a',data:'2026-12-03',status:'Confirmat',vizibil:'Public',aprobatPublicare:'DA',valoare:100,note:'internal'},{id:'b',titlu:'private',descrierePublic:'OK',afis:'https://example.com/a',data:'2026-12-03',status:'Confirmat',vizibil:'Privat',aprobatPublicare:'DA'},{id:'c',titlu:'option',descrierePublic:'OK',afis:'https://example.com/a',data:'2026-12-03',status:'Opțiune',vizibil:'Public',aprobatPublicare:'DA'}]");assert.equal(ev("publicProgram_('2026-12').events.length"),1);assert.equal(ev("'note' in publicProgram_('2026-12').events[0]"),false);});
+ev('team_=originalTeam');
 test('live team sheet keeps instruction column D, role E and department F',()=>{ev("ss_=()=>({getSheetByName:()=>({getLastRow:()=>2,getMaxColumns:()=>6,getRange:(r,c,n,w)=>({getDisplayValues:()=>[['Mihai','manager@example.test','Activ','Instrucțiuni existente','Manager','Admin'].slice(0,w)]})})})");assert.equal(ev("member_('manager@example.test').manager"),true);assert.equal(ev("member_('manager@example.test').department"),'Admin');assert.equal(ev("team_()[0].role"),'Manager');});
+test('shared task updates without transferring ownership or weakening dependency checks',()=>{
+  ev("USER_={name:'Alina',manager:false,readonly:false};team_=()=>[{name:'Mihai'},{name:'Ioana'},{name:'Alina'}];fixtureTasks=[{id:'a',responsabil:'Bogdan',stare:'De făcut',modificatLa:'1',dependsOn:''},{id:'b',responsabil:'Omul de tură',stare:'De făcut',modificatLa:'1',dependsOn:'a'},{id:'c',responsabil:'Ioana',stare:'De făcut',modificatLa:'1'}]");
+  assert.match(ev("updateOperationsTask_('b',{stare:'Gata',expectedModified:'1'}).error"),/dependențele/);
+  assert.match(ev("updateOperationsTask_('c',{stare:'Gata',expectedModified:'1'}).error"),/responsabilul/);
+  assert.match(ev("updateOperationsTask_('a',{responsabil:'Alina',expectedModified:'1'}).error"),/manager/);
+  assert.equal(ev("updateOperationsTask_('a',{stare:'Gata',expectedModified:'1'}).ok"),true);
+  assert.equal(ev("fixtureTasks[0].responsabil"),'Bogdan');
+  assert.equal(ev("fixtureTasks[0].modificatDe"),'Alina');
+  assert.equal(ev("updateOperationsTask_('b',{stare:'Gata',expectedModified:'1'}).ok"),true);
+  assert.equal(ev("canUpdateTask_({responsabil:''},{name:'Alina',readonly:true},[])"),false);
+  assert.equal(ev("canUpdateTask_({responsabil:''},{name:'Alina',readonly:false},[])"),true);
+});
+test('template validation reports exact failure and permits unrelated edits',()=>{
+  ev("fixtureTemplates=[{cod:'X',dependsOn:'missing',scope:'eveniment'}]");
+  assert.match(ev("templateWarning_()"),/X/);
+  assert.equal(ev("workflowChanged_({note:'a',data:'2026-12-03'},{note:'b',data:'2026-12-03'})"),false);
+  assert.equal(ev("workflowChanged_({data:'2026-12-03'},{data:'2026-12-04'})"),true);
+});
+test('archive cancellation independent of broken templates',()=>{
+  ev("readAll_=()=>[{id:'e1',status:'Anulat',productionId:'p'},{id:'e2',status:'Confirmat',productionId:'p',module:'tech',data:'2026-12-03'}];fixtureTasks=[{id:'s',eventId:'e1',productionId:'p',modul:'tech',stare:'Gata'},{id:'a',eventId:'e1',stare:'De făcut'},{id:'b',eventId:'e1',stare:'Gata'}]");
+  assert.equal(ev("cancelExistingTasks_({id:'e1',productionId:'p'}).length"),2);
+  assert.equal(ev("fixtureTasks[0].eventId"),'e2');
+  assert.equal(ev("fixtureTasks[0].stare"),'Gata');
+  assert.equal(ev("fixtureTasks[1].stare"),'Anulată');
+  assert.equal(ev("fixtureTasks[2].stare"),'Gata');
+});
 console.log(checks.length+' backend checks passed');
