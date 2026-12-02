@@ -409,6 +409,37 @@ test('budget zero prevents new calls and still permits free cache',()=>{ev("aiBu
 test('unknown model does not make paid call and failed HTTP charge is accounted',()=>{assert.match(ev("aiExecute_('risk',{...aiPayload,model:'unknown'},{id:'u'},aiValidate).error"),/tarif/);ev("aiResponseStatus=429;aiResponse={error:{code:'rate_limit'}}");assert(ev("aiExecute_('risk',aiPayload,{id:'fail'},aiValidate).error"));assert.equal(ev("aiUsage_().micros"),700);assert.equal(ev("aiUsage_().failed"),1);assert.equal(ev("aiUsage_().reserved"),0);});
 test('AI context strips money, contact and notes, restricts projection tasks',()=>{ev(`var aiFixture={now:'2026-12-02',events:[{id:'a',data:'2026-12-03',titlu:'Event',status:'Confirmat',valoare:10000,client:'SECRET',contact:'SECRET',note:'SECRET',tehnic:'SECRET'}],tasks:[{id:'t',eventId:'a',sarcina:'Own',responsabil:'Liviu',stare:'De făcut',note:'SECRET'},{id:'x',eventId:'a',sarcina:'Other',responsabil:'Ioana',stare:'De făcut'}],rider:[],financialLedger:[]};`);assert.equal(ev("JSON.stringify(aiContext_(aiFixture,'risk','a',{name:'Liviu',taskOnly:true})).includes('SECRET')"),false);assert.equal(ev("aiContext_(aiFixture,'risk','a',{name:'Liviu',taskOnly:true}).tasks.length"),1);assert.equal(ev("'finance' in aiContext_(aiFixture,'weekly','',{name:'Mara',finance:false})"),false);});
 test('cache gzip and ungzip explicitly set Apps Script blob content types',()=>{const src=fs.readFileSync('server/Operations.gs','utf8');assert(src.includes("Utilities.newBlob(JSON.stringify(result),'application/json','result.json')"));assert(src.includes("Utilities.newBlob(Utilities.base64Decode(entry.packed),'application/x-gzip','result.json.gz')"));});
+test('managerial calendar counts exclude ordinary screenings, archived/cancelled events and occupancy blocks',()=>{
+ ev("var countD={now:'2026-12-02',events:[{id:'janConcert',tip:'Concert',data:'2027-01-16',status:'Confirmat'},{id:'janTheme',tip:'Film tematic',data:'2027-01-17',status:'Confirmat'},{id:'janOption',tip:'Închiriere sală',data:'2027-01-24',status:'Opțiune'},{id:'janScreen',tip:CINEMA_TYPE,data:'2027-01-05',status:'Confirmat'},{id:'janBlock',tip:'Blocaj',data:'2027-01-10',status:'Confirmat'},{id:'janCancel',tip:'Concert',data:'2027-01-20',status:'Anulat'},{id:'janArchive',tip:'Concert',data:'2027-01-20',status:'Confirmat',arhivat:'DA'},{id:'decEvent',tip:'Concert',data:'2026-12-31',status:'Confirmat'},{id:'febEvent',tip:'Concert',data:'2027-02-01',status:'Confirmat'}],tasks:[],rider:[],financialLedger:[]}");
+ assert.equal(ev("aiCalendarCounts_(countD.events,'2027-01').events.total"),3);
+ assert.equal(ev("aiCalendarCounts_(countD.events,'2027-01').events.confirmed"),2);
+ assert.equal(ev("aiCalendarCounts_(countD.events,'2027-01').events.options"),1);
+ assert.equal(ev("aiCalendarCounts_(countD.events,'2027-01').screenings.total"),1);
+ assert.equal(ev("aiCalendarCounts_(countD.events,'2027-03').events.total"),0);
+});
+test('AI explicitly scopes a month to the correct year and uses untruncated totals',()=>{
+ assert.equal(ev("aiCalendarMonth_('Câte evenimente am în ianuarie?','2026-12-02')"),'2027-01');
+ assert.equal(ev("aiCalendarMonth_('Câte evenimente am în ianuarie 2026?','2026-12-02')"),'2026-01');
+ assert.equal(ev("aiCalendarMonth_('Câte evenimente am avut în ianuarie?','2026-12-02')"),'2026-01');
+ assert.equal(ev("aiCalendarMonth_('Câte evenimente am în ianuarie și februarie?','2026-12-02')"),'');
+ assert.equal(ev("aiCalendarMonth_('Câte evenimente mai avem în ianuarie?','2026-12-02')"),'2027-01');
+ assert.equal(ev("aiChatContext_(countD,{question:'Ce evenimente am în ianuarie?'},{name:'Mihai'},[]).events.every(e=>e.data.startsWith('2027-01'))"),true);
+ assert.equal(ev("aiChatContext_(countD,{question:'Ce evenimente am în ianuarie?'},{name:'Mihai'},[]).calendarMonthly[0].events.total"),3);
+ assert.match(ev("aiMonthlyCountAnswer_('Câte evenimente am în ianuarie?',countD).result.answer"),/3 evenimente înregistrate \(2 confirmate, 1 în opțiune\).*1 proiecție/);
+ assert.equal(ev("aiMonthlyCountAnswer_('Câte evenimente am în ianuarie și februarie?',countD)"),null);
+ ev("var bigCount={...countD,events:[...countD.events,...Array.from({length:105},(_,i)=>({id:'extra'+i,tip:'Concert',data:'2027-01-25',status:'Confirmat'}))]}");
+ assert.equal(ev("aiChatContext_(bigCount,{question:'Ce evenimente am în ianuarie?'},{name:'Mihai'},[]).events.length"),100);
+ assert.equal(ev("aiChatContext_(bigCount,{question:'Ce evenimente am în ianuarie?'},{name:'Mihai'},[]).calendarCounts.events.total"),108);
+ assert.match(ev("aiMonthlyCountAnswer_('Câte evenimente am în ianuarie?',bigCount).result.answer"),/108 evenimente/);
+});
+test('AI monthly count is computed directly without a model call and retains existing access gate',()=>{
+ ev("var countGet=getData,countReady=contractAiReady_,countUser=USER_,countExecute=aiExecute_;getData=()=>countD;contractAiReady_=()=>true;USER_={name:'Liviu',taskOnly:true};aiExecute_=()=>{throw Error('not needed')}");
+ assert.match(ev("aiAssist_({mode:'chat',question:'Câte evenimente am în ianuarie?'}).result.answer"),/3 evenimente/);
+ assert.match(ev("aiAssist_({mode:'question',consent:true,question:'Câte evenimente am în ianuarie?'}).result.answer"),/3 evenimente/);
+ ev("USER_={name:'Alina',accounting:true}");
+ assert(ev("aiAssist_({mode:'chat',question:'Câte evenimente am în ianuarie?'}).error"));
+ ev("getData=countGet;contractAiReady_=countReady;USER_=countUser;aiExecute_=countExecute;");
+});
 test('chat context resolves event name, history and role without finance or contacts leaking',()=>{ev("aiFixture.events.push({id:'b',data:'2027-08-03',titlu:'Festival Aurora',status:'Confirmat',tehnic:'Mixer',valoare:1000});aiFixture.rider=[{eventId:'b',echipament:'Mixer',cost:50}]");assert.equal(ev("aiChatContext_(aiFixture,{question:'Riscuri pentru Festival Aurora'},{name:'Mara',publish:true},[]).events[0].id"),'b');assert.equal(ev("aiChatContext_(aiFixture,{question:'și riderul?'},{name:'Mara',publish:true},[{role:'user',text:'Festival Aurora'}]).rider[0].echipament"),'Mixer');assert.equal(ev("JSON.stringify(aiChatContext_(aiFixture,{question:'Event'},{name:'Liviu',taskOnly:true},[])).includes('SECRET')"),false);assert.equal(ev("'finance' in aiChatContext_(aiFixture,{question:'financiar'},{name:'Mara',finance:false},[])"),false);});
 test('chat does not need confirmation, rejects finance PDF for nonfinance and validates task proposal IDs',()=>{ev(`contractAiReady_=()=>true;getData=()=>({...aiFixture,lists:{responsabili:['Ioana','Mihai']}});aiProps.OPERATIONS_OPENAI_MODEL='gpt-6-luna';aiExecute_=(kind,payload,identity,validate)=>({ok:true,kind,result:validate({answer:'Răspuns',tasks:[{eventId:'b',title:'Nou',owner:'Ioana',due:'2027-08-02',priority:'Normală',reason:'test'},{eventId:'unknown',title:'Invalid'}]})});USER_={name:'Mara',role:'Comunicare',publish:true};`);assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks[0].owner"),'Mara');assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),1);assert(ev("aiAssist_({mode:'chat',question:'PDF',eventId:'b',docId:'x'}).error"));ev("USER_={name:'Liviu',taskOnly:true}");assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),0);ev("USER_={name:'Alina',accounting:true}");assert(ev("aiAssist_({mode:'chat',question:'test'}).error"));});
 test('contract scope selection protects separate and recurring representations and receipt ledger',()=>{
