@@ -355,7 +355,8 @@ function cancelExistingTasks_(ev) {
 /* Financial reconciliation: append-only confirmations, with audited voids. Existing Avans is NOT evidence. */
 const FIN_LEDGER='Incasari';
 const FIN_COLS=['id','eventId','tip','data','suma','referinta','note','istoric','confirmatDe','confirmatLa','anulatDe','anulatLa','motivAnulare'];
-const FIN_TYPES=['Încasare','Comision decontat'];
+const FIN_DEDUCTIONS=['Costuri eveniment','RADEF','Taxe'];
+const FIN_TYPES=['Încasare','Comision decontat',...FIN_DEDUCTIONS];
 function financeCanConfirm_(user){return !!user&&!!user.finance&&!user.taskOnly&&user.financeWrite===true;}
 function financialPermission_(){return financeCanConfirm_(USER_);}
 function financeEvent_(e){return Object.fromEntries(['id','titlu','data','status','valoare','avans','adusDe','arhivat','tip','spatiu','sharedContractId','paymentTerms','invoiceSent','invoiceDueOverride'].map(k=>[k,e[k]]));}
@@ -503,11 +504,19 @@ function contractScopeApply_(req){
  }finally{lock.releaseLock();}
 }
 function financeTotals_(evt,rows){
-  const valid=rows.filter(r=>r.eventId===evt.id&&!r.anulatLa);
-  const sum=type=>valid.filter(r=>r.tip===type).reduce((a,r)=>a+(financeCents_(r.suma)||0),0);
-  const contract=financeCents_(evt.valoare),received=sum('Încasare'),settled=sum('Comision decontat');
-  const eligible=evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana'&&contract!==null&&contract>0&&received>=contract?Math.round(contract*20/100):0;
-  return {contract,received,settled,eligible,due:Math.max(0,eligible-settled),excess:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
+ const valid=rows.filter(r=>r.eventId===evt.id&&!r.anulatLa);
+ const sum=type=>valid.filter(r=>r.tip===type).reduce((a,r)=>a+(financeCents_(r.suma)||0),0);
+ const contract=financeCents_(evt.valoare),received=sum('Încasare'),settled=sum('Comision decontat');
+ // A deduction is a confirmed final total, including explicit zero. Missing/duplicate entries are not zero.
+ const deduction=type=>{const entries=valid.filter(r=>r.tip===type);return entries.length===1?financeCents_(entries[0].suma):null;};
+ const costs=deduction('Costuri eveniment'),radef=deduction('RADEF'),taxes=deduction('Taxe');
+ const afterCosts=contract===null||costs===null?null:contract-costs;
+ const afterRadef=afterCosts===null||radef===null?null:afterCosts-radef;
+ const netProfit=afterRadef===null||taxes===null?null:afterRadef-taxes;
+ const attributed=!evt.sharedContractId&&evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana';
+ const pending=attributed&&contract!==0&&netProfit===null;
+ const eligible=attributed&&contract!==null&&contract>0&&received>=contract&&netProfit!==null?Math.round(Math.max(0,netProfit)*20/100):0;
+ return {contract,received,settled,costs,radef,taxes,afterCosts,afterRadef,netProfit,attributed,pending,eligible,due:Math.max(0,eligible-settled),excess:pending?0:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
 }
 function financeAdd_(input){
   if(!financialPermission_())return {error:'Doar contabilitatea sau managerul poate confirma încasări și comisioane.'};
@@ -520,10 +529,14 @@ function financeAdd_(input){
     if(evt.sharedContractId)return {error:'Înregistrează plățile numai la evenimentul financiar principal al contractului comun.'};
     const tip=String(input.tip||''),data=String(input.data||''),sum=financeCents_(input.suma);
     const ref=String(input.referinta||'').trim(),note=String(input.note||'').trim(),historical=input.istoric===true;
-    if(!FIN_TYPES.includes(tip)||!validDate_(data)||data>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')||sum===null||sum<=0||Math.abs(Number(input.suma)*100-sum)>1e-5||!ref||ref.length>200||note.length>1000)return {error:'Completează data efectivă (nu în viitor), suma pozitivă cu maximum două zecimale și referința documentului.'};
+    const deduction=FIN_DEDUCTIONS.includes(tip);
+    if(!FIN_TYPES.includes(tip)||!validDate_(data)||data>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')||sum===null||(!deduction&&sum<=0)||!['number','string'].includes(typeof input.suma)||String(input.suma).trim()===''||Math.abs(Number(input.suma)*100-sum)>1e-5||!ref||ref.length>200||note.length>1000)return {error:'Completează data efectivă (nu în viitor), suma cu maximum două zecimale (pozitivă pentru încasări/comisioane, zero permis pentru deduceri) și referința documentului.'};
+    if(deduction&&(historical||evt.status!=='Confirmat'||String(evt.adusDe||'').trim().toLowerCase()!=='ioana'))return {error:'Deducerile finale pentru comision se confirmă doar la contractele confirmate aduse de Ioana.'};
     const all=financeRead_();
+    if(deduction&&all.some(r=>!r.anulatLa&&r.eventId===evt.id&&r.tip===tip))return {error:'Există deja un total confirmat pentru această deducere. Anulează-l cu motiv înainte de reconfirmare.'};
     if(all.some(r=>!r.anulatLa&&r.eventId===evt.id&&r.tip===tip&&String(r.referinta||'').toLowerCase()===safeText_(ref).toLowerCase()))return {error:'Referința este deja înregistrată pentru acest eveniment.'};
     const totals=financeTotals_(evt,all);
+    if(tip==='Comision decontat'&&!historical&&totals.pending)return {error:'Comisionul nu este eligibil: confirmă întâi valoarea contractuală și toate deducerile (costuri, RADEF, taxe).'};
     if(tip==='Comision decontat'&&!historical&&sum>totals.due)return {error:'Suma depășește comisionul eligibil încă nedecontat.'};
     if(tip==='Comision decontat'&&historical&&!note)return {error:'Pentru un comision istoric explică plata/factura deja decontată.'};
     const row={id:newSimpleId_('F',all),eventId:evt.id,tip,data,suma:sum/100,referinta:safeText_(ref),note:safeText_(note),istoric:historical?'DA':'',confirmatDe:USER_.email||USER_.name,confirmatLa:stamp_(),anulatDe:'',anulatLa:'',motivAnulare:''};

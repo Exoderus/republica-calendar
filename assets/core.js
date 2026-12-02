@@ -50,11 +50,21 @@ function timeLabel(n){n=((n%1440)+1440)%1440;return String(Math.floor(n/60)).pad
 function maxConcurrent(rows,start,end){const marks=[];rows.forEach(r=>{const a=r.start>start?r.start:start,b=r.end<end?r.end:end;if(a<b){marks.push([a,+r.cantitate]);marks.push([b,-r.cantitate]);}});marks.sort((a,b)=>a[0].localeCompare(b[0])||a[1]-b[1]);let current=0,max=0;marks.forEach(m=>{current+=m[1];max=Math.max(current,max);});return max;}
 
 function financeCents(n){if(n===''||n==null)return null;const x=Number(n);return Number.isFinite(x)&&x>=0&&x<=1000000000?Math.round(x*100):null;}
+const FIN_DEDUCTIONS=['Costuri eveniment','RADEF','Taxe'];
 function financeTotals(evt,rows){
- const valid=rows.filter(r=>r.eventId===evt.id&&!r.anulatLa),sum=type=>valid.filter(r=>r.tip===type).reduce((a,r)=>a+(financeCents(r.suma)||0),0);
+ const valid=rows.filter(r=>r.eventId===evt.id&&!r.anulatLa);
+ const sum=type=>valid.filter(r=>r.tip===type).reduce((a,r)=>a+(financeCents(r.suma)||0),0);
  const contract=financeCents(evt.valoare),received=sum('Încasare'),settled=sum('Comision decontat');
- const eligible=evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana'&&contract!==null&&contract>0&&received>=contract?Math.round(contract*20/100):0;
- return {contract,received,settled,eligible,due:Math.max(0,eligible-settled),excess:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
+ // A deduction is a confirmed final total, including explicit zero. Missing/duplicate entries are not zero.
+ const deduction=type=>{const entries=valid.filter(r=>r.tip===type);return entries.length===1?financeCents(entries[0].suma):null;};
+ const costs=deduction('Costuri eveniment'),radef=deduction('RADEF'),taxes=deduction('Taxe');
+ const afterCosts=contract===null||costs===null?null:contract-costs;
+ const afterRadef=afterCosts===null||radef===null?null:afterCosts-radef;
+ const netProfit=afterRadef===null||taxes===null?null:afterRadef-taxes;
+ const attributed=!evt.sharedContractId&&evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana';
+ const pending=attributed&&contract!==0&&netProfit===null;
+ const eligible=attributed&&contract!==null&&contract>0&&received>=contract&&netProfit!==null?Math.round(Math.max(0,netProfit)*20/100):0;
+ return {contract,received,settled,costs,radef,taxes,afterCosts,afterRadef,netProfit,attributed,pending,eligible,due:Math.max(0,eligible-settled),excess:pending?0:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
 }
 
 // Only explicit invoice-transmission terms are automatically calculable. Manual confirmed due date wins.

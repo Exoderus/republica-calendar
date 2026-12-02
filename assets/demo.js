@@ -97,8 +97,10 @@ async function demoApi(action,args){
   if(!d.user.financeWrite)return err('Fără drept financiar.');
   d.financialLedger=d.financialLedger||[];
   if(action==='finance_void'){const r=d.financialLedger.find(x=>x.id===args.id);if(!r||r.anulatLa||!args.reason?.trim())return err('Corecție invalidă');Object.assign(r,{anulatLa:now,anulatDe:d.user.name,motivAnulare:args.reason});persist();return {ok:true,row:structuredClone(r)};}
-  const i=args.row||{},e=d.events.find(x=>x.id===i.eventId),sum=financeCents(i.suma);
-  if(!e||e.sharedContractId||!sum||!actualDate(i.data)||i.data>d.now||!i.referinta?.trim()||!['Încasare','Comision decontat'].includes(i.tip))return err('Confirmare invalidă');
+  const i=args.row||{},e=d.events.find(x=>x.id===i.eventId),sum=financeCents(i.suma),deduction=FIN_DEDUCTIONS.includes(i.tip);
+  if(!e||e.sharedContractId||sum===null||!['number','string'].includes(typeof i.suma)||String(i.suma).trim()===''||Math.abs(Number(i.suma)*100-sum)>1e-5||(!deduction&&sum<=0)||!actualDate(i.data)||i.data>d.now||!i.referinta?.trim()||!['Încasare','Comision decontat',...FIN_DEDUCTIONS].includes(i.tip))return err('Confirmare invalidă');
+  if(deduction&&(i.istoric||e.status!=='Confirmat'||String(e.adusDe||'').trim().toLowerCase()!=='ioana'))return err('Deduceri doar pentru Ioana.');
+  if(deduction&&d.financialLedger.some(r=>!r.anulatLa&&r.eventId===e.id&&r.tip===i.tip))return err('Total deja confirmat; anulează-l înainte de reconfirmare.');
   if(d.financialLedger.some(r=>!r.anulatLa&&r.eventId===i.eventId&&r.tip===i.tip&&r.referinta.toLowerCase()===i.referinta.toLowerCase()))return err('Referință duplicată');
   if(i.tip==='Comision decontat'&&(!i.istoric&&sum>financeTotals(e,d.financialLedger).due||i.istoric&&!i.note?.trim()))return err('Comision invalid');
   const row={...i,id:id('DF'),suma:sum/100,confirmatDe:d.user.name,confirmatLa:now};d.financialLedger.push(row);persist();return {ok:true,row:structuredClone(row)};

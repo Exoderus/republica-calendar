@@ -155,16 +155,36 @@ test('finance totals ignore unverified legacy advance and include only confirmed
  assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),0);
  assert.equal(ev("financeTotals_(finEvent,finRows).balance"),600000);
  assert.equal(ev("financeTotals_(finEvent,[{eventId:'f',tip:'Încasare',suma:9999.99}]).eligible"),0);
- assert.equal(ev("financeTotals_(finEvent,[{eventId:'f',tip:'Încasare',suma:10000}]).eligible"),200000);
+ assert.equal(ev("financeTotals_(finEvent,[{eventId:'f',tip:'Încasare',suma:10000}]).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,[{eventId:'f',tip:'Încasare',suma:10000}]).pending"),true);
  ev("finRows.push({eventId:'f',tip:'Comision decontat',suma:2000})");
  assert.equal(ev("financeTotals_(finEvent,finRows).due"),0);
- assert.equal(ev("financeTotals_(finEvent,finRows).excess"),200000);
- ev("finRows.push({eventId:'f',tip:'Încasare',suma:7000})");
- assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),200000);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),0); // historical settlement preserved, overpayment not yet known
+ ev("finRows.push({eventId:'f',tip:'Încasare',suma:7000},{eventId:'f',tip:'Costuri eveniment',suma:2500},{eventId:'f',tip:'RADEF',suma:1000},{eventId:'f',tip:'Taxe',suma:500})");
+ assert.equal(ev("financeTotals_(finEvent,finRows).afterCosts"),750000);
+ assert.equal(ev("financeTotals_(finEvent,finRows).afterRadef"),650000);
+ assert.equal(ev("financeTotals_(finEvent,finRows).netProfit"),600000);
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),120000);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),80000);
  assert.equal(ev("financeTotals_({...finEvent,adusDe:'Mara'},finRows).eligible"),0);
  assert.equal(ev("financeTotals_({...finEvent,status:'Anulat'},finRows).eligible"),0);
  assert.equal(ev("financeTotals_({...finEvent,valoare:''},finRows).balance"),null);
  assert.equal(ev("financeTotals_({...finEvent,valoare:''},finRows).eligible"),0);
+});
+test('commission on net profit requires three explicit valid deductions, full receipt and exact attribution',()=>{
+ ev("var netRows=[{eventId:'f',tip:'Încasare',suma:10000},{eventId:'f',tip:'Costuri eveniment',suma:2000},{eventId:'f',tip:'RADEF',suma:1000},{eventId:'f',tip:'Taxe',suma:0}]");
+ assert.equal(ev("financeTotals_(finEvent,netRows).netProfit"),700000);
+ assert.equal(ev("financeTotals_(finEvent,netRows).eligible"),140000);
+ assert.equal(ev("financeTotals_({...finEvent,adusDe:' IOANA '},netRows).eligible"),140000);
+ assert.equal(ev("financeTotals_({...finEvent,adusDe:'Ioana / Mara'},netRows).eligible"),0);
+ assert.equal(ev("financeTotals_({...finEvent,sharedContractId:'parent'},netRows).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,netRows.slice(0,3)).pending"),true);
+ assert.equal(ev("financeTotals_(finEvent,netRows.map(r=>r.tip==='Taxe'?{...r,suma:''}:r)).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,netRows.map(r=>r.tip==='Taxe'?{...r,anulatLa:'1'}:r)).pending"),true);
+ assert.equal(ev("financeTotals_(finEvent,netRows.concat(netRows[3])).pending"),true);
+ assert.equal(ev("financeTotals_(finEvent,netRows.map(r=>r.tip==='Încasare'?{...r,suma:9999.99}:r)).eligible"),0);
+ assert.equal(ev("financeTotals_(finEvent,netRows.map(r=>r.tip==='Taxe'?{...r,suma:8000}:r)).netProfit"),-100000);
+ assert.equal(ev("financeTotals_(finEvent,netRows.map(r=>r.tip==='Taxe'?{...r,suma:8000}:r)).eligible"),0);
 });
 test('finance API permissions and absence of ledger from non-finance roles',()=>{
  ev("USER_={name:'Ioana',finance:true};");
@@ -180,17 +200,39 @@ test('finance API permissions and absence of ledger from non-finance roles',()=>
 });
 test('finance write locks, duplicate references, premature commission, historical overpayment and voids',()=>{
  ev("USER_={name:'Accounting',email:'accounting@example.test',finance:true,accounting:true,financeWrite:true};ss_=()=>({getSheetByName:()=>({})});readAll_=()=>[finEvent];finRows=[];readTable_=()=>finRows.map((r,i)=>({...r,_row:i+2}));appendTableRows_=(name,cols,num,rs)=>finRows.push(...rs);writeTableRow_=(name,cols,num,row,o)=>finRows[row-2]=o;var receipt={eventId:'f',tip:'Încasare',data:'2026-12-02',suma:4000,referinta:'Factura 123 / extras 1'}");
- assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:100}).error.includes('depășește')"),true);
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:100}).error.includes('deducerile')"),true);
  assert.equal(ev("financeAdd_(receipt).ok"),true);
  assert.equal(ev("financeAdd_(receipt).error.includes('deja')"),true);
  assert.equal(ev("financeAdd_({...receipt,referinta:'Other',suma:10.123}).error.length>0"),true);
- assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:900}).error.includes('depășește')"),true);
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:900}).error.includes('deducerile')"),true);
  assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:2000,istoric:true,note:'Plătit înainte de confirmare'}).ok"),true);
- assert.equal(ev("financeTotals_(finEvent,finRows).excess"),200000);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),0);
+ assert.equal(ev("financeTotals_(finEvent,finRows).settled"),200000);
  assert.equal(ev("financeVoid_(finRows[0].id,'Extras greșit').ok"),true);
  assert.equal(ev("financeTotals_(finEvent,finRows).received"),0);
  assert.equal(ev("financeVoid_(finRows[0].id,'again').error.length>0"),true);
  assert.equal(ev("finRows.length"),2);
+});
+test('deductions use audited final totals, explicit zero, server eligibility and no premature additional payment',()=>{
+ ev("finRows=[];var deduction={eventId:'f',data:'2026-12-02',referinta:'Calcul contabil',tip:'Costuri eveniment',suma:2500}");
+ assert.equal(ev("financeAdd_({...receipt,suma:10000}).ok"),true);
+ assert.equal(ev("financeAdd_(deduction).ok"),true);
+ assert.match(ev("financeAdd_({...deduction,referinta:'Another'}).error"),/deja/);
+ for(const invalid of ["''","' '","null","false","-1","12.345"])assert(ev("financeAdd_({...deduction,tip:'RADEF',suma:"+invalid+"}).error"));
+ assert.equal(ev("financeAdd_({...deduction,tip:'RADEF',suma:1000}).ok"),true);
+ assert.equal(ev("financeAdd_({...deduction,tip:'Taxe',suma:0}).ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).eligible"),130000);
+ assert.match(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:1300.01}).error"),/depășește/);
+ assert.equal(ev("financeAdd_({...receipt,tip:'Comision decontat',suma:1300}).ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).due"),0);
+ assert.equal(ev("financeVoid_(finRows.find(r=>r.tip==='Costuri eveniment').id,'Corecție total').ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).pending"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).settled"),130000);
+ assert.equal(ev("financeAdd_({...deduction,suma:3500}).ok"),true);
+ assert.equal(ev("financeTotals_(finEvent,finRows).excess"),20000);
+ ev("readAll_=()=>[{...finEvent,adusDe:'Mara'}]");
+ assert.match(ev("financeAdd_({...deduction,tip:'RADEF'}).error"),/Ioana/);
+ ev("readAll_=()=>[finEvent]");
 });
 
 
