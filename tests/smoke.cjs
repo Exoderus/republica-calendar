@@ -26,5 +26,8 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  assert(await page.locator('#btnNew').isHidden());assert(await page.locator('[data-view="management"]').isHidden());assert(await page.locator('#newFilm').count()===0);
  await page.locator('.cinema-title').filter({hasText:'Test film'}).click();assert(await page.locator('#dEdit').isHidden());assert(await page.locator('#dDup').isHidden());await page.locator('#dClose').click();
  await page.locator('[data-view="sarcini"]').click();assert(await page.locator('#newTask').count()===0);await page.locator('#scopeMine').click();await page.locator('.ops-task').first().click();assert(await page.locator('#tkSave').isVisible());await page.locator('#tkClose').click();
+ await page.setViewportSize({width:1440,height:1000});
+ await page.evaluate(()=>{S.data.user={name:'Mara',role:'Comunicare',taskOnly:false,finance:false,publish:true,manager:false,readonly:false};S.view='acasa';render();});
+ await page.locator('#btnNew').click();assert(await page.locator('#qAttribution').isVisible());await page.locator('#qFull').click();assert(await page.locator('#f_adusDe').count()===1);assert(await page.locator('.section-tabs button').filter({hasText:'Financiar'}).count()===0);await page.locator('#fCancel').click();
  assert.deepEqual(errors,[]);await browser.close();console.log('PASS');
 })().catch(e=>{console.error(e);process.exit(1)});

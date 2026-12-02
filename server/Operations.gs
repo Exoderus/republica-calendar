@@ -17,7 +17,7 @@ function cinemaTemplates_(){
 function actionAllowed_(user,action){
   return !!user && (action==='bootstrap'||(!user.readonly&&(!user.taskOnly||action==='task')));
 }
-const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','adusDe','feedback'];
+const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','feedback'];
 const TASK_STATES = ['De făcut','În lucru','Așteaptă','Gata','Anulată','Nu se aplică'];
 const P_LEVELS = ['Critică','Ridicată','Normală','Scăzută'];
 function operationsProperty_(key) {
@@ -45,7 +45,7 @@ function publicProgram_(month) {
 }
 function redactEvent_(e) {
   if (!e || USER_.finance) return e;
-  const v=Object.assign({},e); FINANCE_FIELDS.forEach(k=>delete v[k]); return v;
+  const v=Object.assign({},e); FINANCE_FIELDS.forEach(k=>delete v[k]); if(USER_.taskOnly)delete v.adusDe; return v;
 }
 function redactRider_(r) { if (!r || USER_.finance) return r; const v=Object.assign({},r); delete v.cost; delete v.pret; return v; }
 function redactData_(d) {
