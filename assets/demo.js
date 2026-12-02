@@ -58,7 +58,20 @@ async function demoApi(action,args){
    const tasks=[],skipped=[];for(const item of selected){const p=operationalPlan.find(p=>p.key===item.key);if(p.existing){const t=d.tasks.find(t=>t.id===p.existing.id);if(item.enrich&&t&&!String(t.note||'').includes(p.evidence)){t.note=[t.note,p.evidence].filter(Boolean).join('\n');}skipped.push({...p.existing,key:p.key});continue;}const t={id:id('DT'),eventId:event.id,sarcina:p.title,responsabil:d.user.manager?item.owner||p.owner:p.owner,termen:d.user.manager?item.due||p.due:p.due,modul:'montaj',stare:'De făcut',prioritate:'Critică',modificatLa:now};tasks.push(t);}
    d.tasks.push(...tasks);persist();return {ok:true,tasks,skipped};
   }
-  return args.consent===true?{ok:true,operationalPlan,expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],facts:[{field:'contractTotal',value:'10200',evidence:'Exemplu sintetic',page:1},{field:'rentalStart',value:'17:00',evidence:'Interval închiriere',page:1},{field:'rentalEnd',value:'22:00',evidence:'Interval închiriere',page:1},{field:'paymentTerms',value:'15 zile lucrătoare de la factură',evidence:'Exemplu sintetic',page:2}],warnings:[]}:err('Confirmare necesară.');
+  if(args.consent!==true)return err('Confirmare necesară.');
+  const automatic={createdCount:0,updatedCount:0,existingCount:0,urgentCount:0,warnings:[],created:[],updated:[]},changed=[];
+  if(event.status==='Confirmat'&&event.data>=d.now){
+   const autoTitles=[{title:'Promovare pe social (postări, story-uri)',owner:'Mara',modul:'comunicare',due:d.now},{title:'Grafică pentru ecrane și afiș',owner:'Matei Jr',modul:'comunicare',due:d.now},{title:'Bar: stoc și personal pregătite',owner:'Matei Jr',modul:'bar',due:d.now},{title:'Confirmă curățenia înainte de eveniment',owner:event.responsabil,modul:'personal',due:event.data}];
+   for(const p of autoTitles.filter(x=>x.modul!=='comunicare'||event.vizibil==='Public')){
+    if(d.tasks.some(t=>t.eventId===event.id&&t.sarcina===p.title)){automatic.existingCount++;continue;}
+    const t={id:id('DT'),eventId:event.id,sarcina:p.title,responsabil:p.owner,termen:p.due,modul:p.modul,stare:'De făcut',prioritate:p.due===d.now?'Critică':'Normală',modificatLa:now};d.tasks.push(t);changed.push(t);automatic.created.push({...p,eventId:event.id,urgent:p.due===d.now});
+   }
+   for(const p of operationalPlan){if(p.existing){const t=d.tasks.find(x=>x.id===p.existing.id);if(t){if(!String(t.note||'').includes(p.evidence)){t.note=[t.note,p.evidence].filter(Boolean).join('\n');changed.push(t);automatic.updated.push({title:t.sarcina,owner:t.responsabil,eventId:t.eventId});}else automatic.existingCount++;}}else{
+     const t={id:id('DT'),eventId:event.id,sarcina:p.title,responsabil:p.owner,termen:p.due,modul:'montaj',stare:'De făcut',prioritate:'Ridicată',modificatLa:now,note:p.evidence};d.tasks.push(t);changed.push(t);automatic.created.push({title:t.sarcina,owner:t.responsabil,due:t.termen,eventId:event.id});
+   }}
+   automatic.createdCount=automatic.created.length;automatic.updatedCount=automatic.updated.length;automatic.urgentCount=automatic.created.filter(t=>t.urgent).length;persist();
+  }else automatic.warnings.push('Automatizarea se aplică numai evenimentelor confirmate, de astăzi înainte.');
+  return {ok:true,automatic,events:[],tasks:structuredClone(changed),operationalPlan:automatic.warnings.length?operationalPlan:[],expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],facts:[{field:'contractTotal',value:'10200',evidence:'Exemplu sintetic',page:1},{field:'rentalStart',value:'17:00',evidence:'Interval închiriere',page:1},{field:'rentalEnd',value:'22:00',evidence:'Interval închiriere',page:1},{field:'paymentTerms',value:'15 zile lucrătoare de la factură',evidence:'Exemplu sintetic',page:2}],warnings:[]};
  }
 
  if(action==='downloads_list')return {configured:true,offers:[{title:'Ofertă demonstrativă',validUntil:'2027-02-28',variants:[{id:'demo-mara',label:'Mara (demo)',size:600,mine:d.user.name==='Mara'},{id:'demo-diana',label:'Diana (demo)',size:600,mine:d.user.name==='Diana'}].sort((a,b)=>Number(b.mine)-Number(a.mine))}]};

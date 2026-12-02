@@ -153,6 +153,7 @@ function syncOperationsTasks_(pairs) {
   work.forEach(({ev,prev})=>{
     const active=live(ev),mods=active?modsOf_(ev):[],mine=all.filter(t=>t.eventId===ev.id&&!t.productionId);
     templates.forEach(tp=>{
+      if(active&&ev.vizibil==='Privat'&&(tp.modul==='comunicare'||tp.cod==='S24'))return; // preserve existing private exceptions, never create public promotion
       const shared=tp.scope==='producție' && !!ev.productionId;
       const group=shared?events.filter(e=>e.productionId===ev.productionId&&live(e)&&modsOf_(e).includes(tp.modul)).sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start)):[ev];
       const want=shared?group.length>0:mods.includes(tp.modul), anchor=group[0]||ev;
@@ -674,7 +675,10 @@ const CONTRACT_OPERATIONS=[
  {key:'safety',label:'Personal, capacitate și siguranță',title:'Confirmă personalul, capacitatea și măsurile de siguranță',module:'personal',match:/siguranta|personal.*confirm/,critical:true},
  {key:'bar',label:'Bar și concession',title:'Confirmă necesarul de bar și concession cu echipa',module:'bar',match:/concession.*preg|bar.*preg|stoc.*servire|bar.*personal/,critical:false},
  {key:'projection',label:'Material și proiecție film',title:'Confirmă materialul și testul de proiecție',module:'cinema',match:/material.*proiectie|imagine.*sunet.*test/,critical:true},
- {key:'tickets',label:'Bilete / acces și invitații',title:'Confirmă procedura de bilete, invitații și acces',module:'bilete',match:/bilet.*verific|verific.*bilet|acces.*bilet/,critical:false}
+ {key:'tickets',label:'Bilete / acces și invitații',title:'Confirmă procedura de bilete, invitații și acces',module:'bilete',match:/bilet.*verific|verific.*bilet|acces.*bilet/,critical:false},
+ {key:'communication',label:'Materiale de promovare și obligații de comunicare',title:'Confirmă materialele și obligațiile de promovare',module:'comunicare',match:/promovare.*social|social.*promovare|grafica.*afis/,critical:false},
+ {key:'protocol',label:'Protocol, catering și ospitalitate',title:'Confirmă necesarul de protocol și ospitalitate',module:'bar',match:/protocol|catering|ospitalitate/,critical:false},
+ {key:'cleaning',label:'Curățenie și pregătirea sălii',title:'Confirmă curățenia și pregătirea sălii înainte de eveniment',module:'personal',match:/curaten.*inainte|inainte.*curaten/,critical:false}
 ];
 function recoverContractSchedule_(result){
  const facts=result.facts||[];
@@ -735,7 +739,9 @@ function contractOpPlan_(e,checks,templates,all,owners,obligations=[],today=Util
   // Unknown is not proof of absence; calendar values are independent from contract evidence.
   const tp=templates.find(t=>t.modul===o.module&&o.match.test(contractOpNorm_(t.sarcina)))||templates.find(t=>o.match.test(contractOpNorm_(t.sarcina)));
   const existing=related.find(t=>t.sarcina===o.title||o.match.test(contractOpNorm_(t.sarcina))||tp&&t.sablon===tp.cod);
-  const preferred=tp?tplResp_(tp,e):o.key==='setup'?e.deschide:o.key==='teardown'?e.inchide:'';
+  const fallback=o.key==='protocol'?templates.find(t=>t.modul==='bar'&&/personal/.test(contractOpNorm_(t.sarcina))):o.key==='cleaning'?templates.find(t=>t.modul==='personal'&&/curaten/.test(contractOpNorm_(t.sarcina))):null;
+  const cinemaFallback=e.tip===CINEMA_TYPE&&o.key==='bar'?templates.find(t=>t.cod==='CIN04'):null;
+  const preferred=cinemaFallback?tplResp_(cinemaFallback,e):tp?tplResp_(tp,e):fallback?tplResp_(fallback,e):o.key==='setup'?e.deschide:o.key==='teardown'?e.inchide:'';
   const owner=[preferred,e.responsabil].find(x=>x&&owners.includes(x))||'';
   const originalDue=tp&&validDate_(e.data)?taskDeadline_(tp,e):e.montajData&&validDate_(e.montajData)?e.montajData:e.data;const urgent=originalDue<today,due=urgent?today:originalDue;
   return {key:o.key,label:o.label,title:o.title,status:check.status,evidence:check.evidence,page:check.page||null,owner,due,urgent,originalDue,priority:urgent||o.critical?'Critică':'Normală',existing:existing?{id:existing.id,title:existing.sarcina,owner:existing.responsabil,state:existing.stare}:null};
@@ -794,6 +800,129 @@ function contractTasksCreate_(eventId,docId,expectedModified,items,reviewId){
   return {ok:true,tasks:created.concat([...updated.values()].map(strip_)),createdCount:created.length,updatedCount:updated.size,skipped};
  }finally{lock.releaseLock();}
 }
+// Contract analysis is a user-triggered, create-only reconciliation. The model never chooses
+// recipients, permissions, payment status, publicity, or the actual calendar schedule.
+function contractAutoModules_(e,modules,lists){
+ const pub=e.vizibil==='Public',cinema=e.tip===CINEMA_TYPE;
+ const stage=['Concert','Stand-up','Teatru','Închiriere sală'].includes(e.tip);
+ const m=new Set(modsOf_(e));
+ for(const mod of modules)if((mod.tipuri||[]).includes(e.tip))m.add(mod.cod);
+ m.add('personal');m.add('dupa');
+ if(stage){m.add('tehnic');m.add('montaj');}
+ if(pub){m.add('comunicare');if(!cinema)m.add('bar');if(!cinema&&(e.spatiu===lists.spatiuConcession||e.spatiu==='Toată locația'))m.add('concession');}
+ if(cinema){m.add('cinema');m.delete('bar');m.delete('concession');}
+ if(!pub)m.delete('comunicare');
+ if(!pub&&!(modsOf_(e).includes('concession')||Number(e.participanti)>=lists.pragConcession&&e.spatiu===lists.spatiuConcession))m.delete('concession');
+ // The technical-rental/paid technician modules still require their explicit existing flags.
+ return modsOf_({...e,module:[...m].join(',')});
+}
+function contractAutoEligible_(e,today){return e&&e.status==='Confirmat'&&e.arhivat!=='DA'&&validDate_(e.data)&&e.data>=today;}
+function contractAutoTemplate_(tp,e,mods){
+ if(!mods.includes(tp.modul))return false;
+ if(e.vizibil!=='Public'&&(tp.modul==='comunicare'||tp.cod==='S24'))return false;
+ // Scanning a PDF does not establish a required advance, a signature, or a new drafting workflow.
+ if(tp.modul==='contract'&&tp.cod!=='S17')return false;
+ if(e.sharedContractId&&tp.modul==='contract')return false;
+ return true;
+}
+function contractAutoTaskPlan_(target,events,templates,modules,lists,all,data,today){
+ const result={created:[],updated:[],existing:[],warnings:[],events:[],resolved:[],pending:[],urgentCount:0,urgentIds:[]};
+ if(!contractAutoEligible_(target,today)){result.warnings.push('Automatizarea se aplică numai evenimentelor confirmate, de astăzi înainte.');return result;}
+ const group=events.filter(e=>contractAutoEligible_(e,today)&&(e.id===target.id||target.productionId&&e.productionId===target.productionId||e.id===(target.sharedContractId||target.id)||e.sharedContractId===(target.sharedContractId||target.id))).sort((a,b)=>(a.data+(a.start||'')).localeCompare(b.data+(b.start||'')));
+ const root=target.sharedContractId||target.id,ambiguousFinance=group.some(x=>x.id!==target.id&&(x.sharedContractId||x.id)!==root);
+ const owners=lists.responsabili||[],work=all.map(t=>({...t})),updated=new Map(),created=result.created,seen=new Set(),now=stamp_(),user=currentUser_(),byEvent=new Map();
+ const warning=s=>{if(!result.warnings.includes(s))result.warnings.push(s);};
+ const validOwner=o=>o&&(owners.includes(o)||o===DE_TURA);
+ const make=(e,fields,due)=>{if(!validOwner(fields.responsabil)){warning('Responsabil neconfigurat: '+fields.sarcina+' · '+e.titlu);return null;}
+  if(!validDate_(due)){warning('Termen nevalid: '+fields.sarcina);return null;}
+  const late=due<today,t={id:newSimpleId_('T',work),eventId:e.id,stare:T_OPEN,modificatDe:user,modificatLa:now,...fields,termen:late?today:due};
+  if(late){t.prioritate='Critică';t.critica='DA';t.termManual='DA';result.urgentCount++;result.urgentIds.push(t.id);}
+  work.push(t);created.push(t);return t;
+ };
+ for(const e of group){
+  const mods=contractAutoModules_(e,modules,lists);byEvent.set(e.id,mods);
+  // Persist only module additions; never remove a manual module or alter event/financial dates.
+  const stored=String(e.module||'').split(',').map(x=>x.trim()).filter(Boolean),next=[...new Set(stored.concat(mods))].join(',');
+  if(next!==String(e.module||''))result.events.push({...e,module:next,modificatLa:now,modificatDe:user});
+ }
+ const currentGroup=(e,tp)=>tp.scope==='producție'&&e.productionId?group.filter(x=>x.productionId===e.productionId&&contractAutoTemplate_(tp,x,byEvent.get(x.id)||[])):[e];
+ const matchTemplate=(e,tp)=>{
+  const shared=tp.scope==='producție'&&!!e.productionId;
+  return work.find(t=>(shared?t.productionId===e.productionId:!t.productionId&&t.eventId===e.id)&& (t.sablon===tp.cod||!t.sablon&&contractOpNorm_(t.sarcina)===contractOpNorm_(tplText_(tp,e))));
+ };
+ for(const e of group)for(const tp of templates){
+  if(!contractAutoTemplate_(tp,e,byEvent.get(e.id))||tp.modul==='contract'&&(e.id!==root||ambiguousFinance))continue;
+  const anchor=currentGroup(e,tp)[0]||e,key=tp.cod+'|'+(tp.scope==='producție'&&e.productionId?e.productionId:e.id);if(seen.has(key))continue;seen.add(key);
+  const old=matchTemplate(anchor,tp);if(old){result.existing.push(old.id);continue;}
+  make(anchor,{productionId:tp.scope==='producție'?anchor.productionId||'':'',modul:tp.modul,sarcina:tplText_(tp,anchor),responsabil:tplResp_(tp,anchor)||((tp.responsabil==='@deschide'||tp.responsabil==='@inchide')?DE_TURA:''),zile:tp.zile,sablon:tp.cod,note:'Generată automat după analiza contractului.',prioritate:tp.critica?'Critică':tp.prioritate||'Normală',critica:tp.critica?'DA':''},taskDeadline_(tp,anchor));
+ }
+ // Bind dependencies only on newly created tasks; never change completed or manually adjusted tasks.
+ for(const t of created){const tp=templates.find(x=>x.cod===t.sablon),e=group.find(x=>x.id===t.eventId);if(!tp||!e)continue;
+  t.dependsOn=splitIds_(tp.dependsOn).map(code=>{const dep=templates.find(x=>x.cod===code),d=dep&&matchTemplate(e,dep);return d&&d.stare!==T_CANCEL?d.id:'missing:'+code;}).join(',');
+ }
+ const e=target,mods=byEvent.get(e.id)||[],checks=contractOpChecks_(data),plan=contractOpPlan_(e,checks,templates,work,owners,data.obligations||[],today);
+ // Notes may be shared with operational staff. Never copy financial terms or raw identifying data.
+ const enrich=(t,p)=>{
+  if(['Anulată','Nu se aplică'].includes(t.stare))return false;
+  const evidence=contractOperationalText_(p.evidence,350);if(!evidence||/\b(?:telefon|e-mail|email|domiciliu|adresa|serie ci|cod fiscal|cui|reprezentant legal)\b/i.test(contractOpNorm_(evidence)))return false;
+  const line='Contract PDF'+(p.page?' · p. '+p.page:'')+': '+evidence;
+  if(String(t.note||'').includes(line))return true;
+  t.note=safeText_([t.note,line].filter(Boolean).join('\n'));t.modificatDe=user;t.modificatLa=now;
+  if(!created.includes(t))updated.set(t.id,t);return true;
+ };
+ // Additional baseline tasks which the current template titles do not completely cover.
+ const extra=(e,module,title,pattern,templatePattern,offset)=>{
+  if(!(byEvent.get(e.id)||[]).includes(module))return;
+  const existing=work.find(t=>t.eventId===e.id&&!t.productionId&&t.modul===module&&pattern.test(contractOpNorm_(t.sarcina)));
+  if(existing){result.existing.push(existing.id);return;}
+  const tp=templates.find(t=>t.modul===module&&templatePattern.test(contractOpNorm_(t.sarcina)));
+  if(!tp){warning('Configurează responsabilul pentru '+title+'.');return;}
+  make(e,{modul:module,sarcina:title,responsabil:tplResp_(tp,e),note:'Sarcină standard după analiza contractului.',prioritate:'Normală',critica:''},addDays_(e.data,offset));
+ };
+ for(const show of group){
+  extra(show,'bar','Verifică stocurile și pregătește barul',/bar.*stoc|stoc.*bar/,/bar.*personal/,-2);
+  extra(show,'personal','Confirmă curățenia și pregătirea sălii înainte de eveniment',/curaten.*inainte|inainte.*curaten/,/curaten/,-1);
+ }
+ const principal=group.find(x=>x.id===(e.sharedContractId||e.id));
+ if(principal&&ambiguousFinance&&(data.facts||[]).some(f=>f.field==='paymentTerms'))warning('Mai multe reprezentații fără asociere financiară comună confirmată: clarifică evenimentul financiar principal înainte de generarea urmăririi încasării.');
+ if(principal&&!ambiguousFinance&&(data.facts||[]).some(f=>f.field==='paymentTerms'))extra(principal,'contract','Urmărește încasarea facturii la termenul contractual',/urmare.*incasar|incasar.*termen/,/factura.*emis/,2);
+ const moduleApplicable=o=>mods.includes(o.module)||o.key==='bar'&&mods.includes('cinema')||o.key==='tickets'&&e.vizibil==='Public'||o.key==='access'&&mods.includes('personal');
+ for(const p of plan){
+  const o=CONTRACT_OPERATIONS.find(x=>x.key===(p.topic||p.key));if(!o||!moduleApplicable(o)){if(p.topic||['explicit','partial'].includes(p.status))result.pending.push(p);continue;}
+  // Explicit specific obligations with a safe operational action can be assigned. Ambiguous
+  // obligations and free-form actions outside the allowlist remain in the review.
+  const safeSpecific=p.topic&&p.status==='explicit'&&/^(confirma|verifica|pregateste|rezerva|asigura|solicita|stabileste)\b/.test(contractOpNorm_(p.title))&&!!contractOperationalText_(p.title,180)&&!!contractOperationalText_(p.evidence,350)&&!/\b(?:telefon|email|domiciliu|adresa|cui|reprezentant legal)\b/.test(contractOpNorm_(p.title+' '+p.evidence));
+  if(!p.topic&&p.key==='protocol'&&p.status==='missing')continue;
+  if(p.topic&&!safeSpecific||!p.topic&&p.status==='unclear'){result.pending.push(p);continue;}
+  if(p.topic&&/\b(achita|plateste|cumpara|comanda|cost|buget|contracteaza|publica)\b/.test(contractOpNorm_(p.title))){result.pending.push(p);continue;}
+  const existing=work.find(t=>(t.eventId===e.id||e.productionId&&t.productionId===e.productionId)&&(t.id===p.existing?.id||contractOpNorm_(t.sarcina)===contractOpNorm_(p.title)||!p.topic&&t.modul===o.module&&o.match.test(contractOpNorm_(t.sarcina))));
+  if(existing){enrich(existing,p);result.existing.push(existing.id);result.resolved.push({...p,existing:{id:existing.id,title:existing.sarcina,owner:existing.responsabil,state:existing.stare}});continue;}
+  if(!validOwner(p.owner)){result.pending.push(p);warning('Responsabil neconfigurat: '+p.title);continue;}
+  const t=make(e,{modul:o.module,sarcina:safeText_(p.title),responsabil:p.owner,note:'Generată automat după analiza contractului.',prioritate:p.priority,critica:p.priority==='Critică'?'DA':'',termManual:'DA'},p.originalDue||p.due);
+  if(t){enrich(t,p);result.resolved.push({...p,existing:{id:t.id,title:t.sarcina,owner:t.responsabil,state:t.stare}});}else result.pending.push(p);
+ }
+ result.updated=[...updated.values()];result.existing=[...new Set(result.existing)].filter(id=>!created.some(t=>t.id===id));return result;
+}
+function contractAutoApply_(snapshot,docId,data){
+ const lock=LockService.getScriptLock();lock.waitLock(20000);
+ try{
+  const fresh=contractFile_(snapshot.id,docId);
+  if(!fresh||String(fresh.event.modificatLa||'')!==String(snapshot.modificatLa||''))return {error:'Eveniment modificat între timp. Reîncarcă analiza.'};
+  const e=fresh.event,templates=readTemplates_(),all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM),lists=readLists_(),today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd');
+  const issue=templateWarning_();
+  if(issue)return {event:e,plan:contractOpPlan_(e,contractOpChecks_(data),templates,all,lists.responsabili,data.obligations||[],today),summary:{warnings:[issue+' — automatizarea nu a rulat.']}};
+  const r=contractAutoTaskPlan_(e,readAll_(false),templates,readModules_(),lists,all,data,today);
+  // Module additions are safe and necessary to keep template tasks active on later edits.
+  // No whole-row rewrite and no publication/finance/calendar changes.
+  if(r.events.length){const sh=ss_().getSheetByName(SHEET_EV);for(const x of r.events){if(!x._row)throw Error('Eveniment fără rând de date.');for(const k of ['module','modificatLa','modificatDe'])sh.getRange(x._row,COLS.indexOf(k)+1).setValue(x[k]);}}
+  r.updated.forEach(t=>writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t));
+  appendTableRows_(SHEET_TASKS,TASK_COLS,TASK_NUM,r.created);
+  const current=r.events.find(x=>x.id===e.id)||e;
+  if(r.created.length||r.updated.length||r.events.length)log_(currentUser_(),'Automatizare din contract',e.id,e.titlu,r.created.length+' sarcini noi, '+r.updated.length+' completate, '+r.events.length+' fișe cu module adăugate');
+  const finalPlan=contractAutoEligible_(e,today)?r.pending:contractOpPlan_(current,contractOpChecks_(data),templates,all,lists.responsabili,data.obligations||[],today);
+  return {event:current,events:r.events.map(x=>strip_({...x})),tasks:r.created.concat(r.updated).map(x=>strip_({...x})),plan:finalPlan,summary:{createdCount:r.created.length,updatedCount:r.updated.length,existingCount:r.existing.length,urgentCount:r.urgentCount,warnings:r.warnings,created:r.created.map(t=>({title:t.sarcina,owner:t.responsabil,due:t.termen,eventId:t.eventId,urgent:r.urgentIds.includes(t.id)})),updated:r.updated.map(t=>({title:t.sarcina,owner:t.responsabil,eventId:t.eventId}))}};
+ }finally{lock.releaseLock();}
+}
 function contractAnalyze_(id,docId,consent){
   if(!contractWritable_(USER_)||consent!==true)return {error:'Acces de editare financiară și confirmarea analizei sunt necesare.'};
   if(!contractAiReady_())return {error:'Analiza AI nu este configurată. Contractul este salvat; poți completa câmpurile manual.'};
@@ -804,11 +933,12 @@ function contractAnalyze_(id,docId,consent){
   const factSchema={type:['object','null'],additionalProperties:false,required:['value','evidence','page'],properties:{value:{type:'string'},evidence:{type:'string'},page:{type:['integer','null']}}};
   const schema={type:'object',additionalProperties:false,required:['contractFacts','suggestions','warnings','operationalChecks','obligations'],properties:{obligations:{type:'array',items:{type:'object',additionalProperties:false,required:['topic','title','evidence','page'],properties:{topic:{type:'string',enum:CONTRACT_OPERATIONS.map(o=>o.key)},title:{type:'string'},evidence:{type:'string'},page:{type:['integer','null']}}}},operationalChecks:{type:'array',items:{type:'object',additionalProperties:false,required:['key','status','evidence','page'],properties:{key:{type:'string',enum:CONTRACT_OPERATIONS.map(o=>o.key)},status:{type:'string',enum:['explicit','partial','missing','unclear','not_applicable']},evidence:{type:'string'},page:{type:['integer','null']}}}},contractFacts:{type:'object',additionalProperties:false,required:CONTRACT_INFO_FIELDS,properties:Object.fromEntries(CONTRACT_INFO_FIELDS.map(k=>[k,factSchema]))},suggestions:{type:'array',items:{type:'object',additionalProperties:false,required:['field','value','evidence','page'],properties:{field:{type:'string',enum:[...CONTRACT_AI_FIELDS,...CONTRACT_INFO_FIELDS]},value:{type:'string'},evidence:{type:'string'},page:{type:['integer','null']}}}},warnings:{type:'array',items:{type:'string'}}}};
   const payload={model,store:false,instructions:prompt,max_output_tokens:5000,input:[{role:'user',content:[{type:'input_text',text:'Eveniment țintă: '+JSON.stringify({titlu:cap.event.titlu,data:cap.event.data,spatiu:cap.event.spatiu,start:cap.event.start,sfarsit:cap.event.sfarsit})},{type:'input_file',filename:'contract.pdf',file_data:'data:application/pdf;base64,'+Utilities.base64Encode(cap.file.getBlob().getBytes())}]}],text:{format:{type:'json_schema',name:'contract_suggestions',strict:true,schema}}};
-  const result=aiExecute_('contract',payload,{event:id,doc:docId,hash:aiHash_(payload.input),revision:'contract-v6',shared,scope:aiScope_()},raw=>contractSuggestions_(raw,shared));
+  const result=aiExecute_('contract',payload,{event:id,doc:docId,hash:aiHash_(payload.input),revision:'contract-v7',shared,scope:aiScope_()},raw=>contractSuggestions_(raw,shared));
   if(!result.ok)return result;
-  const data=recoverContractSchedule_(recoverContractPrice_(result.result)),operationalPlan=contractOpPlan_(cap.event,contractOpChecks_(data),readTemplates_(),readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM),readLists_().responsabili,data.obligations||[]);
-  const reviewId=contractReviewStore_(cap.event,docId,operationalPlan);
-  return {...result,expectedModified:cap.event.modificatLa,...data,operationalPlan,reviewId};
+  const data=recoverContractSchedule_(recoverContractPrice_(result.result)),auto=contractAutoApply_(cap.event,docId,data);
+  if(auto.error)return auto;
+  const operationalPlan=auto.plan,reviewId=contractReviewStore_(auto.event,docId,operationalPlan);
+  return {...result,expectedModified:auto.event.modificatLa,...data,operationalPlan,reviewId,automatic:auto.summary,events:auto.events||[],tasks:auto.tasks||[]};
 }
 
 // AI Operations: private bounded persistent cache and atomic cost reservations.

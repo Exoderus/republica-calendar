@@ -352,6 +352,45 @@ test('recover explicitly described rental window without overriding show times',
  assert.equal(ev("windowResult.facts[0].value"),'17:00');assert.equal(ev("windowResult.facts[1].value"),'22:00');
  assert.equal(ev("recoverContractSchedule_({facts:[],operationalChecks:[{evidence:'Spectacolul este 17:00–22:00'}]}).facts.length"),0);
 });
+test('contract automation uses configured owners, prepares public shows and scopes shared tasks, never changes event finance or hours',()=>{
+ ev(`var a1={id:'a1',_row:2,titlu:'Show 1',data:'2026-12-03',start:'18:30',sfarsit:'20:00',tip:'Stand-up',spatiu:'Sala mare',vizibil:'Public',status:'Confirmat',responsabil:'Ioana',module:'contract',productionId:'P',valoare:10000,modificatLa:'v1'},a2={...a1,id:'a2',_row:3,titlu:'Show 2',start:'21:00',sfarsit:'22:30',sharedContractId:'a1'},a3={...a1,id:'a3',_row:4,titlu:'Private',vizibil:'Privat',productionId:'',module:''};var autoTemplates=[['S01','comunicare','Eveniment publicat pe site','Mihai',21,false,'','eveniment'],['S02','comunicare','Promovare pe social','Mara',14,false,'','eveniment'],['S03','comunicare','Grafică pentru ecrane și afiș','Matei Jr',14,false,'','eveniment'],['S04','bar','Bar: interval și personal stabilite','Matei Jr',2,false,'','eveniment'],['S05','concession','Concession: personal','Matei Jr',2,false,'','eveniment'],['S06','concession','Concession: stoc verificat','Alina',3,false,'','eveniment'],['S11','tehnic','Rider primit de la Organizator','@responsabil',10,true,'','producție'],['S12','tehnic','Echipamente confirmate','Bogdan',7,true,'S11','producție'],['S17','contract','Factură finală emisă','Alina',-2,false,'','eveniment'],['S20','personal','Tura stabilită','Matei Jr',2,true,'','eveniment'],['S21','personal','Pază și curățenie după eveniment','@responsabil',3,false,'','eveniment'],['S24','dupa','Poze sau clip pentru social','Mara',-1,false,'','eveniment']].map(([cod,modul,sarcina,responsabil,zile,critica,dependsOn,scope])=>({cod,modul,sarcina,responsabil,zile,critica,dependsOn,scope}));var autoLists={responsabili:['Ioana','Mihai','Mara','Matei Jr','Alina','Bogdan'],spatiuConcession:'Sala mare',pragConcession:150};var autoData={facts:[{field:'paymentTerms',value:'15 zile'}],operationalChecks:[{key:'rider',status:'partial',evidence:'Listă echipamente neprecizată',page:3},{key:'tickets',status:'partial',evidence:'10 locuri pentru locator',page:4}],obligations:[{topic:'tickets',title:'Rezervă 10 locuri pentru Republica, conform contractului',evidence:'10 locuri pentru locator',page:4}]};var autoR=contractAutoTaskPlan_(a1,[a1,a2,a3],autoTemplates,[],autoLists,[],autoData,'2026-12-02');`);
+ assert.equal(ev("autoR.created.filter(t=>t.sablon==='S02'&&t.responsabil==='Mara').length"),2);
+ assert.equal(ev("autoR.created.filter(t=>t.sablon==='S03'&&t.responsabil==='Matei Jr').length"),2);
+ assert.equal(ev("autoR.created.filter(t=>t.sablon==='S05').length"),2);
+ assert.equal(ev("autoR.created.filter(t=>t.sablon==='S06').length"),2);
+ assert.equal(ev("autoR.created.filter(t=>t.sablon==='S11').length"),1);
+ assert.equal(ev("autoR.created.find(t=>t.sablon==='S12').dependsOn===autoR.created.find(t=>t.sablon==='S11').id"),true);
+ assert.equal(ev("autoR.created.find(t=>t.sablon==='S02').termen"),'2026-12-02');
+ assert.equal(ev("autoR.created.find(t=>t.sablon==='S02').prioritate"),'Critică');
+ assert.equal(ev("autoR.created.filter(t=>t.sarcina.includes('10 locuri')).length"),1);
+ assert.equal(ev("autoR.created.filter(t=>t.sarcina.includes('Urmărește încasarea')).length"),1);
+ assert.equal(ev("autoR.events.find(e=>e.id==='a1').valoare"),10000);
+ assert.equal(ev("autoR.events.find(e=>e.id==='a1').start"),'18:30');
+ assert.equal(ev("autoR.events.some(e=>e.id==='a3')"),false);
+});
+test('contract automation is idempotent and preserves exceptions, finished tasks and existing notes',()=>{
+ ev(`var oldR=autoR.created.find(t=>t.sablon==='S11');oldR.stare='Gata';oldR.note='Notă manuală';var cancelled=autoR.created.find(t=>t.sablon==='S02');cancelled.stare='Anulată';var again=contractAutoTaskPlan_(a1,[a1,a2,a3],autoTemplates,[],autoLists,autoR.created,autoData,'2026-12-02');`);
+ assert.equal(ev("again.created.length"),0);
+ assert.equal(ev("again.updated.find(t=>t.id===oldR.id).stare"),'Gata');
+ assert.match(ev("again.updated.find(t=>t.id===oldR.id).note"),/Notă manuală/);
+ assert.equal(ev("again.updated.some(t=>t.id===cancelled.id)"),false);
+ ev("var mergedAuto=autoR.created.map(t=>again.updated.find(x=>x.id===t.id)||t);var third=contractAutoTaskPlan_(a1,[a1,a2],autoTemplates,[],autoLists,mergedAuto,autoData,'2026-12-02')");
+ assert.equal(ev("third.created.length"),0);assert.equal(ev("third.updated.length"),0);
+});
+test('private, past and tentative events do not trigger promotion or public concession',()=>{
+ ev("var privateAuto=contractAutoTaskPlan_(a3,[a3],autoTemplates,[],autoLists,[],autoData,'2026-12-02')");
+ assert.equal(ev("privateAuto.created.some(t=>t.modul==='comunicare'||t.modul==='concession'||t.sablon==='S24')"),false);
+ assert.equal(ev("contractAutoTaskPlan_({...a1,status:'Opțiune'},[{...a1,status:'Opțiune'}],autoTemplates,[],autoLists,[],autoData,'2026-12-02').created.length"),0);
+ assert.equal(ev("contractAutoTaskPlan_(a1,[a1],autoTemplates,[],autoLists,[],autoData,'2026-12-04').created.length"),0);
+});
+test('cinema uses Cinema templates rather than overlapping bar and concession templates; uncertain or unsafe AI actions remain manual',()=>{
+ ev(`var filmAuto={...a1,id:'filmA',tip:CINEMA_TYPE,productionId:'',module:'bar,concession'};var cinemaAuto=contractAutoTaskPlan_(filmAuto,[filmAuto],autoTemplates.concat([{cod:'CIN03',modul:'cinema',sarcina:'Concession pregătit',responsabil:'Alina',zile:1,scope:'eveniment'},{cod:'CIN04',modul:'cinema',sarcina:'Bar și concession pregătite',responsabil:'Matei Jr',zile:1,scope:'eveniment'}]),[],autoLists,[],{},'2026-12-02');`);
+ assert.equal(ev("cinemaAuto.created.some(t=>t.sablon==='CIN03')"),true);
+ assert.equal(ev("cinemaAuto.created.some(t=>t.modul==='bar'||t.modul==='concession')"),false);
+ ev(`var unsafe={...autoData,obligations:[{topic:'tickets',title:'Achită avansul',evidence:'Obligație',page:1},{topic:'tickets',title:'Confirmă telefonul clientului',evidence:'Telefon client 0740123456',page:1}]};var unsafeAuto=contractAutoTaskPlan_(a1,[a1],autoTemplates,[],autoLists,[],unsafe,'2026-12-02');`);
+ assert.equal(ev("unsafeAuto.created.some(t=>/Achită|telefonul/.test(t.sarcina))"),false);
+ assert.equal(ev("unsafeAuto.pending.filter(p=>p.topic).length"),2);
+});
 // Isolated AI accounting fixture: no live service or user data.
 ev(`var aiProps={},aiFetches=0,aiResponseStatus=200,aiResponse={status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"answer":"ok","tasks":[]}'}]}],usage:{input_tokens:1000,output_tokens:500}};PropertiesService={getScriptProperties:()=>({getProperty:k=>aiProps[k]??null,setProperty:(k,v)=>aiProps[k]=v,deleteProperty:k=>delete aiProps[k],getProperties:()=>({...aiProps})})};aiMonth_=()=>'2026-12';aiHash_=x=>JSON.stringify(x);aiCacheWrite_=(p,k,result,model)=>p.setProperty(k,JSON.stringify({until:Date.now()+10000,model,result}));aiCacheUnpack_=e=>e.result;UrlFetchApp={fetch:()=>{aiFetches++;return {getResponseCode:()=>aiResponseStatus,getContentText:()=>JSON.stringify(aiResponse)}}};USER_={name:'Mihai',email:'owner@example.test',manager:true,finance:true};team_=()=>[{name:'Mihai',email:'owner@example.test',role:'Manager'},{name:'Alt manager',email:'other@example.test',role:'Manager'}];var aiPayload={model:'gpt-6-luna',max_output_tokens:2000,input:[{content:[{type:'input_text',text:'test'}]}]};var aiValidate=x=>x;`);
 test('AI permissions separate manager budget, projection and accounting',()=>{assert.equal(ev("actionAllowed_(USER_,'ai_budget')"),true);assert.equal(ev("actionAllowed_({name:'Alt manager',email:'other@example.test',manager:true},'ai_budget')"),false);assert.equal(ev("actionAllowed_({finance:true},'ai_usage')"),false);assert.equal(ev("aiModes_({taskOnly:true}).join(',')"),'brief,risk,question');assert.equal(ev("aiModes_({accounting:true}).length"),0);assert.equal(ev("aiModes_({publish:true}).includes('communication')"),true);});

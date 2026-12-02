@@ -29,3 +29,13 @@ main{max-width:1540px!important;padding:26px 26px 70px!important}.page-head{disp
 .ai-quick{display:none;position:fixed;left:14px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:9;border:1px solid #d5af69;background:#20372e;color:#f8dfaf;font-weight:800;font-size:13px;border-radius:28px;padding:12px 16px;min-height:48px;box-shadow:0 6px 20px #1a2e2540;cursor:pointer;align-items:center;gap:7px}.ai-quick span{font-size:20px;line-height:1}.ai-quick[hidden]{display:none!important}@media(max-width:1199px){.ai-quick:not([hidden]){display:flex}}@media(pointer:coarse){.ai-quick:not([hidden]){display:flex}}@media print{.ai-quick{display:none!important}}body:has(.login.show) .ai-quick,body:has(.overlay.show) .ai-quick{display:none!important}
 
 .contract-actions .contract-ai-action{background:var(--green);color:#fff;border-color:var(--green);font-weight:700;box-shadow:0 2px 6px #193b2e26}.contract-actions .contract-ai-action:hover{filter:brightness(1.12)}.contract-actions .contract-ai-action:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+
+/* Contract automation: compact, responsive counters and expandable audit. */
+.contract-auto-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
+.contract-auto-grid .suggested{margin:0;padding:10px;display:grid;gap:3px}
+.contract-auto-grid b{font-size:1.5rem;color:var(--ink,#19372e)}
+.contract-auto-grid small,.contract-auto-task small{display:block;color:var(--muted,#66756d)}
+.contract-automatic details{margin:10px 0;border-top:1px solid #dcded6;padding-top:10px}
+.contract-automatic summary{cursor:pointer;font-weight:600}
+.contract-auto-task{border-bottom:1px solid #dcded6;padding:8px 0}
+@media(max-width:600px){.contract-auto-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
