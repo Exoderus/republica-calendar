@@ -12,6 +12,13 @@ const e=s=>vm.runInContext(s,ctx);
  assert(!e("isFilmEvent({tip:'Concert',spatiu:'Sala mare'})"));
  assert(!e("isFilmEvent({tip:'Proiecție film',_montaj:'2026-12-03'})"));
 
+ // Managerial counts distinguish a routine cinema showing from a curated film event.
+ e("var countRows=[{tip:'Proiecție film',status:'Confirmat'},{tip:'Film tematic',status:'Confirmat'},{tip:'Concert',status:'Opțiune'},{tip:'Concert',status:'Anulat'},{tip:'Concert',status:'Confirmat',arhivat:'DA'},{tip:'Blocaj',status:'Confirmat'},{tip:'Concert',_montaj:'2026-12-03',status:'Confirmat'}]");
+ assert.equal(e("managerialCalendarCounts(countRows).events.total"),2);
+ assert.equal(e("managerialCalendarCounts(countRows).events.confirmed"),1);
+ assert.equal(e("managerialCalendarCounts(countRows).events.options"),1);
+ assert.equal(e("managerialCalendarCounts(countRows).screenings.total"),1);
+
  // Calendar-day deadline boundaries, not event dates; cancelled/exempt work is not progress.
  assert(e("taskMatchesPeriod({termen:'2026-12-02'},'7','2026-12-02')"));
  assert(e("taskMatchesPeriod({termen:'2026-12-08'},'7','2026-12-02')"));

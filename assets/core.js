@@ -3,6 +3,16 @@ function safeHttps(v){try{const u=new URL(String(v||''));return u.protocol==='ht
 function csvSafe(v){const s=String(v??'');return /^\s*[=+\-@\t\r]/.test(s)?"'"+s:s;}
 // Category is independent of venue, reservation status and operational readiness.
 function isFilmEvent(e){return !e._montaj&&['Proiecție film','Film tematic','Film multicultural','Cult Nights','Închiriază un film'].includes(e.tip);}
+// Operational program includes film screenings; managerial event totals do not.
+function managerialCalendarCounts(rows){
+ const events={total:0,confirmed:0,options:0,other:0},screenings={total:0,confirmed:0,options:0,other:0};
+ for(const e of rows||[]){
+   if(e._montaj||e.arhivat==='DA'||e.status==='Anulat'||/^Blocaj/i.test(e.tip||''))continue;
+   const bucket=e.tip==='Proiecție film'?screenings:events;
+   bucket.total++;bucket[e.status==='Confirmat'?'confirmed':e.status==='Opțiune'?'options':'other']++;
+ }
+ return {events,screenings};
+}
 function isOpenTask(t){return !['Gata','Anulată','Nu se aplică'].includes(t.stare);}
 function splitIds(s){return String(s||'').split(',').map(x=>x.trim()).filter(Boolean);}
 function blockers(t,all){return splitIds(t.dependsOn).filter(id=>!all.some(x=>x.id===id&&['Gata','Nu se aplică'].includes(x.stare)));}
