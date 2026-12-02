@@ -20,7 +20,7 @@ function cinemaTemplateWarning_(templates,ev) {
 }
 function actionAllowed_(user,action){
   if(!user)return false;
-  if(action==='bootstrap')return true;
+  if(['bootstrap','downloads_list','downloads_get'].includes(action))return true;
   if(['finance_add','finance_void'].includes(action))return financeCanConfirm_(user);
   if(user.readonly)return false;
   if(user.accounting)return false;
@@ -397,4 +397,63 @@ function financeVoid_(id,reason){
     writeTableRow_(FIN_LEDGER,FIN_COLS,['suma'],row._row,row);
     return {ok:true,row:strip_(row)};
   }finally{lock.releaseLock();}
+}
+
+
+// Downloads: isolated to the dedicated sibling folder of the configured calendar sheet.
+// No public links, no arbitrary Drive file IDs; every download rechecks the active catalog.
+const DOWNLOADS_FOLDER='Downloads — Oferte active';
+const DOWNLOADS_MAX=10*1024*1024;
+function downloadsRoot_(){
+  const parents=DriveApp.getFileById(ss_().getId()).getParents();
+  const matches=[];
+  while(parents.hasNext()){
+    const roots=parents.next().getFoldersByName(DOWNLOADS_FOLDER);
+    while(roots.hasNext()){const root=roots.next();if(!root.isTrashed())matches.push(root);}
+  }
+  if(matches.length>1)throw Error('Există mai multe dosare Downloads; păstrează unul singur.');
+  return matches[0]||null;
+}
+function downloadsKey_(s){return String(s||'').trim().normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\./g,'').replace(/\s+/g,' ');}
+function downloadsCatalog_(){
+  const root=downloadsRoot_(), offers=[];
+  if(!root)return {configured:false,offers};
+  const today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd'),folders=root.getFolders();
+  while(folders.hasNext()){
+    const folder=folders.next(), m=/^(.+?)\s*\[(\d{4}-\d{2}-\d{2})\]$/.exec(folder.getName());
+    if(folder.isTrashed()||!m||!validDate_(m[2])||m[2]<today)continue;
+    const variants=[],files=folder.getFilesByType('application/pdf');
+    while(files.hasNext()){
+      const f=files.next(),size=f.getSize(),name=f.getName(),v=/^(.+?)\s+—\s+(.+)\.pdf$/i.exec(name);
+      if(f.isTrashed()||!v||size<=0||size>DOWNLOADS_MAX)continue;
+      variants.push({id:f.getId(),owner:v[1].trim(),label:v[2].trim(),size,
+        mine:downloadsKey_(v[1])===downloadsKey_(USER_.name)||downloadsKey_(v[2])===downloadsKey_(USER_.name)});
+    }
+    variants.sort((a,b)=>Number(b.mine)-Number(a.mine)||a.label.localeCompare(b.label,'ro'));
+    if(variants.length)offers.push({title:m[1].trim(),validUntil:m[2],folderId:folder.getId(),variants});
+  }
+  offers.sort((a,b)=>a.title.localeCompare(b.title,'ro')||b.validUntil.localeCompare(a.validUntil));
+  return {configured:true,offers};
+}
+function downloadsList_(){
+  if(!USER_)return {error:'forbidden'};
+  const c=downloadsCatalog_();
+  return {configured:c.configured,offers:c.offers.map(({folderId,...offer})=>offer)};
+}
+function downloadsGet_(id){
+  if(!USER_)return {error:'forbidden'};
+  const catalog=downloadsCatalog_();
+  for(const offer of catalog.offers){
+    const variant=offer.variants.find(v=>v.id===String(id||''));
+    if(!variant)continue;
+    const file=DriveApp.getFileById(variant.id);
+    // Recheck the file type and size before reading the bytes.
+    if(file.isTrashed()||file.getMimeType()!=='application/pdf'||file.getSize()>DOWNLOADS_MAX)break;
+    const parents=file.getParents();let stillInOffer=false;
+    while(parents.hasNext())if(parents.next().getId()===offer.folderId)stillInOffer=true;
+    if(!stillInOffer)break;
+    const filename=('Republica 1963 - '+offer.title+' - '+variant.label+'.pdf').replace(/[\\/:*?"<>|\x00-\x1f]/g,'-');
+    return {ok:true,filename,base64:Utilities.base64Encode(file.getBlob().getBytes())};
+  }
+  return {error:'Oferta nu mai este disponibilă sau a expirat.'};
 }

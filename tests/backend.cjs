@@ -184,4 +184,18 @@ test('finance write locks, duplicate references, premature commission, historica
  assert.equal(ev("financeVoid_(finRows[0].id,'again').error.length>0"),true);
  assert.equal(ev("finRows.length"),2);
 });
+
+
+test('Downloads lists only valid dated offer folders and PDF variants; all members can read, no arbitrary Drive IDs',()=>{
+  ev(`var iter=a=>{let i=0;return {hasNext:()=>i<a.length,next:()=>a[i++]}};var file=(id,name,type='application/pdf',size=300,trashed=false)=>({getId:()=>id,getName:()=>name,getSize:()=>size,isTrashed:()=>trashed,getMimeType:()=>type,getParents:()=>iter([{getId:()=> 'active-folder'}]),getBlob:()=>({getBytes:()=>[37,80,68,70]})});var f1=file('d','Diana — Diana Losonti.pdf'),f2=file('m','Mara — Mara Gavra.pdf'),f3=file('j','Matei Jr — Matei Miko Jr.pdf');var folder=(name,files)=>({getName:()=>name,getId:()=> 'active-folder',isTrashed:()=>false,getFilesByType:type=>iter(files.filter(f=>f.getMimeType()===type))});var fixtureRoot={getFolders:()=>iter([folder('Ofertă [2027-02-28]',[f1,f2,f3,file('big','Diana — Big.pdf','application/pdf',20000000),file('trash','Diana — Trash.pdf','application/pdf',300,true),file('sheet','Diana — Doc.pdf','text/plain'),file('other','Contract.pdf')]),folder('Expirată [2026-12-01]',[file('expired','Mara — Old.pdf')]),folder('Invalidă [2027-02-30]',[file('invalid','Mara — Invalid.pdf')]),folder('Contracte',[file('secret','Mara — Private.pdf')])])};downloadsRoot_=()=>fixtureRoot;DriveApp={getFileById:id=>[f1,f2,f3].find(f=>f.getId()===id)};Utilities.base64Encode=()=> 'JVBERg==';USER_={name:'Matei Jr',readonly:true};`);
+  assert.equal(ev('downloadsList_().offers.length'),1);
+  assert.equal(ev('downloadsList_().offers[0].variants.length'),3);
+  assert.equal(ev('downloadsList_().offers[0].variants[0].id'),'j');
+  assert.equal(ev("downloadsGet_('j').filename"),'Republica 1963 - Ofertă - Matei Miko Jr.pdf');
+  for(const id of ['expired','invalid','secret','big','trash','sheet','other','unrelated'])assert(ev("downloadsGet_('"+id+"').error"));
+  ev("USER_={name:'Matei',readonly:true}");assert.equal(ev('downloadsList_().offers[0].variants.some(v=>v.mine)'),false);
+  for(const user of [{readonly:true},{taskOnly:true},{accounting:true},{manager:true}]){context.u=user;assert.equal(ev("actionAllowed_(u,'downloads_get')"),true);}
+  ev('USER_=null');assert.equal(ev("downloadsGet_('j').error"),'forbidden');assert.equal(ev('downloadsList_().error'),'forbidden');
+});
+
 console.log(checks.length+' backend checks passed');

@@ -43,7 +43,7 @@ render=function(){
  if(S.data.user.taskOnly&&['management','publicare','productii','resurse'].includes(S.view))S.view='acasa';
  document.body.classList.toggle('no-finance',!S.data.user.finance);
  document.body.classList.toggle('accounting-only',!!S.data.user.accounting);
- if(S.data.user.accounting)S.view='financiar';
+ if(S.data.user.accounting&&S.view!=='downloads')S.view='financiar';
  if(!S.data.user.finance&&S.view==='financiar')S.view='acasa';
  document.body.classList.toggle('no-publish',!S.data.user.publish);
  document.body.classList.toggle('manager',!!S.data.user.manager);
@@ -53,7 +53,7 @@ render=function(){
  $('filters').style.display=standard?'':'none';$('q').style.display=S.view==='agenda'?'':'none';
  if(!CONFIG.demo)$('environmentBanner').textContent='OPERATIONS V2 · '+(S.data.templateWarning|| (S.data.version===2?'serviciu configurat':'backend incompatibil'));
  if(standard)renderFilters();
- const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance};
+ const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance,downloads:renderDownloads};
  (views[S.view]||renderHome)();
 };
 renderHome=function(){
@@ -269,4 +269,34 @@ function openFinanceEntry(e,tip,totals){
  const comm=tip==='Comision decontat';const suggested=comm?totals.due:totals.balance;
  openSheet(`<h3>${comm?'Comision facturat / plătit':'Confirmă încasarea facturii'}</h3><p class="hint">${esc(e.titlu)} · ${comm?'Înregistrează o singură dată aceeași decontare, chiar dacă ulterior factura se plătește.':'Verifică plata efectivă în extrasul bancar / casă, inclusiv pentru un avans.'}</p><label>Data efectivă *</label><input id="finEntryDate" type="date" max="${esc(S.data.now)}" value="${esc(S.data.now)}"><label>Suma (lei) *</label><input id="finEntryAmount" type="number" step="0.01" min="0.01" value="${suggested>0?suggested/100:''}"><label>Referință document / tranzacție *</label><input id="finEntryRef" maxlength="200" placeholder="ex. Factura 123 / extras 456"><label>Observații</label><textarea id="finEntryNote" maxlength="1000"></textarea>${comm?'<label class="dep-choice"><input type="checkbox" id="finHistorical"> Decontare istorică deja efectuată (poate depăși eligibilul)</label>':''}<div class="actions">${action('finEntrySave','Confirmă și înregistrează','pri')}${action('finEntryBack','Înapoi')}</div>`);
  $('finEntryBack').onclick=()=>openFinanceEvent(e.id);$('finEntrySave').onclick=()=>{const row={eventId:e.id,tip,data:$('finEntryDate').value,suma:$('finEntryAmount').value,referinta:$('finEntryRef').value,note:$('finEntryNote').value,istoric:!!$('finHistorical')?.checked};if(!row.data||!row.referinta.trim()||!(Number(row.suma)>0))return toast('Completează data, suma și referința.');perform('finance_add',{row},resp=>{S.data.financialLedger=S.data.financialLedger||[];mergeById(S.data.financialLedger,[resp.row]);render();openFinanceEvent(e.id);toast('Confirmare înregistrată.');});};
+}
+
+
+function renderDownloads(){
+ const root=$('view');
+ root.innerHTML=panelHeader('Downloads','Oferte active · PDF-uri gata de trimis clienților')+
+ '<section class="ops-panel download-catalog"><div class="download-intro"><b>Oferte oficiale, mereu actualizate</b><p>Descarcă documentul cu datele de contact potrivite. Ofertele expirate dispar automat. Drepturile de ofertare rămân neschimbate.</p></div><div class="download-list" aria-live="polite">Se încarcă ofertele din Drive…</div></section>';
+ const list=root.querySelector('.download-list');
+ api('downloads_list').then(r=>{
+   if(!list.isConnected)return;
+   if(r.error)throw Error(r.error);
+   if(!r.configured){list.innerHTML=blank('Folderul Downloads nu este încă configurat.');return;}
+   if(!r.offers?.length){list.innerHTML=blank('Nu există oferte active momentan.');return;}
+   list.innerHTML=r.offers.map(o=>'<article class="download-offer"><div class="download-title"><div><h2>'+esc(o.title)+'</h2><p>Valabilă până la '+esc(o.validUntil.split('-').reverse().join('.'))+'</p></div>'+cap('Activă','green')+'</div>'+
+    o.variants.map(v=>'<div class="download-row '+(v.mine?'mine':'')+'"><span class="pdf-icon">PDF</span><div class="download-info"><b>'+esc(v.label)+'</b><small>'+Math.ceil(v.size/1024)+' KB'+(v.mine?' · Varianta ta':'')+'</small></div><button type="button" class="btn '+(v.mine?'pri':'sec')+'" data-download="'+esc(v.id)+'">↓ Descarcă PDF</button></div>').join('')+'</article>').join('');
+   list.querySelectorAll('[data-download]').forEach(b=>b.onclick=()=>downloadOffer(b));
+ }).catch(e=>{if(list.isConnected){list.innerHTML=blank('Nu am putut încărca ofertele. Verifică internetul și încearcă din nou.')+'<button class="btn sec" id="retryDownloads">Reîncearcă</button>';$('retryDownloads').onclick=renderDownloads;}});
+}
+async function downloadOffer(button){
+ button.disabled=true;const original=button.textContent;button.textContent='Se descarcă…';
+ try{
+   const r=await api('downloads_get',{id:button.dataset.download});
+   if(!r.ok||!r.base64)throw Error(r.error||'Document indisponibil.');
+   const raw=atob(r.base64),bytes=Uint8Array.from(raw,c=>c.charCodeAt(0));
+   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'})),a=document.createElement('a');
+   a.href=url;a.download=r.filename;a.rel='noopener';document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+   toast('PDF pregătit pentru descărcare.');
+ }catch(e){if(!['expired','not_member'].includes(e.message))toast('Descărcarea nu a reușit: '+e.message,5000);}
+ finally{button.disabled=false;button.textContent=original;}
 }

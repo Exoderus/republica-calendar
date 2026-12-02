@@ -1,7 +1,7 @@
 const {chromium}=require('playwright');const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
- const page=await browser.newPage({viewport:{width:1440,height:1000}}); const errors=[];
+ const page=await browser.newPage({acceptDownloads:true,viewport:{width:1440,height:1000}}); const errors=[];
  page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR:',e.message);});
  await page.route('https://**',r=>r.abort());
  await page.route('**/config.js',r=>r.fulfill({contentType:'application/javascript',body:"window.OPERATIONS_CONFIG=Object.freeze({demo:true, CLIENT_ID:'', SERVICE_URL:''});"}));
@@ -39,7 +39,11 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('.cinema-title').filter({hasText:'Test film'}).click();assert(await page.locator('#dEdit').isHidden());assert(await page.locator('#dDup').isHidden());await page.locator('#dClose').click();
  await page.locator('[data-view="sarcini"]').click();assert(await page.locator('#newTask').count()===0);await page.locator('#scopeMine').click();await page.locator('.ops-task').first().click();assert(await page.locator('#tkSave').isVisible());await page.locator('#tkClose').click();
  await page.setViewportSize({width:1440,height:1000});
- await page.evaluate(()=>{S.data.user={name:'Mara',role:'Comunicare',taskOnly:false,finance:false,publish:true,manager:false,readonly:false};S.view='acasa';render();});
+ await page.evaluate(()=>{S.data.user={name:'Mara',role:'Comunicare',taskOnly:false,finance:false,publish:true,manager:false,readonly:false};demoData.user=S.data.user;S.view='acasa';render();});
+ await page.locator('[data-view="downloads"]').click();await page.locator('.download-row.mine').waitFor();assert.match(await page.locator('.download-row.mine').innerText(),/Mara/);
+ await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile Downloads horizontal overflow');
+ const downloadPromise=page.waitForEvent('download');await page.locator('.download-row.mine button').click();const downloaded=await downloadPromise;assert.equal(downloaded.suggestedFilename(),'Oferta demonstrativa.pdf');await page.screenshot({path:'/tmp/republica-downloads.png',fullPage:true});
+ await page.setViewportSize({width:1440,height:1000});await page.locator('[data-view="acasa"]').click();
  await page.locator('#btnNew').click();assert(await page.locator('#qAttribution').isVisible());await page.locator('#qFull').click();assert(await page.locator('#f_adusDe').count()===1);assert(await page.locator('.section-tabs button').filter({hasText:'Financiar'}).count()===0);await page.locator('#fCancel').click();
  assert.deepEqual(errors,[]);await browser.close();console.log('PASS');
 })().catch(e=>{console.error(e);process.exit(1)});
