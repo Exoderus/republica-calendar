@@ -1,7 +1,8 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const context=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,Utilities:{formatDate:(d,tz,pattern)=>pattern==='yyMMdd'?'261202':pattern==='yyyy-MM-dd'?'2026-12-02':'2026-12-02 07:00:00.001'},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}});
 vm.runInContext(fs.readFileSync('server/Code.gs','utf8')+'\n'+fs.readFileSync('server/Operations.gs','utf8'),context);
-const ev=x=>vm.runInContext(x,context);const checks=[];
+const ev=x=>vm.runInContext(x,context);
+ev('var sheetReadTemplates=readTemplates_');const checks=[];
 function test(name,fn){fn();checks.push(name);console.log('PASS',name);}
 test('date and time boundary validation',()=>{assert.equal(ev("validDate_('2026-02-29')"),false);assert.equal(ev("validDate_('2028-02-29')"),true);assert.equal(ev("validTime_('29:75')"),false);assert.equal(ev("validTime_('23:59')"),true);});
 test('URL scheme and public completeness',()=>{assert.equal(ev("safeUrl_('javascript:alert(1)')"),false);assert.equal(ev("safeUrl_('https://drive.google.com/file/d/test')"),true);assert.equal(ev("publicComplete_({descrierePublic:'Descriere',afis:'https://example.com/a',module:'bilete'})"),false);});
@@ -63,22 +64,31 @@ test('cinema requires exact auditorium and interval and blocks overlapping event
  ev("USER_={name:'Ioana',manager:false,finance:true};readLists_=()=>({spatii:[{name:'Sala mare'},{name:'Republica Culture Hub'}],statusuri:['Confirmat'],responsabili:['Ioana','Liviu'],pauza:30}); PAUZA_=30");
  assert.match(ev("validate_({titlu:'Film',tip:CINEMA_TYPE,data:'2026-12-03',start:'18:00',spatiu:'Sala mare',status:'Confirmat'})"),/final/);
  assert.match(ev("validate_({titlu:'Film',tip:CINEMA_TYPE,data:'2026-12-03',start:'18:00',sfarsit:'20:00',spatiu:'Republica Culture Hub',status:'Confirmat'})"),/Sala mare/);
+ ev("var cinemaRows=[['CIN01','cinema','Material','Operator test',2,'DA','','','eveniment','Critică','eveniment'],['CIN02','cinema','Test','Operator test',0,'DA','','CIN01','eveniment','Critică','eveniment'],['CIN03','cinema','Concession','Alina',1,'DA','','','eveniment','Critică','eveniment'],['CIN04','cinema','Bar','Matei Jr',1,'DA','','','eveniment','Critică','eveniment'],['CIN05','cinema','Execuție','Operator test',0,'','','CIN02','eveniment','Normală','eveniment']];ss_=()=>({getSheetByName:()=>({getLastRow:()=>cinemaRows.length+1,getLastColumn:()=>11,getRange:()=>({getDisplayValues:()=>cinemaRows})})});fixtureTemplates=sheetReadTemplates();fixtureTasks=[];");
  ev("var film={id:'film',titlu:'Film',tip:CINEMA_TYPE,data:'2026-12-03',start:'18:00',sfarsit:'20:00',acces:'17:45',spatiu:'Sala mare',status:'Confirmat',responsabil:'Ioana',module:'cinema'}");
  assert.equal(ev("validate_(film)"),'');
  assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Sala mare',status:'Confirmat'}],[]).length"),1);
  assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Republica Culture Hub',status:'Confirmat'}],[]).length"),0);
  assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Toată locația',status:'Confirmat'}],[]).length"),1);
- assert.equal(ev("staffWindows_(film)[0].who"),'Liviu');
+ assert.equal(ev("staffWindows_(film)[0].who"),'Operator test');
+ assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',montaj:'17:00',deschide:'Operator test',spatiu:'Republica Culture Hub',status:'Confirmat'}],[]).some(c=>c.motiv.includes('Operator test'))"),true);
+ assert.equal(ev("cinemaTemplateWarning_(fixtureTemplates,film)"),'');
+ assert.match(ev("cinemaTemplateWarning_([],film)"),/Șabloane/);
  assert.equal(ev("modsOf_({...film,module:''}).includes('cinema')"),true);
 });
 test('cinema generates five tasks once, with projection and concession responsibilities and dependencies',()=>{
- ev("fixtureEvents=[film];readAll_=()=>fixtureEvents;fixtureTasks=[];fixtureTemplates=cinemaTemplates_();");
+ ev("fixtureEvents=[film];readAll_=()=>fixtureEvents;fixtureTasks=[];fixtureTemplates=sheetReadTemplates();");
  assert.equal(ev("validateOperationsTemplates().templates"),5);
  ev("syncOperationsTasks_([{ev:film,prev:null}]);syncOperationsTasks_([{ev:film,prev:film}])");
  assert.equal(ev("fixtureTasks.length"),5);
- assert.equal(ev("fixtureTasks.filter(t=>t.responsabil==='Liviu').length"),3);
+ assert.equal(ev("fixtureTasks.filter(t=>t.responsabil==='Operator test').length"),3);
  assert.equal(ev("fixtureTasks.find(t=>t.sablon==='CIN02').dependsOn===fixtureTasks.find(t=>t.sablon==='CIN01').id"),true);
  assert.equal(ev("fixtureTasks.filter(t=>t.critica==='DA').length"),4);
+ ev("cinemaRows[1][3]='Operator nou';cinemaRows[1][4]=1;fixtureTemplates=sheetReadTemplates()");
+ assert.equal(ev("cinemaOperator_({...film,id:'new'},fixtureTemplates,fixtureTasks)"),'Operator nou');
+ assert.equal(ev("cinemaOperator_(film,fixtureTemplates,fixtureTasks)"),'Operator test');
+ assert.equal(ev("taskDeadline_(fixtureTemplates[1],film)"),'2026-12-02');
+ assert.equal(ev("validateOperationsTemplates().templates"),5);
 });
 test('communication and operations-finance roles keep distinct rights and attribution is not financial',()=>{
  ev("ss_=()=>({getSheetByName:()=>({getLastRow:()=>3,getMaxColumns:()=>6,getRange:()=>({getDisplayValues:()=>[['Mara','mara@example.test','Activ','','Comunicare',''],['Diana','diana@example.test','Activ','','Operațional + Financiar','']]})})})");
@@ -94,5 +104,28 @@ test('communication and operations-finance roles keep distinct rights and attrib
  assert.equal(ev("FINANCE_FIELDS.includes('adusDe')"),false);
  ev("USER_={taskOnly:true,finance:false}");
  assert.equal(ev("'adusDe' in redactEvent_({adusDe:'Mara'})"),false);
+});
+test('projection API whitelists event fields and task-only action responses',()=>{
+ ev("USER_={name:'Liviu',taskOnly:true,finance:false};var privateEvent={id:'e',titlu:'Film',data:'2026-12-03',start:'18:00',sfarsit:'20:00',spatiu:'Sala mare',client:'client xyz',contact:'phone xyz',contactTehnic:'tech xyz',note:'notes xyz',tehnic:'technical xyz',valoare:10,adusDe:'a'}");
+ for(const k of ['client','contact','contactTehnic','note','tehnic','valoare','adusDe'])assert.equal(ev("'"+k+"' in redactEvent_(privateEvent)"),false);
+ assert.equal(ev("redactEvent_(privateEvent).start"),'18:00');
+ assert.equal(ev("'contact' in redactResponse_({event:privateEvent}).event"),false);
+ assert.equal(ev("redactData_({events:[privateEvent],rider:[{note:'phone xyz'}],documents:[],productions:[],tasks:[],lists:{}}).rider.length"),0);
+});
+test('resource endpoint rejects overlapping capacity and accepts sequential/cancelled bookings',()=>{
+ ev("var bookings=[{id:'r1',eventId:'e1',resourceId:'audio',start:'2026-12-03T18:00',end:'2026-12-03T20:00',cantitate:2,stare:'Rezervat'}];readTable_=sheet=>sheet==='Resurse'?[{id:'audio',nume:'Audio',cantitate:2}]:sheet==='RezervariResurse'?bookings:[];readAll_=()=>[{id:'e1',status:'Confirmat'},{id:'e2',status:'Confirmat'}];persistEntity_=(s,c,n,i,a)=>({ok:true,row:i});var book={eventId:'e2',resourceId:'audio',start:'2026-12-03T19:00',end:'2026-12-03T21:00',cantitate:1,stare:'Rezervat'}");
+ assert.match(ev("saveReservation_(book).error"),/Capacitate/);
+ assert.equal(ev("saveReservation_({...book,start:'2026-12-03T20:00'}).ok"),true);
+ assert.equal(ev("saveReservation_({...book,stare:'Anulat'}).ok"),true);
+ assert.match(ev("saveReservation_({...book,end:book.start}).error"),/Interval/);
+});
+test('API dispatch checks member role before any mutation (mocked OAuth)',()=>{
+ ev("json_=x=>x;verify_=token=>token==='expired'?{error:'unauthorized'}:{email:token};member_=email=>({manager:{name:'M',manager:true,finance:true},projection:{name:'P',taskOnly:true},read:{name:'R',readonly:true},communication:{name:'C',finance:false,publish:true},commercial:{name:'S',finance:true},operations:{name:'O',finance:false}}[email]||null);getData=()=>({user:USER_});saveEvent=()=>({ok:true});taskUpdate=()=>({ok:true});var api=(token,action)=>doPost({postData:{contents:JSON.stringify({token,action})}})");
+ assert.equal(ev("api('expired','bootstrap').error"),'unauthorized');
+ assert.equal(ev("api('inactive','bootstrap').error"),'not_member');
+ for(const role of ['manager','projection','read','communication','commercial','operations'])assert.equal(ev("!!api('"+role+"','bootstrap').user"),true);
+ for(const role of ['projection','read'])assert.equal(ev("api('"+role+"','save').error"),'forbidden');
+ assert.equal(ev("api('projection','task').ok"),true);
+ for(const role of ['manager','communication','commercial','operations'])assert.equal(ev("api('"+role+"','save').ok"),true);
 });
 console.log(checks.length+' backend checks passed');

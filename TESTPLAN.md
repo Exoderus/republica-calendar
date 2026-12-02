@@ -26,3 +26,14 @@
 - [x] Backup automat 2 decembrie găsit în Drive; copie privată creată înainte de reconciliere.
 - [x] Endpoint live versiune 14: șabloane valide, health OK, cerere anonimă refuzată, feed public dezactivat.
 - [x] GitHub Pages: build/deployment success (run 46842604674); fișierele client verificate identic cu hotfixul publicat.
+
+## Cinema, roluri și regresii (automat vs. live)
+
+- [x] Node: citire CIN01–CIN05 din Șabloane, generare unică, dependențe ID, termen și operator editabile; atribuirile existente păstrate. Configurație absentă semnalată.
+- [x] Node: suprapuneri fizice Sala mare / Toată locația și personalul configurat în CIN02; spații distincte fără conflict.
+- [x] Node: capacitate resurse, rezervări suprapuse / succesive / anulate, interval invalid.
+- [x] Node: dispecerat API cu OAuth simulat — token expirat, membru inactiv, manager, comercial, operațional, comunicare, proiecție, doar citire; refuz salvări pentru Proiecție/Doar citire; proiecție primește doar câmpuri de calendar.
+- [x] Chromium DEMO: desktop 1440px, mobil 390px, roluri Proiecție și Comunicare — GitHub Actions run 46846017485 (success).
+- [ ] OAuth live: sesiuni separate ale membrilor reali (inclusiv Proiecție și Doar citire), răspuns API redacționat.
+- [ ] Test live autorizat: un coleg activ finalizează o sarcină comună reală fără schimbarea responsabilului; managerul verifică jurnalul.
+- [ ] Dispozitive fizice iOS/Android, PWA instalată, erori rețea și refresh.

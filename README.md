@@ -37,3 +37,7 @@ Aplicația este PWA; cache-ul include doar shell-ul static, nu datele reale, API
 
 - Sarcinile fără cont activ cu drept de editare (inclusiv Omul de tură) pot fi actualizate de membrii cu acces Activ, fără schimbarea responsabilului; managerul păstrează atribuirea, termenul, dependențele și excepțiile.
 - Dacă Șabloane sunt invalide, modificările fără impact asupra fluxului rămân posibile; crearea și modificările care necesită regenerare sunt blocate cu motiv exact. Arhivarea nu depinde de șabloane.
+
+## Cinema — configurare fără modificări de cod
+
+În foaia **Șabloane**, modulul `cinema` conține codurile stabile CIN01–CIN05. Coloanele D/E stabilesc responsabilul și termenul, H dependențele; CIN02 este proba de proiecție și determină persoana rezervată în verificarea suprapunerilor (pentru proiecții existente se folosește responsabilul sarcinii active CIN02, pentru proiecții noi șablonul). Pentru o proiecție existentă managerul poate schimba responsabilul sarcinii CIN02; modificarea șablonului nu suprascrie atribuirea istorică. Păstrează codurile unice; actualizează rândurile, nu le duplica. Rolul Proiecție primește doar câmpurile de program și sarcini (note interne și contacte organizator excluse).
