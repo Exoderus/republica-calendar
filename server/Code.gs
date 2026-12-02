@@ -33,7 +33,7 @@ const COLS = ['id', 'titlu', 'tip', 'spatiu', 'data', 'start', 'sfarsit', 'monta
   'tehnic', 'bar', 'note', 'creatDe', 'creatLa', 'modificatDe', 'modificatLa', 'arhivat', 'optiunePana',
   'module', 'barInterval', 'pachetBar', 'bilPlatforma', 'bilLink', 'capacitate', 'bilVandute', 'spectatoriReali', 'consumBar', 'feedback',
   'deschide', 'inchide', 'echipOrg', 'configurare', 'contactTehnic', 'acces', 'proba', 'montajData',
-  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId'];
+  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride'];
 
 const LABELS = {
   titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
@@ -48,7 +48,7 @@ const LABELS = {
   deschide: 'Deschide la montaj', inchide: 'Închide după demontaj', echipOrg: 'Vin cu echipamentul lor',
   configurare: 'Configurare sală', contactTehnic: 'Contact tehnic organizator',
   acces: 'Acces public de la', proba: 'Probă de sunet', montajData: 'Montaj din ziua',
-  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet', sharedContractId: 'Contract comun (eveniment financiar)'
+  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet', sharedContractId: 'Contract comun (eveniment financiar)', rentalStart:'Ocupare contractuală de la', rentalEnd:'Ocupare contractuală până la', paymentTerms:'Termen de plată contractual', invoiceSent:'Factură transmisă la', invoiceDueOverride:'Scadență confirmată de contabilitate'
 };
 
 const EDITABLE = Object.keys(LABELS);
@@ -77,6 +77,7 @@ function doPost(e) {
     if (req.action === 'downloads_list') return json_(downloadsList_());
     if (req.action === 'downloads_get') return json_(downloadsGet_(req.id));
     if (req.action === 'finance_add') return json_(financeAdd_(req.row));
+    if (req.action === 'finance_invoice') return json_(financeInvoice_(req.eventId,req.expectedModified,req.sent,req.due));
     if (req.action === 'finance_void') return json_(financeVoid_(req.id,req.reason));
     if (req.action === 'save') return json_(saveEvent(req.event || {}, req.opts || {}));
     if (req.action === 'production_save') return json_(saveEntity_('Productii', PRODUCTION_COLS, [], req.row));
@@ -87,7 +88,7 @@ function doPost(e) {
     if (req.action === 'ai_usage') return json_(aiUsage_());
     if (req.action === 'ai_budget') return json_(aiBudget_(req.amount));
     if (req.action === 'ai_assist') return json_(aiAssist_(req));
-    if (req.action === 'contract_tasks_create') return json_(contractTasksCreate_(req.eventId,req.id,req.expectedModified,req.items));
+    if (req.action === 'contract_tasks_create') return json_(contractTasksCreate_(req.eventId,req.id,req.expectedModified,req.items,req.reviewId));
     if (req.action === 'contract_analyze') return json_(contractAnalyze_(req.eventId,req.id,req.consent));
     if (req.action === 'document_save') return json_(saveDocument_(req.row));
     if (req.action === 'folder_create') return json_(createEventFolder_(req.eventId));
@@ -190,6 +191,7 @@ function saveEvent(input, opts) {
     if (input.id && (!existing || existing.arhivat === 'DA')) return {error:'Evenimentul nu există.'};
     const proposed = Object.assign({}, existing || {}, input);
     if (!USER_.finance) FINANCE_FIELDS.forEach(k => proposed[k] = existing ? existing[k] : '');
+    if(!financeCanConfirm_(USER_)) ['invoiceSent','invoiceDueOverride'].forEach(k=>proposed[k]=existing?existing[k]:'');
     if (!USER_.publish) proposed.aprobatPublicare = existing ? existing.aprobatPublicare : '';
     if(proposed.spatiu==='Sala mare') proposed.configurare = existing && existing.spatiu==='Sala mare' ? existing.configurare : '';
     ev = clean_(proposed);
@@ -252,7 +254,7 @@ function saveEvent(input, opts) {
     const rows = [];
     let conflicts = [];
     dates.forEach(d => {
-      const copy = Object.assign({}, ev, { data: d });
+      const copy = Object.assign({}, ev, { data: d, invoiceSent:'', invoiceDueOverride:'' });
       applySeriesContract_(copy,rows,repeatScope);
       if (ev.montajData) copy.montajData = addDays_(d, -daysBetween_(ev.montajData, ev.data));
       if (copy.optiunePana && copy.optiunePana > d) copy.optiunePana = d;
@@ -315,23 +317,31 @@ function currentUser_() {
 function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss.SSS'); }
 
 // Append-only extension. Never overwrite an occupied column or existing event data.
-function contractScopeColumnReady_(sh){
-  if(sh.getMaxColumns()<COLS.length)return false;
-  const h=sh.getRange(1,COLS.length).getDisplayValue();
-  if(h&&h!=='sharedContractId')throw Error('Coloana pentru contracte comune este ocupată.');
-  return h==='sharedContractId';
+const EVENT_EXTENSION_START=COLS.indexOf('sharedContractId');
+function eventWidth_(sh){
+  const max=Math.min(sh.getMaxColumns(),COLS.length);
+  for(let i=EVENT_EXTENSION_START;i<max;i++){
+    const h=sh.getRange(1,i+1).getDisplayValue();
+    if(h!==COLS[i])return i;
+  }
+  return max;
 }
 function ensureContractScopeColumn_(sh){
-  if(contractScopeColumnReady_(sh))return;
-  if(sh.getMaxColumns()<COLS.length)sh.insertColumnsAfter(sh.getMaxColumns(),COLS.length-sh.getMaxColumns());
-  if(sh.getLastRow()>1&&sh.getRange(2,COLS.length,sh.getLastRow()-1,1).getValues().some(r=>r[0]!==''&&r[0]!=null))throw Error('Coloana contracte comune conține date fără antet.');
-  sh.getRange(1,COLS.length).setValue('sharedContractId');
+  const from=eventWidth_(sh),max=sh.getMaxColumns(),last=sh.getLastRow();
+  // Check all extension cells before changing anything.
+  for(let i=from;i<Math.min(max,COLS.length);i++){
+    const h=sh.getRange(1,i+1).getDisplayValue();
+    if(h&&h!==COLS[i])throw Error('Coloană ocupată: '+COLS[i]);
+    if(!h&&last>1&&sh.getRange(2,i+1,last-1,1).getValues().some(r=>r[0]!==''&&r[0]!=null))throw Error('Coloană cu date fără antet: '+COLS[i]);
+  }
+  if(max<COLS.length)sh.insertColumnsAfter(max,COLS.length-max);
+  for(let i=from;i<COLS.length;i++)sh.getRange(1,i+1).setValue(COLS[i]);
 }
 function readAll_(fillMissingIds) {
   const sh = ss_().getSheetByName(SHEET_EV);
   const last = sh.getLastRow();
   if (last < 2) return [];
-  const width=contractScopeColumnReady_(sh)?COLS.length:COLS.length-1;
+  const width=eventWidth_(sh);
   const vals = sh.getRange(2, 1, last - 1, width).getValues();
   const out = [];
   const missing = [];
@@ -356,8 +366,8 @@ function rowToEv_(r) {
   const e = {};
   COLS.forEach((k, i) => {
     let v = r[i];
-    if (k === 'data' || k === 'optiunePana' || k === 'montajData') v = normDate_(v);
-    else if (['start', 'sfarsit', 'montaj', 'demontaj','proba','acces'].indexOf(k) >= 0) v = normTime_(v);
+    if (k === 'data' || k === 'optiunePana' || k === 'montajData' || k==='invoiceSent' || k==='invoiceDueOverride') v = normDate_(v);
+    else if (['start', 'sfarsit', 'montaj', 'demontaj','proba','acces','rentalStart','rentalEnd'].indexOf(k) >= 0) v = normTime_(v);
     else if (NUMERIC.indexOf(k) >= 0) v = (v === '' || v === null) ? '' : Number(String(v).replace(/\s/g, '').replace(',', '.')) || 0;
     else if (v instanceof Date) v = Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm:ss');
     else v = String(v === null || v === undefined ? '' : v).trim();
@@ -642,7 +652,7 @@ function clean_(input) {
   } else {
     ev.optiunePana = '';
   }
-  ['start', 'sfarsit', 'montaj', 'demontaj', 'acces', 'proba'].forEach(k => ev[k] = normTime_(ev[k]));
+  ['start', 'sfarsit', 'montaj', 'demontaj', 'acces', 'proba','rentalStart','rentalEnd'].forEach(k => ev[k] = normTime_(ev[k]));
   ev.montajData = normDate_(ev.montajData);
    // doar o zi anterioară, și doar cu oră
   if (ev.montaj && !ev.deschide) ev.deschide = DE_TURA;
@@ -660,9 +670,12 @@ function validate_(ev) {
   if (!ev.spatiu) return 'Alege spațiul.';
   if (!ev.start) return 'Lipsește ora de început.';
   if(ev.tip===CINEMA_TYPE && (ev.spatiu!=='Sala mare'||!ev.sfarsit||ev.sfarsit===ev.start)) return 'Proiecția necesită Sala mare și o oră de final diferită de început.';
-  const dateFields=['optiunePana','montajData'];
+  const dateFields=['optiunePana','montajData','invoiceSent','invoiceDueOverride'];
+  if(!!ev.rentalStart!==!!ev.rentalEnd||ev.rentalStart&&ev.rentalStart===ev.rentalEnd)return 'Ocuparea contractuală necesită ambele ore, distincte.';
+  if(ev.invoiceSent&&ev.invoiceSent>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd'))return 'Transmiterea facturii nu poate fi în viitor.';
+  if(ev.invoiceDueOverride&&(!ev.invoiceSent||ev.invoiceDueOverride<ev.invoiceSent))return 'Scadența precedă transmiterea facturii.';
   if (dateFields.some(k => ev[k] && !validDate_(ev[k]))) return 'Dată invalidă.';
-  if (['start','sfarsit','montaj','demontaj','proba','acces'].some(k => ev[k] && !validTime_(ev[k]))) return 'Oră invalidă.';
+  if (['start','sfarsit','montaj','demontaj','proba','acces','rentalStart','rentalEnd'].some(k => ev[k] && !validTime_(ev[k]))) return 'Oră invalidă.';
   if (ev.montaj && !ev.montajData && ev.montaj > ev.start) return 'Montajul începe după eveniment.';
   if (ev.acces && ev.acces > ev.start) return 'Accesul public este după început.';
   if (ev.proba && ev.proba > ev.start) return 'Proba este după început.';
@@ -736,7 +749,7 @@ function daysBetween_(a, b) { return dayNum_(b) - dayNum_(a); }
  * (sau sfârșit; implicit start + 2h). Montajul poate fi într-o zi anterioară,
  * iar demontajul poate trece de miezul nopții.
  */
-function interval_(e) {
+function interval_(e,ignoreRental=false) {
   const base = dayNum_(e.data) * 1440;
   let st = toMin_(e.start); if (st === null) st = 0;
   let s = toMin_(e.montaj);
@@ -748,6 +761,9 @@ function interval_(e) {
   if (f === null) f = toMin_(e.sfarsit);
   if (f === null) f = st + 120;
   if (f <= st) f += 24 * 60; // trece de miezul nopții
+  const rentalStart=toMin_(e.rentalStart),rentalEnd=toMin_(e.rentalEnd);
+  // A contractual window never shortens real operational occupancy.
+  if(!ignoreRental&&rentalStart!==null&&rentalEnd!==null&&rentalStart!==rentalEnd)return [Math.min(sBase+s,base+rentalStart),Math.max(base+f,base+rentalEnd+(rentalEnd<rentalStart?1440:0))];
   return [sBase + s, base + f];
 }
 
@@ -784,7 +800,8 @@ function pauza_() { if (PAUZA_ === null) { try { PAUZA_ = readLists_().pauza; } 
 
 function findConflicts_(ev, all, excludeIds) {
   if (ev.status === STATUS_ANULAT || ev.arhivat==='DA') return [];
-  const [s, f] = interval_(ev);
+  const sharedWindow=o=>ev.data===o.data&&ev.spatiu===o.spatiu&&((ev.sharedContractId&&ev.sharedContractId===(o.sharedContractId||o.id))||(o.sharedContractId&&o.sharedContractId===ev.id));
+  const pair=o=>[interval_(ev,sharedWindow(o)),interval_(o,sharedWindow(o))];
   const B = pauza_();
   const hasCinema=ev.tip===CINEMA_TYPE||all.some(o=>o.tip===CINEMA_TYPE&&o.arhivat!=='DA'&&o.status!==STATUS_ANULAT);
   const templates=hasCinema?readTemplates_():[], tasks=hasCinema?readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM):[];
@@ -803,9 +820,9 @@ function findConflicts_(ev, all, excludeIds) {
     o.status !== STATUS_ANULAT &&
     Math.abs(daysBetween_(o.data, ev.data)) <= 8 &&
     spacesClash_(o.spatiu, ev.spatiu) &&
-    (() => { const [os, of] = interval_(o); return os < f + B && s < of + B; })()
+    (() => { const [[s,f],[os,of]]=pair(o); return os < f + B && s < of + B; })()
   ).map(o => {
-    const [os, of] = interval_(o);
+    const [[s,f],[os,of]]=pair(o);
     const r = {
       id: o.id, titlu: o.titlu, data: o.data, start: o.start, sfarsit: o.sfarsit,
       spatiu: o.spatiu, status: o.status, responsabil: o.responsabil, optiunePana: o.optiunePana

@@ -625,7 +625,7 @@ const FIELDS = [
   ['montaj','Montaj de la'],['demontaj','Demontaj până la'],['deschide','Deschide la montaj'],['inchide','Închide după demontaj'],
   ['echipOrg','Vin cu echipamentul lor'],['configurare','Configurare sală'],['contactTehnic','Contact tehnic organizator'],
   ['montajData','Montaj din ziua'],['proba','Probă de sunet'],['acces','Acces public de la'],
-  ['productionId','Producție'],['sharedContractId','Contract comun'],['probaResponsabil','Responsabil probă de sunet'],['vizibil','Vizibil'],['titluPublic','Titlu public'],['descrierePublic','Descriere scurtă'],['afis','Afiș (link)'],['aprobatPublicare','Aprobat pentru publicare']
+  ['productionId','Producție'],['sharedContractId','Contract comun'],['rentalStart','Ocupare contractuală de la'],['rentalEnd','Ocupare contractuală până la'],['paymentTerms','Termen de plată contractual'],['probaResponsabil','Responsabil probă de sunet'],['vizibil','Vizibil'],['titluPublic','Titlu public'],['descrierePublic','Descriere scurtă'],['afis','Afiș (link)'],['aprobatPublicare','Aprobat pentru publicare']
 ];
 const PUBLIC_KEYS = ['vizibil','titluPublic','descrierePublic','afis','aprobatPublicare'];
 const TIPURI_PRIVATE = ['Închiriere sală','Închiriază un film','Intern','Rezervare terasă'];

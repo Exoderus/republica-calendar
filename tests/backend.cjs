@@ -313,9 +313,44 @@ test('contract bulk tasks validate permissions, version, selected topics, owner,
  assert.equal(ev("fixtureTasks.length"),2);
  ev("USER_={name:'Liviu',taskOnly:true}");assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider'}]).error"));
  ev("USER_={name:'Mihai',finance:true,manager:true}");assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider',owner:'Unknown'}]).error"));
- assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider',owner:'Bogdan',due:'2026-12-01'}]).ok"));
+ assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider',owner:'Bogdan',due:'2026-12-02'}]).ok"));
  assert.equal(ev("fixtureTasks.length"),3);
  ev("contractFile_=opOldFile;readTemplates_=opOldTemplates;readLists_=opOldLists;fixtureTasks=opOldTasks;USER_=opOldUser;readTable_=opOldRead;appendTableRows_=opOldAppend");
+});
+test('new contract proposals clamp past deadlines and generate specific reserved-seat obligation',()=>{
+ ev(`var seatChecks={operationalChecks:[{key:'tickets',status:'partial',evidence:'10 locuri pentru locator',page:4}],obligations:[]};var seatOb=contractObligations_(seatChecks);var seatPlan=contractOpPlan_(opEvent,contractOpChecks_(seatChecks),opTemplates,[],['Ioana','Bogdan'],seatOb,'2026-12-02');`);
+ assert.equal(ev("seatPlan.find(p=>p.key==='rider').due"),'2026-12-02');
+ assert.equal(ev("seatPlan.find(p=>p.key==='rider').urgent"),true);
+ assert.match(ev("seatPlan.find(p=>p.topic==='tickets').title"),/10 locuri/);
+ assert.equal(ev("contractOperationalText_('10000 RON',350)"),'');
+ assert.equal(ev("contractOperationalText_('contact@example.com',350)"),'');
+});
+test('contractual occupancy preserves show hours and blocks unrelated booking, not the shared window itself',()=>{
+ ev("PAUZA_=0;var r1={id:'p1',data:'2026-12-03',spatiu:'Sala mare',start:'18:30',sfarsit:'20:00',rentalStart:'17:00',rentalEnd:'22:00',status:'Confirmat'};var r2={id:'p2',data:r1.data,spatiu:r1.spatiu,start:'20:30',sfarsit:'22:00',status:'Confirmat',sharedContractId:'p1'};var stranger={...r2,id:'p3',sharedContractId:'',start:'17:15',sfarsit:'18:00'}");
+ assert.equal(ev("interval_(r1)[1]-interval_(r1)[0]"),300);
+ assert.equal(ev("findConflicts_(r1,[r2],[]).length"),0);
+ assert.equal(ev("findConflicts_(r1,[stranger],[]).length"),1);
+ assert.match(ev("validate_({...r1,titlu:'test',rentalEnd:''})"),/ambele ore/);
+});
+test('contract review note enrichment preserves state and existing note and is idempotent',()=>{
+ ev(`var saveFile=contractFile_,saveRead=readTable_,saveWrite=writeTableRow_,saveReview=contractReviewRead_,saveList=readLists_,saveUser=USER_;var taskRows=[{id:'old',eventId:'op1',sarcina:'Rider primit de la Organizator',responsabil:'Bogdan',stare:'Gata',note:'Notă coleg',modificatLa:'v0',_row:2}];contractFile_=()=>({event:opEvent});readTable_=()=>taskRows.map(t=>({...t}));writeTableRow_=(n,c,nu,row,t)=>taskRows[row-2]={...t};readLists_=()=>({responsabili:['Ioana','Bogdan']});contractReviewRead_=()=>({plan:contractOpPlan_(opEvent,contractOpChecks_({operationalChecks:[{key:'rider',status:'partial',evidence:'Lista echipamentelor lipsește',page:3}]}),opTemplates,taskRows,['Ioana','Bogdan'])});USER_={name:'Ioana',finance:true};`);
+ assert.equal(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider',enrich:true}],'review').updatedCount"),1);
+ assert.equal(ev("taskRows[0].stare"),'Gata');assert.match(ev("taskRows[0].note"),/Notă coleg/);
+ assert.match(ev("taskRows[0].note"),/Lista echipamentelor/);
+ assert.equal(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider',enrich:true}],'review').updatedCount"),0);
+ ev("contractFile_=saveFile;readTable_=saveRead;writeTableRow_=saveWrite;contractReviewRead_=saveReview;readLists_=saveList;USER_=saveUser");
+});
+test('new event columns preserve existing headers and refuse occupied cells before mutation',()=>{
+ ev(`var h=COLS.slice(0,EVENT_EXTENSION_START+1),writes=[],occupied=false;var shNew={getMaxColumns:()=>COLS.length,getLastRow:()=>2,getRange:(r,c,n,w)=>({getDisplayValue:()=>h[c-1]||'',getValues:()=>[[occupied&&c===COLS.indexOf('rentalEnd')+1?'old data':'']],setValue:v=>{writes.push(v);h[c-1]=v;}})};`);
+ assert.equal(ev("eventWidth_(shNew)"),ev("EVENT_EXTENSION_START+1"));
+ ev("occupied=true");assert.throws(()=>ev("ensureContractScopeColumn_(shNew)"),/date fără antet/);assert.equal(ev("writes.length"),0);
+ ev("occupied=false;ensureContractScopeColumn_(shNew)");
+ assert.equal(ev("eventWidth_(shNew)"),ev("COLS.length"));assert.equal(ev("writes.length"),5);
+});
+test('recover explicitly described rental window without overriding show times',()=>{
+ ev(`var windowResult=recoverContractSchedule_({facts:[],operationalChecks:[{evidence:'Intervalul contractual este 17:00–22:00, inclusiv montaj',page:1}]});`);
+ assert.equal(ev("windowResult.facts[0].value"),'17:00');assert.equal(ev("windowResult.facts[1].value"),'22:00');
+ assert.equal(ev("recoverContractSchedule_({facts:[],operationalChecks:[{evidence:'Spectacolul este 17:00–22:00'}]}).facts.length"),0);
 });
 // Isolated AI accounting fixture: no live service or user data.
 ev(`var aiProps={},aiFetches=0,aiResponseStatus=200,aiResponse={status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"answer":"ok","tasks":[]}'}]}],usage:{input_tokens:1000,output_tokens:500}};PropertiesService={getScriptProperties:()=>({getProperty:k=>aiProps[k]??null,setProperty:(k,v)=>aiProps[k]=v,deleteProperty:k=>delete aiProps[k],getProperties:()=>({...aiProps})})};aiMonth_=()=>'2026-12';aiHash_=x=>JSON.stringify(x);aiCacheWrite_=(p,k,result,model)=>p.setProperty(k,JSON.stringify({until:Date.now()+10000,model,result}));aiCacheUnpack_=e=>e.result;UrlFetchApp={fetch:()=>{aiFetches++;return {getResponseCode:()=>aiResponseStatus,getContentText:()=>JSON.stringify(aiResponse)}}};USER_={name:'Mihai',email:'owner@example.test',manager:true,finance:true};team_=()=>[{name:'Mihai',email:'owner@example.test',role:'Manager'},{name:'Alt manager',email:'other@example.test',role:'Manager'}];var aiPayload={model:'gpt-6-luna',max_output_tokens:2000,input:[{content:[{type:'input_text',text:'test'}]}]};var aiValidate=x=>x;`);

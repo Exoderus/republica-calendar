@@ -55,14 +55,20 @@ async function demoApi(action,args){
   if(action==='contract_tasks_create'){
    if(event.modificatLa!==args.expectedModified)return err('Eveniment modificat.');
    const selected=args.items||[];if(!selected.length||selected.some(x=>!operationalPlan.some(p=>p.key===x.key)))return err('Selecție invalidă.');
-   const tasks=[],skipped=[];for(const item of selected){const p=operationalPlan.find(p=>p.key===item.key);if(p.existing){skipped.push({...p.existing,key:p.key});continue;}const t={id:id('DT'),eventId:event.id,sarcina:p.title,responsabil:d.user.manager?item.owner||p.owner:p.owner,termen:d.user.manager?item.due||p.due:p.due,modul:'montaj',stare:'De făcut',prioritate:'Critică',modificatLa:now};tasks.push(t);}
+   const tasks=[],skipped=[];for(const item of selected){const p=operationalPlan.find(p=>p.key===item.key);if(p.existing){const t=d.tasks.find(t=>t.id===p.existing.id);if(item.enrich&&t&&!String(t.note||'').includes(p.evidence)){t.note=[t.note,p.evidence].filter(Boolean).join('\n');}skipped.push({...p.existing,key:p.key});continue;}const t={id:id('DT'),eventId:event.id,sarcina:p.title,responsabil:d.user.manager?item.owner||p.owner:p.owner,termen:d.user.manager?item.due||p.due:p.due,modul:'montaj',stare:'De făcut',prioritate:'Critică',modificatLa:now};tasks.push(t);}
    d.tasks.push(...tasks);persist();return {ok:true,tasks,skipped};
   }
-  return args.consent===true?{ok:true,operationalPlan,expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],facts:[{field:'contractTotal',value:'10200',evidence:'Exemplu sintetic',page:1},{field:'rentalStart',value:'17:00',evidence:'Interval închiriere',page:1},{field:'paymentTerms',value:'15 zile lucrătoare de la factură',evidence:'Exemplu sintetic',page:2}],warnings:[]}:err('Confirmare necesară.');
+  return args.consent===true?{ok:true,operationalPlan,expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],facts:[{field:'contractTotal',value:'10200',evidence:'Exemplu sintetic',page:1},{field:'rentalStart',value:'17:00',evidence:'Interval închiriere',page:1},{field:'rentalEnd',value:'22:00',evidence:'Interval închiriere',page:1},{field:'paymentTerms',value:'15 zile lucrătoare de la factură',evidence:'Exemplu sintetic',page:2}],warnings:[]}:err('Confirmare necesară.');
  }
 
  if(action==='downloads_list')return {configured:true,offers:[{title:'Ofertă demonstrativă',validUntil:'2027-02-28',variants:[{id:'demo-mara',label:'Mara (demo)',size:600,mine:d.user.name==='Mara'},{id:'demo-diana',label:'Diana (demo)',size:600,mine:d.user.name==='Diana'}].sort((a,b)=>Number(b.mine)-Number(a.mine))}]};
  if(action==='downloads_get')return ['demo-mara','demo-diana'].includes(args.id)?{ok:true,filename:'Oferta demonstrativa.pdf',base64:'JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCAzMDAgMTgwXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNjEgPj4Kc3RyZWFtCkJUIC9GMSAxNCBUZiAyMCAxMDAgVGQgKFBERiBkZSB0ZXN0IC0gbnUgZXN0ZSBvIG9mZXJ0YSkgVGogRVQKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgNgowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMDkgMDAwMDAgbiAKMDAwMDAwMDA1OCAwMDAwMCBuIAowMDAwMDAwMTE1IDAwMDAwIG4gCjAwMDAwMDAyNDEgMDAwMDAgbiAKMDAwMDAwMDMxMSAwMDAwMCBuIAp0cmFpbGVyCjw8IC9TaXplIDYgL1Jvb3QgMSAwIFIgPj4Kc3RhcnR4cmVmCjQyMgolJUVPRgo='}:err('Document indisponibil.');
+ if(action==='finance_invoice'){
+  if(!d.user.financeWrite)return err('Fără drept financiar.');
+  const e=d.events.find(x=>x.id===args.eventId);if(!e||e.sharedContractId||e.modificatLa!==args.expectedModified)return err('Eveniment indisponibil sau modificat.');
+  if(args.sent&&(!actualDate(args.sent)||args.sent>d.now)||args.due&&(!actualDate(args.due)||!args.sent||args.due<args.sent))return err('Date invalide.');
+  Object.assign(e,{invoiceSent:args.sent||'',invoiceDueOverride:args.due||'',modificatLa:now});persist();return {ok:true,event:structuredClone(e)};
+ }
  if(['finance_add','finance_void'].includes(action)){
   if(!d.user.financeWrite)return err('Fără drept financiar.');
   d.financialLedger=d.financialLedger||[];
@@ -79,6 +85,7 @@ async function demoApi(action,args){
   const i=args.event||{},o=args.opts||{},cur=d.events.find(x=>x.id===i.id),e={...cur,...i};
   if(cur&&cur.modificatLa!==o.expectedModified)return {staleEdit:true,current:structuredClone(cur)};
   if(e.tip==='Proiecție film'){if(e.spatiu!=='Sala mare'||!e.sfarsit||e.sfarsit===e.start)return err('Proiecția necesită Sala mare și interval complet.');e.module=[...new Set(splitIds(e.module).concat('cinema'))].join(',');}
+  if(!!e.rentalStart!==!!e.rentalEnd||e.rentalStart&&(!actualTime(e.rentalStart)||!actualTime(e.rentalEnd)||e.rentalStart===e.rentalEnd))return err('Ocupare contractuală invalidă.');
   if(!e.titlu||!actualDate(e.data)||!actualTime(e.start)||!e.spatiu)return err('Titlu, dată, oră și spațiu obligatorii.');
   if(['start','sfarsit','montaj','demontaj','proba','acces'].some(k=>e[k]&&!actualTime(e[k])))return err('Oră nevalidă.');
   if(['afis','bilLink'].some(k=>e[k]&&!safeHttps(e[k])))return err('URL HTTPS obligatoriu.');
@@ -90,7 +97,7 @@ async function demoApi(action,args){
   if(dates.length>1&&!e.sharedContractId&&['valoare','avans','pachetBar'].some(k=>Number(e[k])>0)&&!['series','each'].includes(o.repeat?.financeScope))return err('Alege suma pe serie sau reprezentație.');
   const rows=dates.map((dt,j)=>({...e,id:cur?.id||id('DE'),data:dt,montajData:e.montajData?addDaysIso(e.montajData,dayN(dt)-dayN(e.data)):'',modificatLa:now,creatLa:e.creatLa||now}));
   if(o.repeat?.financeScope==='series'&&!e.sharedContractId)rows.slice(1).forEach(r=>Object.assign(r,{sharedContractId:rows[0].id,valoare:'',avans:'',pachetBar:''}));
-  const clashes=rows.flatMap(r=>d.events.filter(x=>x.id!==r.id&&x.status!=='Anulat'&&r.status!=='Anulat'&&(x.spatiu===r.spatiu||[x.spatiu,r.spatiu].includes('Toată locația'))&&r.spatiu!=='Terasă'&&x.spatiu!=='Terasă'&&(()=>{let [a,b]=eventInterval(r),[c,z]=eventInterval(x);return a<z+d.lists.pauza&&c<b+d.lists.pauza;})()));
+  const clashes=rows.flatMap(r=>d.events.filter(x=>x.id!==r.id&&x.status!=='Anulat'&&r.status!=='Anulat'&&(x.spatiu===r.spatiu||[x.spatiu,r.spatiu].includes('Toată locația'))&&r.spatiu!=='Terasă'&&x.spatiu!=='Terasă'&&(()=>{const common=r.data===x.data&&r.spatiu===x.spatiu&&(r.sharedContractId&&r.sharedContractId===(x.sharedContractId||x.id)||x.sharedContractId&&x.sharedContractId===r.id);let [a,b]=eventInterval(r,common),[c,z]=eventInterval(x,common);return a<z+d.lists.pauza&&c<b+d.lists.pauza;})()));
   if(clashes.length&&(!o.force||!o.reason))return {needsConfirm:true,conflicts:clashes};
   rows.forEach(v=>{const existing=d.events.find(x=>x.id===v.id);if(existing)Object.assign(existing,v);else d.events.push(v);demoSync(d,v);});d.history.push([now,'Mihai','Salvat',rows[0].id,rows[0].titlu,o.reason||'']);persist();return {ok:true,events:structuredClone(rows),tasks:structuredClone(d.tasks)};
  }
