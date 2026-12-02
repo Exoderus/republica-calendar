@@ -88,6 +88,7 @@ function doPost(e) {
     if (req.action === 'ai_usage') return json_(aiUsage_());
     if (req.action === 'ai_budget') return json_(aiBudget_(req.amount));
     if (req.action === 'ai_assist') return json_(aiAssist_(req));
+    if (req.action === 'contract_scope_apply') return json_(contractScopeApply_(req));
     if (req.action === 'contract_tasks_create') return json_(contractTasksCreate_(req.eventId,req.id,req.expectedModified,req.items,req.reviewId));
     if (req.action === 'contract_analyze') return json_(contractAnalyze_(req.eventId,req.id,req.consent));
     if (req.action === 'document_save') return json_(saveDocument_(req.row));
