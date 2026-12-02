@@ -74,6 +74,8 @@ function doPost(e) {
     USER_ = me;
     if (req.action === 'bootstrap') return json_(getData());
     if (!actionAllowed_(me,req.action)) return json_({ error: 'forbidden', message: 'Nu ai dreptul de a efectua această operațiune.' });
+    if (req.action === 'downloads_list') return json_(downloadsList_());
+    if (req.action === 'downloads_get') return json_(downloadsGet_(req.id));
     if (req.action === 'finance_add') return json_(financeAdd_(req.row));
     if (req.action === 'finance_void') return json_(financeVoid_(req.id,req.reason));
     if (req.action === 'save') return json_(saveEvent(req.event || {}, req.opts || {}));
