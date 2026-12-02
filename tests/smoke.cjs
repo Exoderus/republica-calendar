@@ -78,6 +78,65 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile finance horizontal overflow');await page.setViewportSize({width:1440,height:1000});
  await page.evaluate(()=>{S.data.user={name:'Ioana',role:'Comercial',finance:true,manager:false,readonly:false};render();});await page.locator('[data-fin-event="DE1"]').click();assert.equal(await page.locator('#newReceipt').count(),0);await page.locator('#finClose').click();
  await page.evaluate(()=>{S.data.user={name:'Mihai',role:'Manager',finance:true,manager:true,financeWrite:true,publish:true,readonly:false};render();});
+ // Dependency editor: no completion checkboxes, preserve a parent draft across a real dependency update.
+ await page.evaluate(()=>{
+  const base={eventId:'DE3',responsabil:'Mihai',modul:'comunicare',termen:'2026-12-03',prioritate:'Ridicată',modificatLa:'1'};
+  const rows=[
+   {...base,id:'DEP10',sarcina:'Rezervă 10 locuri conform contractului',stare:'De făcut'},
+   {...base,id:'DEPDONE',sarcina:'Confirmare oră',stare:'Gata'},
+   {...base,id:'DEPPARENT',sarcina:'Eveniment publicat pe site',stare:'De făcut',dependsOn:'DEP10,DEPDONE'},
+   {...base,id:'DEPOLD',sarcina:'Sarcină finalizată anterior',stare:'Gata',dependsOn:'DEP10'},
+   {...base,id:'DEPREMOTE',responsabil:'Ioana',sarcina:'Acces public confirmat de Ioana',stare:'De făcut'},
+   {...base,id:'DEPSYNC',sarcina:'Sarcină dependentă de un coleg',stare:'De făcut',dependsOn:'DEPREMOTE'},
+   {...base,id:'DEPMISSING',sarcina:'Sarcină cu referință lipsă',stare:'De făcut',dependsOn:'missing:B1'}
+  ];
+  demoData.user=structuredClone(S.data.user);S.data.tasks.push(...structuredClone(rows));demoData.tasks.push(...structuredClone(rows));openTask('DEPOLD',()=>{});
+ });
+ assert.equal(await page.locator('#tkDependencyCount').innerText(),'0 din 1 rezolvate');
+ assert.match(await page.locator('#tkDependencyWarning').innerText(),/Starea înregistrată este «Gata»/);
+ await page.locator('#tkNote').fill('Notă fără schimbarea stării');await page.locator('#tkSave').click();await page.locator('#ov').waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>demoData.tasks.find(t=>t.id==='DEPOLD').stare),'Gata');
+ assert.equal(await page.evaluate(()=>demoData.tasks.find(t=>t.id==='DEPOLD').note),'Notă fără schimbarea stării');
+ await page.evaluate(()=>openTask('DEPPARENT',()=>{}));
+ assert.equal(await page.locator('#tkDependencyCount').innerText(),'1 din 2 rezolvate');
+ assert.equal(await page.locator('#tkDependencyRows input').count(),0);
+ assert(await page.locator('#tkDependencySettings input').first().isHidden());
+ assert.match(await page.locator('.task-dependency-row.resolved').innerText(),/Gata/);
+ assert.match(await page.locator('.task-dependency-row.pending').innerText(),/De făcut/);
+ await page.locator('#tkState').selectOption('Gata');assert(await page.locator('#tkSave').isDisabled());
+ await page.locator('#tkNote').fill('Păstrează această notă');
+ await page.setViewportSize({width:360,height:800});
+ assert(await page.locator('#sheet').evaluate(el=>el.scrollWidth<=el.clientWidth+1),'dependency editor must fit mobile');
+ await page.screenshot({path:'/tmp/republica-task-dependencies.png',fullPage:true});
+ await page.locator('[data-dependency-open="DEP10"]').click();
+ await page.locator('#tkState').selectOption('Gata');await page.locator('#tkSave').click();
+ await page.locator('#tkDependencyCount').filter({hasText:'2 din 2 rezolvate'}).waitFor();
+ assert.equal(await page.locator('#tkNote').inputValue(),'Păstrează această notă');
+ assert.equal(await page.locator('#tkState').inputValue(),'Gata');
+ assert(await page.locator('#tkSave').isEnabled());
+ await page.locator('#tkSave').click();await page.locator('#ov').waitFor({state:'hidden'});
+ assert.equal(await page.evaluate(()=>demoData.tasks.find(t=>t.id==='DEPPARENT').stare),'Gata');
+ assert.equal(await page.evaluate(()=>demoData.tasks.find(t=>t.id==='DEPPARENT').dependsOn),'DEP10,DEPDONE');
+ await page.evaluate(()=>openTask('DEPSYNC',()=>{}));
+ await page.locator('#tkState').selectOption('Gata');assert(await page.locator('#tkSave').isDisabled());
+ await page.locator('#tkNote').fill('Notă pe care o scriu eu');
+ // Simulate the colleague completing her own to-do in a separate session.
+ await page.evaluate(async()=>{const before=demoData.user;demoData.user={name:'Ioana',readonly:false};const r=await demoApi('task',{id:'DEPREMOTE',patch:{stare:'Gata',expectedModified:'1'}});demoData.user=before;if(!r.ok)throw Error(r.error);});
+ await page.locator('#tkRefreshDeps').click();await page.locator('#tkDependencyCount').filter({hasText:'1 din 1 rezolvate'}).waitFor();
+ assert(await page.locator('#tkSave').isEnabled());assert.equal(await page.locator('#tkNote').inputValue(),'Notă pe care o scriu eu');
+ await page.locator('#tkClose').click();
+ await page.evaluate(()=>openTask('DEPMISSING',()=>{}));
+ assert.match(await page.locator('#tkDependencyRows').innerText(),/Șablon lipsă: B1/);
+ await page.locator('#tkState').selectOption('Gata');assert(await page.locator('#tkSave').isDisabled());
+ await page.locator('#tkState').selectOption('De făcut');assert(await page.locator('#tkSave').isEnabled());
+ await page.locator('#tkClose').click();
+ await page.evaluate(()=>{const original=S.data.user;S.data.user={name:'Ioana',readonly:false};openTask('DEPPARENT',()=>{S.data.user=original;});});
+ assert.equal(await page.locator('#tkDependencySettings').count(),0);
+ assert.equal(await page.locator('#tkSave').count(),0);
+ await page.locator('[data-dependency-open="DEP10"]').click();assert.equal(await page.locator('#tkSave').count(),0);
+ await page.locator('#tkClose').click();await page.locator('#tkClose').click();
+ await page.setViewportSize({width:1440,height:1000});
+ await page.evaluate(()=>{S.data.tasks=S.data.tasks.filter(t=>!t.id.startsWith('DEP'));demoData.tasks=demoData.tasks.filter(t=>!t.id.startsWith('DEP'));});
  // Task workspace: same scope across compact list, group and Kanban; real deadline and state filters.
  await page.evaluate(()=>{const add=(id,eventId,stare,termen,priority='Normală')=>({id:'TV'+id,eventId,stare,termen,prioritate:priority,modul:'bar',sarcina:'Verificare vizuală '+id,responsabil:'Responsabil test',modificatLa:'1'});S.data.tasks.push(add(1,'DE3','De făcut','2026-12-01','Critică'),add(2,'DE7','De făcut','2026-12-02','Ridicată'),add(3,'','De făcut','2026-12-08'),add(4,'','De făcut','2026-12-09'),add(5,'DE3','Gata','2026-12-02'),add(6,'DE3','Anulată','2026-12-02'),add(7,'UNAVAILABLE','Anulată','2026-12-02'),add(8,'','De făcut',''));});
  await page.locator('[data-view="sarcini"]').click();assert.equal(await page.locator('#taskList').getAttribute('aria-pressed'),'true');
