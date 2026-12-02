@@ -138,3 +138,22 @@ main{max-width:1540px!important;padding:26px 26px 70px!important}.page-head{disp
  .task-group summary{align-items:flex-start;flex-wrap:wrap;padding:10px}.task-group-count{margin-left:20px;white-space:normal;text-align:left}.task-group-name{flex:1 1 calc(100% - 25px)}
  .task-compact-head{display:none}.ops-task.task-compact{grid-template-columns:repeat(2,minmax(0,1fr));padding:10px;gap:8px 12px}.task-compact-info{grid-column:1/-1}.task-compact small{display:block}.task-compact-info strong{font-size:14px}.task-compact-context{font-size:12px}.task-compact-owner,.task-compact-due,.task-compact-state,.task-compact-priority{font-size:12px}
 }
+
+/* Task dependencies: read actual completion separately from manager relationship editing. */
+.task-dependencies{margin:18px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.task-dependency-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13px;color:var(--ink)}
+#tkDependencyCount{font-size:12px;color:var(--muted);font-weight:600}
+.task-dependencies .hint{margin:6px 0 10px}
+.task-dependency-row{display:flex;align-items:center;gap:9px;padding:10px 0;border-top:1px solid var(--line)}
+.task-dependency-row>div{flex:1;min-width:0;overflow-wrap:anywhere}
+.task-dependency-row strong,.task-dependency-row small{display:block;font-size:12px;line-height:1.45}
+.task-dependency-row small{color:var(--muted)}
+.task-dependency-icon{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:50%;font-weight:800;font-size:16px;background:#f8eddb;color:#925a18}
+.task-dependency-row.resolved .task-dependency-icon{background:#e2eee3;color:#255a39}
+.task-dependency-row .task-dependency-open{width:auto;min-height:44px;padding:6px 10px;flex:none;font-size:12px}
+#tkDependencyWarning:not([hidden]){display:block;background:#f8eddb;border-radius:6px;padding:10px;margin:8px 0;font-size:12px;color:#754613;line-height:1.5}
+.task-dependency-settings{margin-top:12px;border-top:1px solid var(--line);padding-top:10px;font-size:12px}
+.task-dependency-settings summary{cursor:pointer;color:var(--muted);font-weight:600;padding:6px 0}
+#tkSave:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:540px){.task-dependency-row{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:6px}.task-dependency-row .task-dependency-open{grid-column:2/-1;justify-self:start;min-height:44px}.task-dependency-row .v2badge{white-space:normal}}
+.task-dependency-heading #tkRefreshDeps{width:auto;min-height:44px;padding:6px 10px;font-size:12px}

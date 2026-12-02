@@ -73,5 +73,18 @@ const e=s=>vm.runInContext(s,ctx);
  assert.equal(repeat.automatic.updatedCount,0);
  const scope=await e(`demoApi('contract_scope_apply',{eventId:'DE1',id:'${doc.row.id}',principalId:'DE1',single:true,items:[{id:'DE1',expectedModified:demoData.events.find(x=>x.id==='DE1').modificatLa}],financial:{paymentTerms:'15 zile'}})`);
  assert.match(scope.error,/Confirmă explicit/);
+ // The editor must never confuse defining a dependency with completing it.
+ const taskEditor=fs.readFileSync('assets/operations.js','utf8').split('function taskEditPatch(')[1].split('// Refresh the open task')[0];
+ vm.runInContext("const shown=s=>String(s??'').replace(/^'/,'');const esc=s=>String(s??'').replace(/</g,'&lt;');const cap=(s,c)=>s+':'+c;const canEditTask=()=>true;function taskEditPatch("+taskEditor,ctx);
+ e("var dependencyFixture={id:'P',stare:'Gata',dependsOn:'R,F',responsabil:'Mihai',prioritate:'Normală',modificatLa:'1'};var taskForm={expectedModified:'1',stare:'Gata',deps:['R','F'],responsabil:'Mihai',termen:'',prioritate:'Normală',note:'Notă',motiv:''}");
+ assert.equal(e("JSON.stringify(taskEditPatch(dependencyFixture,taskForm,true))"),'{"expectedModified":"1","note":"Notă"}');
+ assert.equal(e("JSON.stringify(taskEditPatch(dependencyFixture,{...taskForm,deps:['F','R']},true))"),'{"expectedModified":"1","note":"Notă"}');
+ assert.equal(e("taskEditPatch({...dependencyFixture,stare:'De făcut'},taskForm,true).stare"),'Gata');
+ assert.equal(e("taskEditPatch(dependencyFixture,{...taskForm,deps:['R']},true).stare"),'Gata');
+ assert.equal(e("taskEditPatch(dependencyFixture,{...taskForm,deps:['R']},true).dependsOn"),'R');
+ assert.equal(e("taskEditPatch(dependencyFixture,{...taskForm,deps:[],stare:'Așteaptă'},false).dependsOn"),undefined);
+ assert.equal(e("taskEditPatch(dependencyFixture,{...taskForm,stare:'Nu se aplică',motiv:'Exceptare'},true).motiv"),'Exceptare');
+ assert.match(e("taskDependencyRows(['R','F','missing:T'],[{id:'R',sarcina:'Rezervă 10 locuri',stare:'De făcut'},{id:'F',sarcina:'Confirmare',stare:'Gata'}])"),/Rezervă 10 locuri.*De făcut:amber.*Gata:green.*Șablon lipsă: T/);
+ console.log('Dependency editor regression checks passed');
  console.log('46 client/demo checks passed');
 })().catch(err=>{console.error(err);process.exit(1)});

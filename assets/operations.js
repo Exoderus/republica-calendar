@@ -80,15 +80,100 @@ taskHtml=function(t,withEvent){
 };
 bindTaskChecks=function(root,after){root.querySelectorAll('[data-task-edit]').forEach(el=>{el.onclick=()=>openTask(el.dataset.taskEdit,after);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openTask(el.dataset.taskEdit,after);}}});root.querySelectorAll('[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();openDetail(a.dataset.open);});};
 async function perform(action,args,onSuccess){loading(true);try{const r=await api(action,args);if(!r||r.error){toast(r?.message||r?.error||'Eroare',6000);return false;}await onSuccess(r);return true;}catch(e){toast(e.message||'Eroare',4000);return false;}finally{loading(false);}}
-function openTask(id,after){
+function canEditTask(t){
+ return canTask()&&(isManager()||((t.responsabil===S.data.user.name||(!S.data.user.taskOnly&&sharedTask(t)))&&!['Anulată','Nu se aplică'].includes(t.stare)));
+}
+function taskEditPatch(t,form,manager){
+ const patch={expectedModified:form.expectedModified};
+ if(form.note!==shown(t.note||''))patch.note=form.note;
+ if(manager){
+  if(form.responsabil!==String(t.responsabil||''))patch.responsabil=form.responsabil;
+  if(form.termen!==String(t.termen||''))patch.termen=form.termen;
+  if(form.prioritate!==(t.prioritate||'Normală'))patch.prioritate=form.prioritate;
+  if(form.motiv!==shown(t.motiv||''))patch.motiv=form.motiv;
+  const previous=splitIds(t.dependsOn),next=form.deps;
+  if(previous.length!==next.length||previous.some(id=>!next.includes(id)))patch.dependsOn=next.join(',');
+ }
+ // Do not re-submit a persisted status for an unrelated edit. A changed dependency
+ // graph still requires server validation if the task is in a protected state.
+ if(form.stare!==t.stare||(patch.dependsOn!==undefined&&['Gata','În lucru'].includes(form.stare)))patch.stare=form.stare;
+ // Exceptions always require a justification on the server, including when reopening the editor.
+ if(manager&&['Nu se aplică','Anulată'].includes(patch.stare))patch.motiv=form.motiv;
+ return patch;
+}
+function taskDependencyRows(ids,all){
+ return ids.map(id=>{
+  const dep=all.find(x=>x.id===id);
+  if(!dep)return '<div class="task-dependency-row pending"><span class="task-dependency-icon" aria-hidden="true">!</span><div><strong>'+esc(id.replace(/^missing:/,'Șablon lipsă: '))+'</strong><small>Dependență indisponibilă · verifică împreună cu managerul</small></div>'+cap('Nerezolvată','red')+'</div>';
+  const resolved=['Gata','Nu se aplică'].includes(dep.stare),state=taskState(dep,all);
+  return `<div class="task-dependency-row ${resolved?'resolved':'pending'}"><span class="task-dependency-icon" aria-hidden="true">${resolved?'✓':'○'}</span><div><strong>${esc(shown(dep.sarcina))}</strong><small>${esc(dep.responsabil||'Neatribuit')}</small></div>${cap(state,resolved?'green':state==='Blocat'?'red':'amber')}<button type="button" class="btn sec task-dependency-open" data-dependency-open="${esc(dep.id)}">${canEditTask(dep)?'Deschide':'Vezi'}</button></div>`;
+ }).join('')||'<p class="hint">Nicio dependență configurată.</p>';
+}
+// Refresh the open task as well as the list: colleagues can finish dependencies on another device.
+let openTaskDependencyRefresh=null;
+setInterval(()=>{if(!document.hidden)openTaskDependencyRefresh?.(false);},120000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)openTaskDependencyRefresh?.(false);});
+function openTask(id,after,draft=null,nested=false){
  const t=S.data.tasks.find(x=>x.id===id);if(!t)return;
- const writable=canTask()&&(isManager()||((t.responsabil===S.data.user.name||(!S.data.user.taskOnly&&sharedTask(t)))&&!['Anulată','Nu se aplică'].includes(t.stare)));
+ const writable=canEditTask(t),manager=isManager();
  const all=S.data.tasks.filter(x=>x.id!==t.id),deps=splitIds(t.dependsOn);
- openSheet(`<div class="sheet-heading"><div class="eyebrow">SARCINĂ / ${esc(t.modul||'GENERAL')}</div><h3>${esc(shown(t.sarcina))}</h3>${cap(taskState(t,S.data.tasks),stateClass(taskState(t,S.data.tasks)))}</div><div class="kv"><div>Eveniment</div><div>${esc(S.data.events.find(e=>e.id===t.eventId)?.titlu||'General')}</div></div>${sharedTask(t)?'<div class="hint">Poate fi actualizată de un coleg cu acces activ; responsabilul rămâne neschimbat.</div>':''}<label>Stare</label><select id="tkState" ${writable?'':'disabled'}>${dropdown(STATES.filter(x=>x!=='Blocat'&&(isManager()||!['Nu se aplică','Anulată'].includes(x))),t.stare)}</select><div class="row2"><div><label>Responsabil</label><select id="tkOwner" ${isManager()?'':'disabled'}>${ownerOptions(t.responsabil)}</select></div><div><label>Termen</label><input id="tkDue" type="date" value="${esc(t.termen||'')}" ${isManager()?'':'disabled'}></div></div><label>Prioritate</label><select id="tkPriority" ${isManager()?'':'disabled'}>${dropdown(PRIORITIES,t.prioritate||'Normală')}</select><label>Dependențe</label><div class="dependency-list">${all.filter(x=>x.eventId===t.eventId||t.productionId&&x.productionId===t.productionId||deps.includes(x.id)).map(x=>`<label class="dep-choice"><input type="checkbox" value="${esc(x.id)}" ${deps.includes(x.id)?'checked':''} ${isManager()?'':'disabled'}>${esc(x.sarcina)} ${cap(x.stare,stateClass(x.stare))}</label>`).join('')||'Nicio sarcină asociată.'}${deps.filter(x=>!all.some(y=>y.id===x)).map(x=>'<div class="dependency">'+esc(x)+'</div>').join('')}</div><label>Notă / actualizare</label><textarea id="tkNote" ${writable?'':'disabled'}>${esc(shown(t.note||''))}</textarea><label>Motiv (obligatoriu pentru exceptare/anulare)</label><textarea id="tkReason" ${isManager()?'':'disabled'}>${esc(t.motiv||'')}</textarea><div class="actions">${writable?action('tkSave','Salvează','pri'):''}${action('tkClose','Înapoi')}</div>`);
+ const candidates=all.filter(x=>x.eventId===t.eventId||t.productionId&&x.productionId===t.productionId||deps.includes(x.id));
+ const form=draft||{expectedModified:t.modificatLa,stare:t.stare,responsabil:t.responsabil||'',termen:t.termen||'',prioritate:t.prioritate||'Normală',note:shown(t.note||''),motiv:shown(t.motiv||''),deps,editingDeps:false};
+ const settings=manager?`<details id="tkDependencySettings" class="task-dependency-settings" ${form.editingDeps?'open':''}><summary>Configurează dependențele (manager)</summary><p class="hint">Bifează doar sarcinile obligatorii înainte de aceasta. Bifele configurează relațiile, nu marchează sarcinile ca finalizate.</p><div class="dependency-list">${candidates.map(x=>`<label class="dep-choice"><input type="checkbox" value="${esc(x.id)}" ${form.deps.includes(x.id)?'checked':''}>${esc(shown(x.sarcina))}</label>`).join('')||'Nicio sarcină asociată.'}</div></details>`:'';
+ openSheet(`<div class="sheet-heading"><div class="eyebrow">SARCINĂ / ${esc(t.modul||'GENERAL')}</div><h3>${esc(shown(t.sarcina))}</h3>${cap(taskState(t,S.data.tasks),stateClass(taskState(t,S.data.tasks)))}</div><div class="kv"><div>Eveniment</div><div>${esc(S.data.events.find(e=>e.id===t.eventId)?.titlu||'General')}</div></div>${sharedTask(t)?'<div class="hint">Poate fi actualizată de un coleg cu acces activ; responsabilul rămâne neschimbat.</div>':''}<label for="tkState">Stare</label><select id="tkState" aria-describedby="tkDependencyWarning" ${writable?'':'disabled'}>${dropdown(STATES.filter(x=>x!=='Blocat'&&(manager||!['Nu se aplică','Anulată'].includes(x))),form.stare)}</select><div class="row2"><div><label>Responsabil</label><select id="tkOwner" ${manager?'':'disabled'}>${ownerOptions(form.responsabil)}</select></div><div><label>Termen</label><input id="tkDue" type="date" value="${esc(form.termen)}" ${manager?'':'disabled'}></div></div><label>Prioritate</label><select id="tkPriority" ${manager?'':'disabled'}>${dropdown(PRIORITIES,form.prioritate)}</select><section class="task-dependencies" aria-label="Dependențe"><div class="task-dependency-heading"><b>Dependențe obligatorii</b><span id="tkDependencyCount" aria-live="polite"></span><button type="button" class="btn sec" id="tkRefreshDeps">Actualizează</button></div><p class="hint">Starea reflectă sarcinile reale. Deschide o dependență pentru a o actualiza, dacă ai dreptul.</p><div id="tkDependencyRows"></div><div id="tkDependencyWarning" role="status" hidden></div><p id="tkSyncStatus" role="status" class="hint" hidden></p>${settings}</section><label>Notă / actualizare</label><textarea id="tkNote" ${writable?'':'disabled'}>${esc(form.note)}</textarea><label>Motiv (obligatoriu pentru exceptare/anulare)</label><textarea id="tkReason" ${manager?'':'disabled'}>${esc(form.motiv)}</textarea><div class="actions">${writable?action('tkSave','Salvează','pri'):''}${action('tkClose',nested?'Înapoi la sarcina anterioară':'Înapoi')}</div>`);
+ const readForm=()=>{
+  const selected=manager?[...$('sheet').querySelectorAll('#tkDependencySettings input:checked')].map(x=>x.value):deps;
+  // Preserve the saved order and unavailable IDs, then append newly selected IDs.
+  const next=manager?deps.filter(x=>selected.includes(x)||!all.some(y=>y.id===x)).concat(selected.filter(x=>!deps.includes(x))):deps;
+  return {expectedModified:form.expectedModified,stare:$('tkState').value,responsabil:$('tkOwner').value,termen:$('tkDue').value,prioritate:$('tkPriority').value,note:$('tkNote').value,motiv:$('tkReason').value,deps:next,editingDeps:!!$('tkDependencySettings')?.open};
+ };
+ const refreshDependencies=()=>{
+  const current=readForm(),patch=taskEditPatch(t,current,manager);
+  const pending=blockers({dependsOn:current.deps.join(',')},S.data.tasks);
+  const blocked=['Gata','În lucru'].includes(patch.stare)&&pending.length>0;
+  $('tkDependencyCount').textContent=current.deps.length?(current.deps.length-pending.length)+' din '+current.deps.length+' rezolvate':'0';
+  $('tkDependencyRows').innerHTML=taskDependencyRows(current.deps,S.data.tasks);
+  $('tkDependencyRows').querySelectorAll('[data-dependency-open]').forEach(btn=>btn.onclick=()=>{
+   const savedDraft=readForm();
+   openTask(btn.dataset.dependencyOpen,()=>openTask(id,after,savedDraft,nested),null,true);
+  });
+  const warning=$('tkDependencyWarning');
+  warning.hidden=!pending.length;
+  warning.textContent=blocked?'Nu poți trece în starea «'+current.stare+'» până nu rezolvi cele '+pending.length+' dependențe rămase.':pending.length&&['Gata','În lucru'].includes(t.stare)?'Starea înregistrată este «'+t.stare+'», dar există '+pending.length+' dependențe nerezolvate. Rezolvă-le separat; modificările fără schimbare de stare pot fi salvate.':pending.length?'Pentru «În lucru» sau «Gata», rezolvă mai întâi dependențele.':'';
+  if(writable)$('tkSave').disabled=blocked;
+ };
+ const marker=$('tkDependencyRows'),refreshButton=$('tkRefreshDeps');
+ const stillOpen=()=>$('tkDependencyRows')===marker&&$('ov').classList.contains('show');
+ let refreshing=false;
+ openTaskDependencyRefresh=async(manual)=>{
+  if(!stillOpen()||refreshing||$('loading').classList.contains('show'))return;
+  refreshing=true;refreshButton.disabled=true;
+  const previous=S.data;
+  try{
+   const fresh=await ACTIONS.getData();
+   if(!stillOpen()||S.data!==previous||$('loading').classList.contains('show'))return;
+   if(!fresh||fresh.error||fresh.version!==2)throw new Error('Date indisponibile');
+   const updated=fresh.tasks.find(x=>x.id===id);
+   if(!updated){closeSheet();S.data=fresh;render();toast('Sarcina nu mai este disponibilă.');return;}
+   // If access changed, discard the editor rather than retaining stale permissions.
+   if(JSON.stringify(fresh.user)!==JSON.stringify(previous.user)&&!CONFIG.demo){closeSheet();S.data=fresh;render();toast('Drepturile de acces au fost actualizate.');return;}
+   S.data=fresh;
+   refreshDependencies();
+   const sync=$('tkSyncStatus'),stale=String(updated.modificatLa||'')!==String(form.expectedModified||'');
+   sync.hidden=!manual&&!stale;
+   sync.textContent=stale?'Sarcina principală a fost modificată între timp. Redeschide-o înainte de salvare.':manual?'Starea dependențelor a fost actualizată.':'';
+  }catch(e){if(manual&&stillOpen())toast('Nu s-au putut actualiza dependențele. Încearcă din nou.');}
+  finally{refreshing=false;if(stillOpen())refreshButton.disabled=false;}
+ };
+ refreshButton.onclick=()=>openTaskDependencyRefresh(true);
+ $('tkState').onchange=refreshDependencies;
+ if(manager)$('tkDependencySettings').onchange=refreshDependencies;
+ refreshDependencies();
  $('tkClose').onclick=()=>{closeSheet();after?.();};
  if(writable)$('tkSave').onclick=()=>{
-  const patch={expectedModified:t.modificatLa,stare:$('tkState').value,note:$('tkNote').value,motiv:$('tkReason').value};
-  if(isManager())Object.assign(patch,{responsabil:$('tkOwner').value,prioritate:$('tkPriority').value,dependsOn:[...$('sheet').querySelectorAll('.dep-choice input:checked')].map(x=>x.value).concat(deps.filter(x=>!all.some(y=>y.id===x))).join(','),...($('tkDue').value!==String(t.termen||'')?{termen:$('tkDue').value}:{})});
+  const current=readForm(),patch=taskEditPatch(t,current,manager);
+  if(['Gata','În lucru'].includes(patch.stare)&&blockers({dependsOn:current.deps.join(',')},S.data.tasks).length){refreshDependencies();return;}
+  if(Object.keys(patch).length===1){closeSheet();after?.();toast('Sarcina este deja salvată.');return;}
   perform('task',{id,patch},r=>{mergeById(S.data.tasks,[r.task]);if(r.event)replaceEvent(r.event);closeSheet();after?.();toast('Sarcină actualizată');});
  };
 }
