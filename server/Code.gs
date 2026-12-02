@@ -8,7 +8,6 @@
  * Implementare: Aplicație web · Execută ca „Eu” · Acces „Oricine”.
  */
 
-const CLIENT_ID = '541619680642-c3rufd8rfgg8mtuikvj0218irm9rohsj.apps.googleusercontent.com';
 const SHEET_EV = 'Evenimente';
 const SHEET_LISTE = 'Liste';
 const SHEET_LOG = 'Jurnal';
@@ -60,14 +59,14 @@ const NUMERIC = ['participanti', 'valoare', 'avans', 'pachetBar', 'capacitate', 
 let USER_ = null; // { email, name } pentru cererea curentă
 
 function doGet(e) {
-  if(e && e.parameter && e.parameter.action === 'public_program') return json_(publicProgram_(e.parameter.month));
+  if(e && e.parameter && e.parameter.action === 'public_program') return json_(publicFeed_(e.parameter.month));
   return json_({ ok: true, service: 'Republica | 1963 · Calendar' });
 }
 
 function doPost(e) {
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    if (req.action === 'public_program') return json_(publicProgram_(req.month));
+    if (req.action === 'public_program') return json_(publicFeed_(req.month));
     const who = verify_(req.token);
     if (who.error) return json_(who);
     const me = member_(who.email);
@@ -109,7 +108,7 @@ function verify_(token) {
   if (r.getResponseCode() !== 200) return { error: 'unauthorized' };
   const t = JSON.parse(r.getContentText());
   const okIss = t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com';
-  if (t.aud !== CLIENT_ID || !okIss || String(t.email_verified) !== 'true' || Number(t.exp) * 1000 < Date.now()) return { error: 'unauthorized' };
+  if (t.aud !== operationsProperty_('OPERATIONS_CLIENT_ID') || !okIss || String(t.email_verified) !== 'true' || Number(t.exp) * 1000 < Date.now()) return { error: 'unauthorized' };
   const out = { email: String(t.email).toLowerCase(), exp: Number(t.exp) };
   const ttl = Math.max(1, Math.min(600, Number(t.exp) - Math.floor(Date.now() / 1000)));
   cache.put(ck, JSON.stringify(out), ttl);
@@ -880,9 +879,9 @@ function cancelExpiredOptions_(today) {
 
 function team_() {
   const sh = ss_().getSheetByName(SHEET_TEAM);
-  return sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 3).getDisplayValues()
+  return sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 4).getDisplayValues()
     .filter(r => String(r[0]).trim() && /@/.test(r[1]) && String(r[2]).trim().toLowerCase() === 'activ')
-    .map(r => ({ name: String(r[0]).trim(), email: String(r[1]).trim() }));
+    .map(r => ({ name: String(r[0]).trim(), email: String(r[1]).trim(), role: String(r[3]||'') }));
 }
 
 const ZILE_SC_ = ['dum', 'lun', 'mar', 'mie', 'joi', 'vin', 'sâm'];
@@ -907,6 +906,7 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
     if (onlyName && p.name !== onlyName) return;
     const mine = tasks.filter(t => t.responsabil === p.name && t.termen && t.termen <= tomorrow)
       .sort((a, b) => a.termen.localeCompare(b.termen));
+    const escalated = p.role==='Manager'?tasks.filter(t=>t.responsabil!==p.name&&t.termen&&t.termen<today&&(t.critica==='DA'||templates.some(x=>x.cod===t.sablon&&x.critica))):[];
     const late = mine.filter(t => t.termen < today), now = mine.filter(t => t.termen >= today);
     const roles = e => [e.responsabil === p.name && 'responsabil', e.deschide === p.name && 'montaj', e.inchide === p.name && 'demontaj'].filter(Boolean);
     const myEv = live.filter(e => (e.data === today || e.data === tomorrow || e.montajData === today || e.montajData === tomorrow) && roles(e).length)
@@ -917,9 +917,9 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
       : e.optiunePana === today ? '<b style="color:#CB2125">expiră azi</b>' : 'expiră ' + fmtZi_(e.optiunePana);
     const lipsa = []; // omul de la montaj/demontaj nu mai lipsește: dacă nu e ales, e cel de tură
     const anulate = cancelled.filter(e => e.responsabil === p.name);
-    const nepreg = live.filter(e => e.responsabil === p.name && e.data >= today && e.data <= addDays_(today, 3))
+    const nepreg = live.filter(e => (e.responsabil === p.name || p.role==='Manager') && e.data >= today && e.data <= addDays_(today, 3))
       .map(e => ({ e: e, r: readiness_(e, allTasks, templates) })).filter(x => x.r.total && x.r.gata < x.r.total);
-    if (!late.length && !now.length && !myEv.length && !opts.length && !lipsa.length && !anulate.length && !nepreg.length) return;
+    if (!escalated.length && !late.length && !now.length && !myEv.length && !opts.length && !lipsa.length && !anulate.length && !nepreg.length) return;
 
     const evLine = e => `<a href="${APP_URL}#e=${encodeURIComponent(e.id)}" style="color:#24382E"><b>${h_(e.titlu)}</b></a> · ${fmtZi_(e.data)}, ${h_(e.start)}${e.sfarsit ? '–' + h_(e.sfarsit) : ''} · ${h_(e.spatiu)}`;
     const taskLine = t => `${h_(t.sarcina)}<br><span style="color:#6B706C">${byId[t.eventId] ? evLine(byId[t.eventId]) : ''} · termen ${fmtZi_(t.termen)}</span>`;
@@ -927,6 +927,7 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
     let html = `<div style="font:14px/1.5 Arial,sans-serif;color:#1E2420;max-width:560px">`;
     html += `<p style="margin:0 0 4px">Bună dimineața, ${h_(p.name)}.</p><p style="margin:0;color:#6B706C">Ce ai de urmărit azi, ${fmtZi_(today)}, în calendarul Republica | 1963.</p>`;
     html += sec('Nu sunt gata pentru public', nepreg.map(x => evLine(x.e) + `<br><span style="color:#6B706C">gata ${x.r.gata} din ${x.r.total}; lipsește: ${x.r.lipsa.map(h_).join('; ')}</span>`), '#CB2125');
+    html += sec('Escaladări echipă', escalated.slice(0,20).map(t=>taskLine(t)+' · '+h_(t.responsabil||'Neatribuit')), '#CB2125');
     html += sec('Întârziate' + (late.length > 15 ? ' (primele 15 din ' + late.length + ')' : ''), late.slice(0, 15).map(taskLine), '#CB2125');
     html += sec('De făcut azi și mâine', now.map(taskLine));
     html += sec('Evenimentele tale, azi și mâine', myEv.map(e => {
@@ -941,7 +942,7 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
     html += sec('Lipsește omul de la montaj sau demontaj', lipsa.map(e => evLine(e) + `<br><span style="color:#6B706C">${!e.deschide ? 'montaj: nimeni ales' : ''}${!e.deschide && !e.inchide ? ' · ' : ''}${!e.inchide ? 'demontaj: nimeni ales' : ''}</span>`), '#B24732');
     html += sec('Anulate automat azi-noapte', anulate.map(e => evLine(e) + `<br><span style="color:#6B706C">opțiunea a expirat și n-a fost confirmată</span>`), '#6B706C');
     html += `<p style="margin:26px 0 0"><a href="${APP_URL}" style="background:#24382E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;display:inline-block">Deschide calendarul</a></p></div>`;
-    const parts = [nepreg.length && nepreg.length + ' nepregătite', late.length && late.length + ' întârziate', now.length && now.length + ' de făcut', myEv.length && (myEv.length === 1 ? '1 eveniment' : myEv.length + ' evenimente'),
+    const parts = [escalated.length && escalated.length + ' escaladări', nepreg.length && nepreg.length + ' nepregătite', late.length && late.length + ' întârziate', now.length && now.length + ' de făcut', myEv.length && (myEv.length === 1 ? '1 eveniment' : myEv.length + ' evenimente'),
       opts.length && (opts.length === 1 ? '1 rezervare de confirmat' : opts.length + ' rezervări de confirmat'), anulate.length && anulate.length + ' anulate automat', lipsa.length && 'lipsesc oameni la montaj'].filter(Boolean);
     MailApp.sendEmail({ to: previewTo || p.email, subject: (previewTo ? '[Test, rezumatul lui ' + p.name + '] ' : '') + 'Calendar Republica: ' + (parts.join(', ') || 'rezumatul zilei'), htmlBody: html, name: 'Calendar Republica | 1963' });
     sent++;

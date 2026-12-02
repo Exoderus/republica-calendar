@@ -1090,7 +1090,7 @@ function submit(e, force) {
   if (!input.data) return toast('Alege data.');
   if (!input.spatiu) return toast('Alege spațiul.');
   if (!input.start) return toast('Lipsește ora de început.');
-  const badT = ['start','sfarsit','montaj','demontaj','proba','acces'].find(k => input[k] && !/^\d{2}:\d{2}$/.test(input[k]));
+  const badT = ['start','sfarsit','montaj','demontaj','proba','acces'].find(k => input[k] && !actualTime(input[k]));
   if (badT) return toast('Verifică ora „' + input[badT] + '”. Scrie de forma 19:30.', 4000);
   if (input.status === 'Opțiune' && (!e || e.status !== 'Opțiune') && (!input.optiunePana || input.optiunePana < optMin(input.data))) {
     input.optiunePana = optMin(input.data); if ($('f_optiunePana')) $('f_optiunePana').value = input.optiunePana;
@@ -1127,7 +1127,7 @@ function showConflicts(list, e) {
   openSheet(`<h3>Se suprapune cu ${list.length === 1 ? 'un eveniment' : list.length + ' evenimente'}</h3>
     <p style="margin-top:0;color:var(--muted)">În același spațiu și interval (inclusiv montaj, demontaj și pauza de pregătire dintre evenimente), sau același om de la noi prins în două locuri:</p>${html}
     <div class="actions"><button class="btn sec" id="cBack">Înapoi la formular</button><button class="btn pri" id="cForce">Salvează oricum</button></div>`);
-  $('cBack').onclick = () => { modularForm(e ? Object.assign({},e,saved) : null, saved); };
+  $('cBack').onclick = () => { modularForm(e ? Object.assign({},e,saved) : null, saved); if(submit._last.repeat && $('r_mode')){$('r_mode').value=submit._last.repeat.mode;$('r_count').value=submit._last.repeat.count;} };
   $('cForce').onclick = () => { if (!S.data.user.manager) return toast('Doar managerul poate aproba derogări.'); const reason=prompt('Motivul derogării (obligatoriu)'); if(!reason?.trim())return; modularForm(e ? Object.assign({},e,saved) : null, saved); if(submit._last.repeat && $('r_mode')){$('r_mode').value=submit._last.repeat.mode;$('r_count').value=submit._last.repeat.count;} submit(e, reason); };
 }
 

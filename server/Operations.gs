@@ -19,6 +19,10 @@ function validDate_(x) {
 function validTime_(x) { return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(x)); }
 function safeUrl_(x) { return /^https:\/\/[a-z0-9.-]+(?::\d+)?(?:[/?#][^\s]*)?$/i.test(String(x || '')); }
 function publicComplete_(e) { return !!(e.descrierePublic && safeUrl_(e.afis) && (!modsOf_(e).includes('bilete') || safeUrl_(e.bilLink))); }
+function publicFeed_(month) {
+  if(PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_PUBLIC_FEED')!=='yes')return {error:'Feed public dezactivat.'};
+  return publicProgram_(month);
+}
 function publicProgram_(month) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))) return {error:'Lună invalidă'};
   const events = readAll_(false).filter(e=>e.arhivat!=='DA' && e.status==='Confirmat' && e.vizibil==='Public' && e.aprobatPublicare==='DA' && e.data.slice(0,7)===month && publicComplete_(e))
