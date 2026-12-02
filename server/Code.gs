@@ -120,14 +120,17 @@ function verify_(token) {
 /** Foaia „Echipa”: Nume | Email Google | Acces (Activ / Inactiv) */
 function member_(email) {
   const sh = ss_().getSheetByName(SHEET_TEAM);
-  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 6)).getDisplayValues();
+  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 7)).getDisplayValues();
   const ok = ['activ', 'doar citire'];
   const r = rows.find(x => String(x[1]).trim().toLowerCase() === email && ok.indexOf(String(x[2]).trim().toLowerCase()) >= 0);
   if (!r) return null;
   const configuredRole=String(r[4]||'').trim();
   const operationalFinance=configuredRole==='Operațional + Financiar';
+  const readonly=String(r[2]).trim().toLowerCase()==='doar citire';
+  // Dedicated receipt permission, independent of the existing operational access.
+  const receiptGrant=String(r[6]||'').trim().toUpperCase()==='DA';
   const role = ['Manager','Comercial','Operațional','Comunicare','Proiecție','Contabilitate'].includes(configuredRole) ? configuredRole : 'Operațional';
-  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, taskOnly: role === 'Proiecție', accounting: role === 'Contabilitate', financeWrite: role === 'Manager' || role === 'Contabilitate', department: r[5] || '', finance: role === 'Manager' || role === 'Comercial' || role === 'Contabilitate' || operationalFinance, publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
+  return { email: email, name: String(r[0]).trim() || email, readonly: readonly, role: role, taskOnly: role === 'Proiecție', accounting: role === 'Contabilitate', financeWrite: (receiptGrant && role !== 'Proiecție' && (role === 'Manager' || role === 'Comercial' || role === 'Contabilitate' || operationalFinance)) || (!readonly && (role === 'Manager' || role === 'Contabilitate')), department: r[5] || '', finance: role === 'Manager' || role === 'Comercial' || role === 'Contabilitate' || operationalFinance, publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
 }
 
 /* ---------- API ---------- */
@@ -182,7 +185,7 @@ function saveEvent(input, opts) {
     if(proposed.spatiu==='Sala mare') proposed.configurare = existing && existing.spatiu==='Sala mare' ? existing.configurare : '';
     ev = clean_(proposed);
     const err = validate_(ev); if (err) return {error:err};
-    if(existing && !USER_.manager && (String(ev.adusDe||'')!==String(existing.adusDe||'')) && financeRead_().some(r=>r.eventId===existing.id&&!r.anulatLa)) return {error:'Atribuirea contractului are înregistrări financiare. Doar managerul o poate modifica.'};
+    if(existing && !USER_.manager && (String(ev.adusDe||'')!==String(existing.adusDe||'') || financeCents_(ev.valoare)!==financeCents_(existing.valoare)) && financeRead_().some(r=>r.eventId===existing.id&&!r.anulatLa)) return {error:'Contractul are înregistrări financiare confirmate. Doar managerul poate modifica valoarea sau atribuirea.'};
     const templateIssue = templateWarning_();
     const workflowChanged = !existing || workflowChanged_(existing, ev);
     const cancelling = !!existing && ev.status===STATUS_ANULAT;

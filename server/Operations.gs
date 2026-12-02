@@ -21,8 +21,8 @@ function cinemaTemplateWarning_(templates,ev) {
 function actionAllowed_(user,action){
   if(!user)return false;
   if(action==='bootstrap')return true;
+  if(['finance_add','finance_void'].includes(action))return financeCanConfirm_(user);
   if(user.readonly)return false;
-  if(['finance_add','finance_void'].includes(action))return !!(user.manager||user.accounting);
   if(user.accounting)return false;
   return !user.taskOnly||action==='task';
 }
@@ -339,7 +339,8 @@ function cancelExistingTasks_(ev) {
 const FIN_LEDGER='Incasari';
 const FIN_COLS=['id','eventId','tip','data','suma','referinta','note','istoric','confirmatDe','confirmatLa','anulatDe','anulatLa','motivAnulare'];
 const FIN_TYPES=['Încasare','Comision decontat'];
-function financialPermission_(){return !!USER_&&!USER_.readonly&&(USER_.accounting||USER_.manager);}
+function financeCanConfirm_(user){return !!user&&!!user.finance&&!user.taskOnly&&user.financeWrite===true;}
+function financialPermission_(){return financeCanConfirm_(USER_);}
 function financeEvent_(e){return Object.fromEntries(['id','titlu','data','status','valoare','avans','adusDe','arhivat','tip','spatiu'].map(k=>[k,e[k]]));}
 function migrateFinancialLedger(){
   const lock=LockService.getScriptLock();lock.waitLock(20000);
@@ -361,7 +362,7 @@ function financeTotals_(evt,rows){
   const valid=rows.filter(r=>r.eventId===evt.id&&!r.anulatLa);
   const sum=type=>valid.filter(r=>r.tip===type).reduce((a,r)=>a+(financeCents_(r.suma)||0),0);
   const contract=financeCents_(evt.valoare),received=sum('Încasare'),settled=sum('Comision decontat');
-  const eligible=evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana'&&contract!==null?Math.round(Math.min(contract,received)*20/100):0;
+  const eligible=evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana'&&contract!==null&&contract>0&&received>=contract?Math.round(contract*20/100):0;
   return {contract,received,settled,eligible,due:Math.max(0,eligible-settled),excess:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
 }
 function financeAdd_(input){

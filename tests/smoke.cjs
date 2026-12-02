@@ -13,11 +13,15 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('[data-view="financiar"]').click();
  await page.locator('[data-fin-event="DE1"]').click();
  await page.locator('#newReceipt').click();await page.locator('#finEntryAmount').fill('4000');await page.locator('#finEntryRef').fill('Factura test / extras');await page.locator('#finEntrySave').click();await page.locator('#newReceipt').waitFor();
- assert(await page.evaluate(()=>financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger).due===80000));
- await page.locator('#finClose').click();await page.screenshot({path:'/tmp/republica-finance.png',fullPage:true});
+ assert(await page.evaluate(()=>financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger).due===0));
+ await page.locator('#finClose').click();
+ await page.evaluate(()=>{S.data.user={name:'Vicky',role:'Comercial',finance:true,financeWrite:true,readonly:true};demoData.user=S.data.user;render();});
+ assert(await page.locator('#btnNew').isHidden());await page.locator('[data-fin-event="DE1"]').click();await page.locator('#newReceipt').click();await page.locator('#finEntryAmount').fill('6000');await page.locator('#finEntryRef').fill('Încasare sold');await page.locator('#finEntrySave').click();await page.locator('#newReceipt').waitFor();
+ assert(await page.evaluate(()=>financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger).due===200000));
+ await page.locator('#finClose').click();await page.evaluate(()=>{S.data.user={name:'Mihai',role:'Manager',finance:true,financeWrite:true,manager:true,publish:true,readonly:false};demoData.user=S.data.user;render();});await page.screenshot({path:'/tmp/republica-finance.png',fullPage:true});
  await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile finance horizontal overflow');await page.setViewportSize({width:1440,height:1000});
  await page.evaluate(()=>{S.data.user={name:'Ioana',role:'Comercial',finance:true,manager:false,readonly:false};render();});await page.locator('[data-fin-event="DE1"]').click();assert.equal(await page.locator('#newReceipt').count(),0);await page.locator('#finClose').click();
- await page.evaluate(()=>{S.data.user={name:'Mihai',role:'Manager',finance:true,manager:true,publish:true,readonly:false};render();});
+ await page.evaluate(()=>{S.data.user={name:'Mihai',role:'Manager',finance:true,manager:true,financeWrite:true,publish:true,readonly:false};render();});
  await page.locator('[data-view="sarcini"]').click();await page.locator('#scopeTeam').click();await page.locator('.ops-task').first().click();await page.locator('#tkClose').click();
  await page.locator('#newTask').click();await page.locator('#ntTitle').fill('Test task independent');await page.locator('#ntSave').click();await page.locator('#ov').waitFor({state:'hidden'});assert(await page.evaluate(()=>S.data.tasks.some(t=>t.sarcina==='Test task independent')));
  await page.locator('[data-view="acasa"]').click();await page.locator('.ops-card').first().click();await page.locator('#sheet .section-tabs').waitFor();

@@ -40,8 +40,8 @@
 
 ### Financiar (branch feature/financial-receipts)
 - [x] Teste Node: avans vechi neconfirmat, încasare parțială, plafon contractual, comision deja plătit, anulare, validare sume și duplicate, separarea drepturilor API și redacție.
-- [ ] Test Chromium în CI: dashboard/registru, confirmare simulată, ascundere pentru Comercial/Proiecție, viewport 360.
-- [ ] Confirmă regula TVA și eligibilitatea tranșelor parțiale; confirmă email-ul contabilității.
+- [x] Prima versiune (commit 0fa734d) a trecut Chromium în CI, run 46860297186; noua regulă completă și permisiunea Vicky trebuie retestate pe commitul actual.
+- [x] Reguli confirmate de Mihai: închiriere fără TVA, comision eligibil numai după încasarea integrală; conturile existente Alina și Vicky, cu drept separat de confirmare financiară.
 - [ ] Copie de siguranță și migrare pe staging; reconciliază istoric fără modificări Evenimente/Sarcini.
-- [ ] Test real: Ioana completează contractul dar nu confirmă încasarea; contabilitatea confirmă extrasul; comisionul devine eligibil; decontare istorică nu este datorată a doua oară.
+- [ ] Test real: Ioana completează contractul dar nu confirmă încasarea; contabilitatea confirmă extrasul; numai după încasare integrală comisionul devine eligibil; decontare istorică nu este datorată a doua oară.
 - [ ] Migrare producție și test cu utilizatorii reali numai după acceptarea regulii.

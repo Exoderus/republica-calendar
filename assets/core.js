@@ -16,6 +16,6 @@ function financeCents(n){if(n===''||n==null)return null;const x=Number(n);return
 function financeTotals(evt,rows){
  const valid=rows.filter(r=>r.eventId===evt.id&&!r.anulatLa),sum=type=>valid.filter(r=>r.tip===type).reduce((a,r)=>a+(financeCents(r.suma)||0),0);
  const contract=financeCents(evt.valoare),received=sum('Încasare'),settled=sum('Comision decontat');
- const eligible=evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana'&&contract!==null?Math.round(Math.min(contract,received)*20/100):0;
+ const eligible=evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana'&&contract!==null&&contract>0&&received>=contract?Math.round(contract*20/100):0;
  return {contract,received,settled,eligible,due:Math.max(0,eligible-settled),excess:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
 }
