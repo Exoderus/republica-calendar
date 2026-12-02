@@ -364,7 +364,7 @@ function openContractConsent(e,id){
  $('contractBack').onclick=()=>{v2.detailTab='Documente';openDetail(e.id);};
  $('contractAnalyze').onclick=()=>{const b=$('contractAnalyze');b.disabled=true;perform('contract_analyze',{eventId:e.id,id,consent:true},r=>{if(b.isConnected)openContractReview(e,id,r);}).finally(()=>{b.disabled=false;});};
 }
-const CONTRACT_INFO_LABELS={contractNumber:'Număr / dată contract',contractTotal:'Valoare totală contract (lei)',rentalStart:'Închiriere · de la',rentalEnd:'Închiriere · până la',paymentTerms:'Termen de plată'};
+const CONTRACT_INFO_LABELS={contractNumber:'Număr / dată contract',contractTotal:'Preț total menționat în contract (lei)',rentAmount:'Chirie sală menționată (lei)',servicesBreakdown:'Servicii distincte și tarife',vatTreatment:'TVA conform documentului',netTotal:'Total fără TVA (lei)',vatTotal:'TVA explicit (lei)',grossTotal:'Total cu TVA (lei)',rentalStart:'Închiriere · de la',rentalEnd:'Închiriere · până la',paymentTerms:'Termen de plată'};
 function openContractReview(e,id,r){
  const current=S.data.events.find(x=>x.id===e.id);
  if(!current||current.modificatLa!==r.expectedModified){toast('Evenimentul s-a modificat între timp. Reîncarcă și analizează din nou.');return openDetail(e.id);}

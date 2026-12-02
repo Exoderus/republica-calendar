@@ -236,11 +236,18 @@ test('AI extraction is opt-in and returns only valid review proposals, never pay
 test('contract facts cannot overwrite performance hours or duplicate production totals',()=>{
  ev(`var checkedContract=contractSuggestions_({suggestions:[{field:'start',value:'17:00',evidence:'Interval contractual de folosință',page:1},{field:'sfarsit',value:'22:00',evidence:'Eliberarea spațiului',page:1},{field:'valoare',value:'10000',evidence:'Preț contract',page:2},{field:'paymentTerms',value:'15 zile lucrătoare de la transmiterea facturii',evidence:'Art. 3.4',page:2}]},true)`);
  assert.equal(ev("checkedContract.suggestions.length"),0);
- assert.equal(ev("checkedContract.facts.map(x=>x.field).join(',')"),'rentalStart,rentalEnd,contractTotal,paymentTerms');
+ assert.equal(ev("checkedContract.facts.map(x=>x.field).join(',')"),'rentalStart,rentalEnd,rentAmount,paymentTerms');
  assert.match(ev("checkedContract.warnings[0]"),/o singură dată/);
  assert.equal(ev("contractSuggestions_({suggestions:[{field:'start',value:'18:30',evidence:'Spectacolul începe la 18:30'},{field:'valoare',value:'10000',evidence:'Prețul chiriei 10000 RON'}]}).suggestions.length"),2);
 });
 
+test('mixed contract preserves stated VAT and distinct services without mapping full amount to rent',()=>{
+ ev(`var mixedContract=contractSuggestions_({suggestions:[{field:'rentAmount',value:'10000',evidence:'Chirie explicită'},{field:'servicesBreakdown',value:'Servicii tehnice 1000 lei + TVA',evidence:'Art. 4'},{field:'vatTreatment',value:'Serviciile + TVA, chiria fără TVA',evidence:'Art. 4'},{field:'contractTotal',value:'11000',evidence:'Total fără TVA'},{field:'valoare',value:'11000',evidence:'Total, greșit mapat'},{field:'vatTotal',value:'190',evidence:'TVA înscris explicit'},{field:'grossTotal',value:'11190',evidence:'Total de plată'}]})`);
+ assert.equal(ev("mixedContract.suggestions.length"),0);
+ assert.equal(ev("mixedContract.facts.find(x=>x.field==='rentAmount').value"),'10000');
+ assert.equal(ev("mixedContract.facts.find(x=>x.field==='grossTotal').value"),'11190');
+ assert.match(ev("mixedContract.warnings[0]"),/Contract cu servicii/);
+});
 // Isolated AI accounting fixture: no live service or user data.
 ev(`var aiProps={},aiFetches=0,aiResponseStatus=200,aiResponse={status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"answer":"ok","tasks":[]}'}]}],usage:{input_tokens:1000,output_tokens:500}};PropertiesService={getScriptProperties:()=>({getProperty:k=>aiProps[k]??null,setProperty:(k,v)=>aiProps[k]=v,deleteProperty:k=>delete aiProps[k],getProperties:()=>({...aiProps})})};aiMonth_=()=>'2026-12';aiHash_=x=>JSON.stringify(x);aiCacheWrite_=(p,k,result,model)=>p.setProperty(k,JSON.stringify({until:Date.now()+10000,model,result}));aiCacheUnpack_=e=>e.result;UrlFetchApp={fetch:()=>{aiFetches++;return {getResponseCode:()=>aiResponseStatus,getContentText:()=>JSON.stringify(aiResponse)}}};USER_={name:'Mihai',email:'owner@example.test',manager:true,finance:true};team_=()=>[{name:'Mihai',email:'owner@example.test',role:'Manager'},{name:'Alt manager',email:'other@example.test',role:'Manager'}];var aiPayload={model:'gpt-6-luna',max_output_tokens:2000,input:[{content:[{type:'input_text',text:'test'}]}]};var aiValidate=x=>x;`);
 test('AI permissions separate manager budget, projection and accounting',()=>{assert.equal(ev("actionAllowed_(USER_,'ai_budget')"),true);assert.equal(ev("actionAllowed_({name:'Alt manager',email:'other@example.test',manager:true},'ai_budget')"),false);assert.equal(ev("actionAllowed_({finance:true},'ai_usage')"),false);assert.equal(ev("aiModes_({taskOnly:true}).join(',')"),'brief,risk,question');assert.equal(ev("aiModes_({accounting:true}).length"),0);assert.equal(ev("aiModes_({publish:true}).includes('communication')"),true);});
