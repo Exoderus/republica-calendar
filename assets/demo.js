@@ -51,7 +51,7 @@ async function demoApi(action,args){
   }
   const doc=d.documents.find(x=>x.id===args.id&&x.eventId===event.id&&demoContractBytes.has(x.id));if(!doc)return err('Contract indisponibil.');
   if(action==='contract_get')return {ok:true,filename:doc.titlu.slice('Contract PDF — '.length),base64:demoContractBytes.get(doc.id)};
-  return args.consent===true?{ok:true,expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],warnings:[]}:err('Confirmare necesară.');
+  return args.consent===true?{ok:true,expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],facts:[{field:'contractTotal',value:'10200',evidence:'Exemplu sintetic',page:1},{field:'rentalStart',value:'17:00',evidence:'Interval închiriere',page:1},{field:'paymentTerms',value:'15 zile lucrătoare de la factură',evidence:'Exemplu sintetic',page:2}],warnings:[]}:err('Confirmare necesară.');
  }
 
  if(action==='downloads_list')return {configured:true,offers:[{title:'Ofertă demonstrativă',validUntil:'2027-02-28',variants:[{id:'demo-mara',label:'Mara (demo)',size:600,mine:d.user.name==='Mara'},{id:'demo-diana',label:'Diana (demo)',size:600,mine:d.user.name==='Diana'}].sort((a,b)=>Number(b.mine)-Number(a.mine))}]};

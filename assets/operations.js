@@ -364,13 +364,16 @@ function openContractConsent(e,id){
  $('contractBack').onclick=()=>{v2.detailTab='Documente';openDetail(e.id);};
  $('contractAnalyze').onclick=()=>{const b=$('contractAnalyze');b.disabled=true;perform('contract_analyze',{eventId:e.id,id,consent:true},r=>{if(b.isConnected)openContractReview(e,id,r);}).finally(()=>{b.disabled=false;});};
 }
+const CONTRACT_INFO_LABELS={contractNumber:'Număr / dată contract',contractTotal:'Valoare totală contract (lei)',rentalStart:'Închiriere · de la',rentalEnd:'Închiriere · până la',paymentTerms:'Termen de plată'};
 function openContractReview(e,id,r){
  const current=S.data.events.find(x=>x.id===e.id);
  if(!current||current.modificatLa!==r.expectedModified){toast('Evenimentul s-a modificat între timp. Reîncarcă și analizează din nou.');return openDetail(e.id);}
  const rows=(r.suggestions||[]).filter(x=>Object.hasOwn(CONTRACT_FIELD_LABELS,x.field));
+ const facts=(r.facts||[]).filter(x=>Object.hasOwn(CONTRACT_INFO_LABELS,x.field));
  const value=x=>x===undefined||x===null||x===''?'—':String(x);
  openSheet('<div class="sheet-heading"><div class="eyebrow">REVIZUIRE / AI</div><h3>Propuneri din contract</h3><p>'+esc(e.titlu)+' · Selectează doar valorile verificate. Nicio propunere nu este aplicată automat.</p></div>'+
   (r.warnings?.length?'<div class="dependency">'+r.warnings.map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>':'')+
+  (facts.length?'<div class="contract-panel"><h4>Informații contractuale</h4><p class="hint">Valori de referință; nu modifică automat evenimentul.</p>'+facts.map(x=>'<div class="contract-suggestion"><b>'+esc(CONTRACT_INFO_LABELS[x.field])+'</b><p>'+esc(x.value)+'</p><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>').join('')+'</div>':'')+
   (rows.length?rows.map((x,i)=>'<div class="contract-suggestion"><label class="dep-choice"><input type="checkbox" data-contract-select="'+i+'"><b>'+esc(CONTRACT_FIELD_LABELS[x.field])+'</b></label><small>În calendar: '+esc(value(current[x.field]))+'</small><textarea rows="2" data-contract-value="'+i+'">'+esc(x.value)+'</textarea><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>').join(''):blank('Nu am identificat informații suficient de clare. Completează manual.'))+
   '<div class="actions">'+(rows.length?action('contractApply','Aplică în formular','pri'):'')+action('contractReviewBack','Înapoi')+'</div>');
  $('contractReviewBack').onclick=()=>{v2.detailTab='Documente';openDetail(e.id);};

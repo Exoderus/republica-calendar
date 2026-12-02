@@ -28,7 +28,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('[data-contract-download]').waitFor();await page.screenshot({path:'/tmp/republica-contracts.png',fullPage:true});await page.setViewportSize({width:1440,height:1000});assert.equal(await page.locator('[data-contract-download]').count(),1);
  const contractDownload=page.waitForEvent('download');await page.locator('[data-contract-download]').click();assert.equal((await contractDownload).suggestedFilename(),'Contract-test.pdf');
  await page.locator('[data-contract-ai]').click();await page.locator('#contractAnalyze').click();try{await page.locator('#contractApply').waitFor({timeout:5000});}catch(err){console.error('AI review state:',await page.locator('#sheet').innerText(), 'toast:',await page.locator('#toast').innerText());throw err;}
- assert.equal(await page.locator('[data-contract-select]:checked').count(),0);
+ assert.equal(await page.locator('[data-contract-select]:checked').count(),0);assert.match(await page.locator('#sheet').innerText(),/Termen de plată/);assert.equal(await page.locator('[data-contract-select]').count(),2);
  await page.locator('[data-contract-select]').first().check();await page.locator('#contractApply').click();assert.equal(await page.locator('#f_valoare').inputValue(),'10200');
  assert.equal(await page.evaluate(()=>S.data.events.find(x=>x.id==='DE1').valoare),10000);
  await page.locator('#fCancel').click();await page.locator('#dClose').click();await page.locator('[data-fin-event="DE1"]').click();
