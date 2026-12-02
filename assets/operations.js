@@ -366,7 +366,7 @@ function openContractReview(e,id,r){
  const current=S.data.events.find(x=>x.id===e.id);
  if(!current||current.modificatLa!==r.expectedModified){toast('Evenimentul s-a modificat între timp. Reîncarcă și analizează din nou.');return openDetail(e.id);}
  const rows=(r.suggestions||[]).filter(x=>Object.hasOwn(CONTRACT_FIELD_LABELS,x.field));
- const value=x=>x.value===undefined||x.value===null||x.value===''?'—':String(x.value);
+ const value=x=>x===undefined||x===null||x===''?'—':String(x);
  openSheet('<div class="sheet-heading"><div class="eyebrow">REVIZUIRE / AI</div><h3>Propuneri din contract</h3><p>'+esc(e.titlu)+' · Selectează doar valorile verificate. Nicio propunere nu este aplicată automat.</p></div>'+
   (r.warnings?.length?'<div class="dependency">'+r.warnings.map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>':'')+
   (rows.length?rows.map((x,i)=>'<div class="contract-suggestion"><label class="dep-choice"><input type="checkbox" data-contract-select="'+i+'"><b>'+esc(CONTRACT_FIELD_LABELS[x.field])+'</b></label><small>În calendar: '+esc(value(current[x.field]))+'</small><textarea rows="2" data-contract-value="'+i+'">'+esc(x.value)+'</textarea><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>').join(''):blank('Nu am identificat informații suficient de clare. Completează manual.'))+
