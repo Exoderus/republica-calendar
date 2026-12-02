@@ -10,6 +10,14 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  for(const view of ['agenda','sapt','luna','cinema','sarcini','productii','resurse','publicare','management']){
   await page.locator('button[data-view="'+view+'"]').click(); console.log('view',view,await page.locator('#view').innerText().then(s=>s.slice(0,100)));
  }
+ await page.locator('[data-view="ai"]').click();
+ await page.locator('#aiUsage').click();await page.locator('#aiBudget').waitFor();
+ await page.locator('#aiBudget').fill('7');await page.locator('#aiBudgetSave').click();await page.waitForFunction(()=>document.querySelector('#aiBudget')?.value==='7');
+ await page.locator('#aiConsent').check();await page.locator('#aiRun').click();await page.locator('.ai-answer').waitFor();assert.match(await page.locator('.ai-answer').innerText(),/fără cerere API/);
+ await page.locator('#aiMode').selectOption('tasks');await page.locator('#aiEvent').selectOption('DE1');await page.locator('#aiConsent').check();await page.locator('#aiRun').click();await page.locator('[data-ai-proposal]').click();assert.equal(await page.locator('#ntTitle').inputValue(),'Verifică alimentarea echipamentului');await page.locator('#ntCancel').click();
+ await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile AI horizontal overflow');await page.screenshot({path:'/tmp/republica-ai-mobile.png',fullPage:true});await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:'/tmp/republica-ai.png',fullPage:true});
+ await page.evaluate(()=>{S.data.user={name:'Liviu',role:'Proiecție',taskOnly:true,finance:false};render();});assert.equal(await page.locator('#aiBudget').count(),0);assert.equal(await page.locator('#aiMode option[value="tasks"]').count(),0);
+ await page.evaluate(()=>{S.data.user=demoData.user;render();});
  await page.locator('[data-view="financiar"]').click();
  await page.locator('[data-fin-event="DE1"]').click();
  await page.locator('#uploadContract').click();await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile upload horizontal overflow');await page.locator('#contractFile').setInputFiles({name:'Contract-test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')});await page.locator('#contractSave').click();

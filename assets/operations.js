@@ -53,7 +53,7 @@ render=function(){
  $('filters').style.display=standard?'':'none';$('q').style.display=S.view==='agenda'?'':'none';
  if(!CONFIG.demo)$('environmentBanner').textContent='OPERATIONS V2 · '+(S.data.templateWarning|| (S.data.version===2?'serviciu configurat':'backend incompatibil'));
  if(standard)renderFilters();
- const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance,downloads:renderDownloads};
+ const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance,downloads:renderDownloads,ai:renderAi};
  (views[S.view]||renderHome)();
 };
 renderHome=function(){
@@ -62,12 +62,12 @@ renderHome=function(){
  const risky=up.filter(e=>{const r=readiness(e);return r.total&&r.gata<r.total&&(r.late||e.data<=addDaysIso(today,1));});
  const expired=ev.filter(e=>e.status==='Opțiune'&&e.optiunePana&&e.optiunePana<=addDaysIso(today,3));
  const metric=(label,num,sub,cls='',view='')=>`<button class="metric ${cls}" data-go="${view}"><span>${label}</span><b>${num}</b><small>${sub}</small></button>`;
- let h=panelHeader('Panou de comandă',esc(longDate(today))+' · Bună, '+esc(d.user.name),action('hBrief','Brief-ul zilei')+action('hNew','+ Eveniment','pri'));
+ let h=panelHeader('Panou de comandă',esc(longDate(today))+' · Bună, '+esc(d.user.name),action('hBrief','Brief-ul zilei')+action('hAi','Brief AI')+action('hNew','+ Eveniment','pri'));
  h+=`<div class="metrics">${metric('Evenimente · 7 zile',up.length,'Programate', '', 'agenda')}${metric('Risc operațional',risky.length,'Evenimente de verificat','risk','agenda')}${metric('Sarcini întârziate',late.length,'Toată echipa','risk','sarcini')}${metric('Ale mele · deschise',mine.length,mine.filter(taskLate).length+' întârziate','','sarcini')}${metric('Opțiuni de rezolvat',expired.length,'Expirate / următoarele 3 zile','warn','agenda')}</div>`;
  h+=`<div class="dashboard-grid"><section class="ops-panel main-panel"><div class="panel-top"><div><h2>Următoarele 7 zile</h2><p>Program și pregătire operațională</p></div><button class="text-btn" data-go="agenda">Agendă →</button></div>${up.length?groupHtml(up):blank('Niciun eveniment în următoarele 7 zile.')}</section><aside><section class="ops-panel"><div class="panel-top"><div><h2>Blocaje și riscuri</h2><p>${risky.length} evenimente · ${blocked.length} sarcini blocate</p></div></div>${risky.length?risky.map(e=>{const r=readiness(e),root=r.list.filter(t=>!['Gata','Nu se aplică'].includes(t.stare)&&!blockers(t,d.tasks).length)[0]||r.list.find(t=>!['Gata','Nu se aplică'].includes(t.stare));return `<button class="risk-row" data-event="${esc(e.id)}"><span class="risk-dot"></span><span><b>${esc(e.titlu)}</b><small>${esc(root?.sarcina||'Verificări lipsă')} · ${esc(root?.responsabil||'De desemnat')}</small></span><strong>${r.gata}/${r.total}</strong></button>`;}).join(''):blank('Niciun risc critic în următoarele 7 zile.')}${expired.map(e=>`<button class="risk-row" data-event="${esc(e.id)}"><span class="risk-dot amber"></span><span><b>${esc(e.titlu)}</b><small>Opțiune · ${esc(shortDay(e.optiunePana))}</small></span></button>`).join('')}</section><section class="ops-panel"><div class="panel-top"><div><h2>Sarcinile mele</h2><p>Prioritățile tale</p></div><button class="text-btn" data-go="sarcini">Toate →</button></div>${mine.length?mine.sort(taskSort).slice(0,5).map(t=>taskHtml(t,true)).join(''):blank('Nicio sarcină deschisă.')}</section></aside></div>`;
  if(d.user.finance){const rows=financeRows().filter(x=>x.e.status==='Confirmat'&&x.e.data.slice(0,7)===today.slice(0,7)),sum=financeSum(rows);h+=`<section class="ops-panel financial-summary"><div class="panel-top"><div><h2>Situație financiară · ${esc(RO_LUNI[Number(today.slice(5,7))-1])}</h2><p>Încasări confirmate exclusiv de contabilitate · după luna evenimentului${d.financeReady?'':' · registru neconfigurat'}</p></div><button class="text-btn" data-go="financiar">Financiar →</button></div><div class="financial-grid"><div><span>Contractat (cunoscut)</span><b>${financeMoney(sum.contract)}</b></div><div><span>Încasat confirmat</span><b>${financeMoney(sum.received)}</b></div><div><span>Rest contractat de încasat</span><b>${financeMoney(sum.balance)}</b></div></div></section>`;}
 
- $('view').innerHTML=h;bindCards($('view'));bindTaskChecks($('view'),renderHome);bindNav($('view'));$('hBrief').onclick=()=>openBrief(today);$('hNew').onclick=()=>openForm(null);$('hNew').hidden=!canWrite();
+ $('view').innerHTML=h;bindCards($('view'));bindTaskChecks($('view'),renderHome);bindNav($('view'));$('hBrief').onclick=()=>openBrief(today);$('hAi').onclick=()=>openAi('brief');$('hNew').onclick=()=>openForm(null);$('hNew').hidden=!canWrite();
 };
 function bindNav(root){root.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{if(b.dataset.go)setView(b.dataset.go);});root.querySelectorAll('[data-event]').forEach(b=>b.onclick=()=>openDetail(b.dataset.event));}
 function taskSort(a,b){return (a.termen||'9999').localeCompare(b.termen||'9999')||PRIORITIES.indexOf(a.prioritate||'Normală')-PRIORITIES.indexOf(b.prioritate||'Normală');}
@@ -90,11 +90,12 @@ function openTask(id,after){
   perform('task',{id,patch},r=>{mergeById(S.data.tasks,[r.task]);if(r.event)replaceEvent(r.event);closeSheet();after?.();toast('Sarcină actualizată');});
  };
 }
-function newTask(eventId=''){
+function newTask(eventId='',draft=null){
  const e=S.data.events.find(x=>x.id===eventId);
  openSheet(`<div class="sheet-heading"><div class="eyebrow">WORKFLOW</div><h3>Sarcină nouă</h3></div><label>Ce trebuie făcut *</label><input id="ntTitle"><label>Eveniment (opțional)</label><select id="ntEvent"><option value="">Sarcină independentă</option>${activeEvents().map(x=>`<option value="${esc(x.id)}" ${x.id===eventId?'selected':''}>${esc(x.titlu)}</option>`).join('')}</select><div class="row2"><div><label>Responsabil</label><select id="ntWho" ${isManager()?'':'disabled'}>${ownerOptions(isManager()?e?.responsabil||S.data.user.name:S.data.user.name)}</select></div><div><label>Termen</label><input type="date" id="ntDue" value="${esc(e?.data||S.data.now)}"></div></div><label>Prioritate</label><select id="ntPriority">${dropdown(PRIORITIES,'Normală')}</select><label>Notă</label><textarea id="ntNote"></textarea><div class="actions">${action('ntSave','Adaugă','pri')}${action('ntCancel','Renunță')}</div>`);
- $('ntCancel').onclick=()=>eventId?openDetail(eventId):closeSheet();
- $('ntSave').onclick=()=>perform('task_add',{task:{sarcina:$('ntTitle').value,eventId:$('ntEvent').value,responsabil:$('ntWho').value,termen:$('ntDue').value,prioritate:$('ntPriority').value,note:$('ntNote').value,critica:$('ntPriority').value==='Critică'?'DA':''}},r=>{mergeById(S.data.tasks,[r.task]);closeSheet();render();if(eventId)openDetail(eventId);toast('Sarcină adăugată');});
+ if(draft){$('ntTitle').value=draft.title;$('ntDue').value=draft.due||'';$('ntPriority').value=draft.priority;$('ntNote').value=draft.reason;if(isManager())$('ntWho').value=draft.owner;}
+ $('ntCancel').onclick=()=>draft?closeSheet():eventId?openDetail(eventId):closeSheet();
+ $('ntSave').onclick=()=>perform('task_add',{task:{sarcina:$('ntTitle').value,eventId:$('ntEvent').value,responsabil:$('ntWho').value,termen:$('ntDue').value,prioritate:$('ntPriority').value,note:$('ntNote').value,critica:$('ntPriority').value==='Critică'?'DA':'',aiDraft:!!draft}},r=>{mergeById(S.data.tasks,[r.task]);if(draft&&aiUi.result)aiUi.result.result.tasks=aiUi.result.result.tasks.filter(t=>t!==draft);closeSheet();render();if(eventId&&!draft)openDetail(eventId);toast('Sarcină adăugată');});
 }
 renderTasks=function(){
  const all=liveTasks(),owners=S.data.lists.responsabili,mods=[...new Set(all.map(t=>t.modul||'General'))].sort();
@@ -141,7 +142,7 @@ openForm=function(e,prefill){
 openDetail=function(id){
  const e=S.data.events.find(x=>x.id===id);if(!e)return;OLD.openDetail(id);const root=$('sheet'),nodes=[...root.children],title=nodes[0],actions=root.querySelector(':scope > .actions');
  const groups={Rezumat:[],Sarcini:[],Tehnic:[],Documente:[],Resurse:[],Comunicare:[],Financiar:[],Activitate:[]};
- const header=document.createElement('div');header.className='detail-overview';const p=progress(e);header.innerHTML=`<div class="detail-chips">${statusBadge(e)}${readyBadge(e)}${e.productionId?cap('Producție comună','blue'):''}</div><div class="progress-label">${p.done}/${p.total} sarcini · ${p.late} întârziate · ${p.blocked} blocate</div>${meter(p.done,p.total)}`;title.after(header);if(contractCanWrite())header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('quickContract','📎 Încarcă contract PDF','sec')+'</div>');
+ const header=document.createElement('div');header.className='detail-overview';const p=progress(e);header.innerHTML=`<div class="detail-chips">${statusBadge(e)}${readyBadge(e)}${e.productionId?cap('Producție comună','blue'):''}</div><div class="progress-label">${p.done}/${p.total} sarcini · ${p.late} întârziate · ${p.blocked} blocate</div>${meter(p.done,p.total)}`;title.after(header);header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('eventAi','✦ Analiză AI')+'</div>');$('eventAi').onclick=()=>{closeSheet();openAi('risk',id);};if(contractCanWrite())header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('quickContract','📎 Încarcă contract PDF','sec')+'</div>');
  nodes.forEach(n=>{if(n===title||n===actions)return;const text=n.querySelector('h4')?.textContent||'';const tab=/^Sarcini|Necesar logistic/.test(text)?'Sarcini':/^Montaj|Rider/.test(text)?'Tehnic':/^Program public/.test(text)?'Comunicare':/^Rezultat/.test(text)?'Financiar':n.classList.contains('stamp')?'Activitate':'Rezumat';groups[tab].push(n);});
  const docs=document.createElement('div');docs.innerHTML=documentHtml(e);groups.Documente.push(docs);
  const reserves=document.createElement('div');const ownReservations=(S.data.reservations||[]).filter(r=>r.eventId===id);reserves.innerHTML=(ownReservations.some(r=>r.stare==='Rezervat'&&(r.start.slice(0,10)>e.data||r.end.slice(0,10)<e.data))?'<div class="dependency">Verifică rezervările: unele intervale nu mai includ ziua evenimentului.</div>':'')+reservationHtml(ownReservations)+(canWrite()?action('eventReserve','+ Rezervă resursă','pri'):'');groups.Resurse.push(reserves);
@@ -381,3 +382,43 @@ function openContractReview(e,id,r){
    modularForm({...fresh,...patch});toast('Propunerile sunt în formular. Verifică și apasă Salvează.');
  };
 }
+
+// AI is intentionally request-driven: no background polling or automatic writes.
+const AI_LABELS={brief:'Brief-ul meu',risk:'Riscurile unui eveniment',tasks:'Propuneri de sarcini',question:'Întreabă Republica',commercial:'Draft comercial',communication:'Draft comunicare',weekly:'Sinteză managerială',contract:'Analiză contract PDF'};
+const aiUi={mode:'brief',eventId:'',result:null,usage:null,user:'',question:''};
+function aiModesUi(){const u=S.data.user;return ['brief','risk','question'].concat(canWrite()?['tasks','commercial']:[],u.publish&&!u.readonly?['communication']:[],isManager()?['weekly']:[]);}
+function openAi(mode,eventId=''){Object.assign(aiUi,{user:S.data.user.name+'|'+S.data.user.role,mode,eventId,result:null,question:''});setView('ai');}
+function aiUsd(m){return '$'+(Number(m||0)/1e6).toFixed(4);}
+function aiUsageHtml(u){
+ if(!u)return '<p class="hint">Încarcă situația consumului. Nu se face nicio cerere AI.</p>';
+ const remaining=Math.max(0,u.budgetMicros-u.micros-u.reserved);
+ return '<div class="ai-cost-grid"><div><small>Cost estimat · '+esc(u.month)+'</small><strong>'+aiUsd(u.micros)+'</strong></div><div><small>Buget lunar</small><strong>'+aiUsd(u.budgetMicros)+'</strong></div><div><small>Rezervat / disponibil</small><strong>'+aiUsd(u.reserved)+' / '+aiUsd(remaining)+'</strong></div><div><small>Analize / reutilizări gratuite</small><strong>'+u.requests+' / '+u.cacheHits+'</strong></div></div>'+meter(Math.min(u.budgetMicros,u.micros+u.reserved),u.budgetMicros)+'<p class="hint">Model: '+esc(u.model||'—')+(u.fallback?' · fallback '+esc(u.fallback):'')+' · '+u.input+' tokeni intrare / '+u.output+' ieșire · '+u.failed+' eșecuri'+(u.uncertain?' · '+u.uncertain+' costuri incerte (rezervate conservator)':'')+'. Valori estimate din consumul raportat, nu factură. Cache-ul nu generează cost API.</p><div class="ai-breakdown">'+Object.entries(u.byKind||{}).map(([k,v])=>'<div class="entity-row"><b>'+esc(AI_LABELS[k]||k)+'</b><span>'+v.requests+' cereri · '+v.cacheHits+' cache · '+aiUsd(v.micros)+'</span></div>').join('')+'</div><div class="toolbar"><label for="aiBudget">Buget lunar USD</label><input id="aiBudget" type="number" step="0.01" min="0" max="1000" value="'+(u.budgetMicros/1e6)+'">'+action('aiBudgetSave','Salvează bugetul','pri')+'</div><p class="hint">0 oprește cererile noi plătite. La schimbarea lunii contorul pornește de la zero.</p>'+((u.history||[]).length?'<h3>Istoric lunar</h3>'+u.history.map(m=>'<div class="entity-row"><b>'+esc(m.month)+'</b><span>'+aiUsd(m.micros)+' · '+m.requests+' cereri · '+m.cacheHits+' reutilizări</span></div>').join(''):'');
+}
+function renderAi(){
+ const d=S.data,uid=d.user.name+'|'+d.user.role;if(aiUi.user!==uid){Object.assign(aiUi,{user:uid,result:null,usage:null,question:'',eventId:'',mode:'brief'});}
+ const modes=aiModesUi();if(!modes.includes(aiUi.mode))aiUi.mode='brief';
+ const e=d.events.find(x=>x.id===aiUi.eventId),single=['risk','tasks','commercial','communication'].includes(aiUi.mode),ready=d.aiReady||CONFIG.demo;
+ let h=panelHeader('Asistent AI','Republica · propuneri și sinteze, fără modificarea automată a datelor');
+ if(!ready)h+='<section class="ops-panel"><p>AI nu este încă activ pe server. Calendarul și sarcinile funcționează normal.</p></section>';
+ h+='<div class="ai-layout"><section class="ops-panel"><h2>Cu ce te pot ajuta?</h2><label>Tip analiză</label><select id="aiMode">'+modes.map(m=>'<option value="'+m+'" '+(m===aiUi.mode?'selected':'')+'>'+AI_LABELS[m]+'</option>').join('')+'</select>';
+ if(single)h+='<label>Eveniment</label><select id="aiEvent"><option value="">Alege evenimentul…</option>'+activeEvents().sort((a,b)=>a.data.localeCompare(b.data)).map(x=>'<option value="'+esc(x.id)+'" '+(x.id===aiUi.eventId?'selected':'')+'>'+esc(x.data+' · '+x.titlu)+'</option>').join('')+'</select>';
+ if(aiUi.mode==='tasks'&&contractCanWrite()&&e){const docs=(d.documents||[]).filter(x=>x.eventId===e.id&&isUploadedContract(x));if(docs.length)h+='<label>Contract PDF (opțional, trimis pentru analiză)</label><select id="aiDoc"><option value="">Doar datele tehnice și riderul din calendar</option>'+docs.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.titlu)+'</option>').join('')+'</select>';}
+ if(aiUi.mode==='question')h+='<label>Întrebarea ta</label><textarea id="aiQuestion" maxlength="1200" placeholder="Ce evenimente au loc în Sala mare săptămâna viitoare?">'+esc(aiUi.question)+'</textarea>';
+ h+='<p class="hint">Datele relevante pentru rolul tău sunt transmise serviciului AI doar la cererea ta. Rezultatele pot conține erori. Nu include date sensibile în întrebări.</p><label class="dep-choice"><input type="checkbox" id="aiConsent"> Confirm analiza și transmiterea datelor relevante către OpenAI.</label><div class="actions">'+action('aiRun','✦ Generează','pri')+'</div></section><section class="ops-panel"><h2>Rezultat</h2>';
+ const r=aiUi.result;
+ if(r){h+='<div class="detail-chips">'+cap(r.cached?'Reutilizat · fără cost API':'Analiză generată','green')+cap(r.model||'AI','neutral')+'</div><p class="hint">'+esc(r.result.window||'')+' · Verifică informațiile înainte de utilizare.</p><div class="ai-answer">'+esc(r.result.answer)+'</div>'+action('aiCopy','Copiază textul');if(r.result.tasks?.length)h+='<h3>Sarcini propuse</h3>'+r.result.tasks.map((t,i)=>'<div class="entity-row ai-proposal"><div><b>'+esc(t.title)+'</b><small>'+esc([t.owner,t.due||'Termen de stabilit',t.priority].join(' · '))+'</small><p>'+esc(t.reason)+'</p></div>'+(canWrite()?'<button class="mini" data-ai-proposal="'+i+'">Revizuiește &amp; adaugă</button>':'')+'</div>').join('');}
+ else h+=blank('Alege o analiză și confirmă. Nicio cerere nu este făcută automat.');
+ h+='</section></div>';
+ if(isManager())h+='<section class="ops-panel ai-usage"><div class="panel-top"><div><h2>Consum și buget AI</h2><p>Toate funcțiile AI, inclusiv PDF</p></div>'+action('aiUsage','Actualizează contorul')+'</div><div id="aiUsageBody">'+aiUsageHtml(aiUi.usage)+'</div></section>';
+ $('view').innerHTML=h;
+ $('aiMode').onchange=()=>{aiUi.mode=$('aiMode').value;aiUi.result=null;renderAi();};
+ if($('aiEvent'))$('aiEvent').onchange=()=>{aiUi.eventId=$('aiEvent').value;aiUi.result=null;renderAi();};
+ if($('aiQuestion'))$('aiQuestion').oninput=()=>aiUi.question=$('aiQuestion').value;
+ $('aiRun').disabled=!ready;
+ $('aiRun').onclick=()=>{if(!$('aiConsent').checked)return toast('Confirmă transmiterea datelor pentru analiză.');if(single&&!aiUi.eventId)return toast('Alege un eveniment.');const mode=aiUi.mode,eventId=aiUi.eventId,question=aiUi.question,docId=$('aiDoc')?.value||'';perform('ai_assist',{mode,eventId,question,docId,consent:true},res=>{if(S.view==='ai'&&mode===aiUi.mode&&eventId===aiUi.eventId){aiUi.result=res;renderAi();}if(isManager())refreshAiUsage();});};
+ if($('aiCopy'))$('aiCopy').onclick=()=>navigator.clipboard.writeText(r.result.answer).then(()=>toast('Text copiat')).catch(()=>toast('Selectează textul pentru copiere.'));
+ $('view').querySelectorAll('[data-ai-proposal]').forEach(b=>b.onclick=()=>newTask(aiUi.eventId,r.result.tasks[Number(b.dataset.aiProposal)]));
+ if($('aiUsage')){$('aiUsage').onclick=refreshAiUsage;bindAiBudget();}
+}
+function bindAiBudget(){if($('aiBudgetSave'))$('aiBudgetSave').onclick=()=>{const amount=Number($('aiBudget').value);if($('aiBudget').value===''||!Number.isFinite(amount)||amount<0||amount>1000)return toast('Introdu un buget între 0 și 1000 USD.');perform('ai_budget',{amount},r=>{aiUi.usage=r;if(S.view==='ai'){ $('aiUsageBody').innerHTML=aiUsageHtml(r);bindAiBudget();}toast('Buget actualizat');});};}
+function refreshAiUsage(){return perform('ai_usage',{},r=>{aiUi.usage=r;if(S.view==='ai'&&$('aiUsageBody')){$('aiUsageBody').innerHTML=aiUsageHtml(r);bindAiBudget();}});}
