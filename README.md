@@ -1,6 +1,36 @@
-# Republica | 1963 — Calendar evenimente
+# Republica | 1963 — Operations V2
 
-Interfață web pentru calendarul evenimentelor. Nu conține date: citește și scrie în Sheet-ul „Republica | 1963 — Calendar evenimente” prin serviciul din `server/` (Google Apps Script), după login cu contul Google. Accesul îl dă foaia „Echipa” din Sheet (email + „Activ”).
+**Branch de dezvoltare, nu producție.** Noua versiune păstrează Google Sheets + Apps Script și identitatea Republica, cu panou operațional, agendă, calendar săptămânal/lunar și planificare orară, Kanban, producții, resurse, documente și publicare. Configurația implicită este DEMO cu date fictive, persistate local; nu consumă serviciul original.
 
-- `index.html` — aplicația (telefon și PC, se poate instala pe ecranul telefonului)
-- `server/Code.gs`, `server/appsscript.json` — serviciul, legat de Sheet
+## Preview și testare
+
+```sh
+python3 -m http.server 8765
+# http://localhost:8765
+node tests/backend.cjs
+node tests/client.cjs
+# opțional: npm install --no-save playwright && npx playwright install chromium
+node tests/smoke.cjs
+```
+
+Aplicația este PWA; cache-ul include doar shell-ul static, nu datele reale, API-ul sau datele de autentificare. Datele live necesită internet.
+
+## Instanța de test (necesară înainte de merge)
+
+1. Fă o copie a foii Google Sheets și creează un folder Drive de test cu acces restrâns. Nu utiliza spreadsheet-ul sau folderul live.
+2. În proiectul Apps Script legat de copia respectivă, adaugă `server/Code.gs`, `server/Operations.gs` și manifestul. Setează Script Properties `OPERATIONS_SHEET_ID`, `OPERATIONS_DOCUMENT_ROOT_ID` la ID-urile de TEST. Configurează `OPERATIONS_ENABLE_NOTIFICATIONS=no` și `OPERATIONS_ENABLE_BACKUP=no` (implicit dezactivate în lipsa proprietății). Verifică OAuth client ID și redirect URI-ul autorizat pentru hostul de test; backend-ul verifică audiența tokenului cu CLIENT_ID.
+3. Execută manual `migrateOperationsV2()`. Nu suprascrie coloanele deja populate; dacă o coloană nouă este ocupată, migrarea se oprește. Verifică pozițiile și antetele reale ale foilor înainte de executare. Migrarea este aditivă, însă scrierile în Sheets nu sunt tranzacții. Copia este obligatorie.
+4. Setează explicit rolurile din Echipa: Manager, Comercial, Operațional, Comunicare; accesul existent Activ / Doar citire rămâne. Rol absent = Operațional. Verifică permisiunile directe Google Drive (aplicația nu le modifică). Persoanele fără rol financiar nu primesc câmpurile de bani în API, însă accesul direct la Sheet/Drive este controlat separat.
+5. În Șabloane, după cele 7 coloane existente: `dependsOn` = coduri de șablon separate prin virgulă; `scope` = `producție` sau `eveniment`; `prioritate` = Critică/Ridicată/Normală/Scăzută; `anchor` = `montaj` sau `eveniment`. Rulează `validateOperationsTemplates()`. O sarcină comună nu poate depinde de o singură reprezentație. Codurile și rolurile reale se configurează după inventarierea foii; nu sunt presupuse din demo.
+6. Publică un deployment separat Apps Script, executat ca administratorul copiei. Configurează `config.js` explicit cu demo:false, CLIENT_ID și SERVICE_URL *de test*. Nu înlocui config-ul original live înainte de validare.
+7. Testează toate scenariile din TESTPLAN.md. Nu activa notificările până când destinatarii sunt verificați și nu conecta publicarea la site/ecrane înainte de acceptare. Feed public: GET la deployment cu `?action=public_program&month=YYYY-MM` (numai date publice confirmate, aprobate și complete).
+8. După validare: backup verificat, repetarea migrării pe live, deployment nou, config live revizuit, apoi merge în main. Nu folosi config-ul DEMO în producție. Păstrează deployment-ul vechi și backupul pentru rollback.
+
+## Limitări și decizii
+
+- Producțiile se creează explicit. Sarcinile vechi ale unor evenimente grupate nu sunt deduplicate automat; migrarea lor necesită inspecție și reconciliere manuală, pentru a păstra istoricul.
+- Dosarul Drive se generează la cerere din fișa evenimentului, sub un root configurat. Nicio permisiune Drive nu este extinsă automat.
+- Rezervările de resurse au intervale explicite și cantitate; nu sunt mutate automat când evenimentul își schimbă data (trebuie revizuite). Anularea/arhivarea eliberează resursele.
+- Bara de stare operațională nu este o autorizație de acces public; confirmarea efectivă rămâne decizia echipei.
+- Feed-ul public este pregătit; integrarea în site-ul principal, ziar și ecrane necesită configurarea consumatorilor separați.
+- Browser smoke test este furnizat pentru rulare pe o stație cu Chromium. Nu substituie testarea deployment-ului real.

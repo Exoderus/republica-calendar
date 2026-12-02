@@ -1,0 +1,68 @@
+/** Synthetic fixture. Does not read the user's Google data or send any network request. */
+const DEMO_KEY='republica.operations.demo.v2';
+function buildDemo(){
+  const now='2026-12-02',spaces=[['Sala mare','#24483a'],['Republica Culture Hub','#a65735'],['Republica Café','#bd332a'],['Terasă','#6c8553'],['Toată locația','#958b7e']].map(([name,color])=>({name,color}));
+  const types=['Concert','Stand-up','Proiecție film','Republica EDU','Închiriere sală','Eveniment Culture Hub','Rezervare terasă','Intern'];
+  const modules=[['contract','Contract și bani'],['tehnic','Rider tehnic'],['comunicare','Comunicare și promovare'],['bilete','Bilete'],['personal','Personal și siguranță'],['bar','Bar deschis'],['concession','Concession'],['montaj','Montaj și demontaj'],['echipament','Echipamente închiriate'],['tehnician','Tehnician de la noi'],['dupa','După eveniment'],['drepturi','Drepturi și acorduri']].map(([cod,nume])=>({cod,nume,tipuri:types.filter(x=>['Concert','Stand-up','Proiecție film'].includes(x))}));
+  const templates=[['C1','contract','Contract semnat','Ioana',12,true,'','producție'],['C2','contract','Avans încasat','Mihai',8,true,'C1','producție'],['T1','tehnic','Rider primit de la organizator','Bogdan',7,true,'','producție'],['T2','tehnic','Echipamente confirmate','Bogdan',4,true,'T1','producție'],['P1','comunicare','Afiș și descriere pregătite','Ioana',5,false,'','producție'],['P2','personal','Personal confirmat','Mihai',2,true,'','eveniment'],['B1','bilete','Verificare bilete','Ioana',1,false,'','eveniment'],['M1','montaj','Montaj pregătit','Bogdan',1,true,'T2','producție'],['S1','concession','Pregătire stoc și punct de servire','Echipa bar',1,false,'','eveniment'],['R1','dupa','Raport post-eveniment','Mihai',-2,false,'','eveniment']].map(([cod,modul,sarcina,responsabil,zile,critica,dependsOn,scope])=>({cod,modul,sarcina,responsabil,zile,critica,dependsOn,scope,prioritate:critica?'Critică':'Normală',anchor:'eveniment'}));
+  const e=(id,titlu,data,start,sfarsit,spatiu,tip,status,more={})=>({id,titlu,data,start,sfarsit,spatiu,tip,status,responsabil:'Ioana',module:'contract,tehnic,comunicare,bilete,personal,concession,montaj,dupa',vizibil:'Public',aprobatPublicare:'',creatLa:'2026-11-12 07:00:00',modificatLa:'1',...more});
+  const events=[e('DE1','Teo, Vio și Costel – Orizont Electric','2026-12-03','18:30','20:00','Sala mare','Stand-up','Confirmat',{productionId:'DP1',montaj:'15:00',proba:'17:00',probaResponsabil:'Bogdan',acces:'18:00',deschide:'Bogdan',participanti:450}),e('DE2','Teo, Vio și Costel – Orizont Electric, show 2','2026-12-03','21:00','22:30','Sala mare','Stand-up','Confirmat',{productionId:'DP1',acces:'20:30',demontaj:'23:30',inchide:'Bogdan',participanti:450}),e('DE3','Ansamblul Etnofolcloric Plăieșii','2026-12-04','19:00','21:00','Sala mare','Concert','Confirmat',{acces:'18:00',montaj:'15:00',participanti:400}),e('DE4','Casa Tâmplarului','2026-12-06','08:00','12:30','Sala mare','Închiriere sală','Confirmat',{vizibil:'Privat',module:'contract,personal'}),e('DE5','Balul Bobocilor FSEGA','2026-12-07','19:00','23:30','Sala mare','Concert','Confirmat'),e('DE6','Gospel – John Lakin & Friends','2026-12-09','19:00','21:00','Sala mare','Concert','Confirmat'),e('DE7','Seară de film și dialog','2026-12-11','18:00','20:30','Republica Culture Hub','Proiecție film','Opțiune',{optiunePana:'2026-12-05',module:'comunicare,personal,bar'}),e('DE8','Întâlnire de comunitate','2026-12-12','17:00','19:00','Republica Café','Eveniment Culture Hub','Opțiune',{optiunePana:'2026-12-04',module:'bar,comunicare'})];
+  const d={version:2,now,user:{name:'Mihai',role:'Manager',manager:true,finance:true,publish:true,readonly:false},lists:{spatii:spaces,tipuri:types,responsabili:['Mihai','Ioana','Bogdan','Echipa bar'],statusuri:['Opțiune','Confirmat','Anulat'],pragConcession:150,spatiuConcession:'Sala mare',pauza:30,comisioane:{}},modules,templates,events,tasks:[],rider:[],productions:[{id:'DP1',titlu:'Orizont Electric',responsabil:'Ioana',note:'Două reprezentații în aceeași zi',modificatLa:'1'}],resources:[{id:'DR1',nume:'Mixer digital',tip:'Echipament',cantitate:1,modificatLa:'1'},{id:'DR2',nume:'Microfoane wireless',tip:'Echipament',cantitate:4,modificatLa:'1'},{id:'DR3',nume:'Tehnician',tip:'Personal',cantitate:2,modificatLa:'1'}],reservations:[{id:'DB1',eventId:'DE1',resourceId:'DR1',start:'2026-12-03T15:00',end:'2026-12-03T23:30',cantitate:1,stare:'Rezervat',modificatLa:'1'}],documents:[],history:[]};
+  events.forEach(e=>demoSync(d,e));d.tasks.filter(t=>['C1','P1'].includes(t.sablon)&&t.eventId==='DE1').forEach(t=>t.stare='Gata');d.tasks.push({id:'DTgeneral',sarcina:'Pregătirea ziarului-meniu pentru ianuarie',responsabil:'Mihai',stare:'În lucru',termen:'2026-12-05',prioritate:'Ridicată',modificatLa:'1'});return d;
+}
+function demoSync(d,e){
+ const selected=splitIds(e.module);
+ d.templates.forEach(tp=>{
+   const shared=tp.scope==='producție'&&e.productionId,group=shared?d.events.filter(x=>x.productionId===e.productionId&&x.status!=='Anulat'&&splitIds(x.module).includes(tp.modul)).sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start)):[e],anchor=group[0]||e,want=shared?!!group.length:e.status!=='Anulat'&&selected.includes(tp.modul);
+   let t=d.tasks.find(x=>x.sablon===tp.cod&&(shared?x.productionId===e.productionId:!x.productionId&&x.eventId===e.id));
+   if(!want){if(t&&isOpenTask(t))t.stare='Anulată';return;}
+   if(!t){t={id:'DT'+crypto.randomUUID().slice(0,8),eventId:anchor.id,productionId:shared?e.productionId:'',modul:tp.modul,sarcina:tp.sarcina,responsabil:tp.responsabil,stare:'De făcut',sablon:tp.cod,critica:tp.critica?'DA':'',prioritate:tp.prioritate,modificatLa:'1'};d.tasks.push(t);}
+   if(t.stare==='Anulată')t.stare='De făcut';if(isOpenTask(t)&&t.termManual!=='DA')t.termen=addDaysIso(anchor.data,-tp.zile);
+ });
+ const group=d.tasks.filter(t=>t.eventId===e.id||(e.productionId&&t.productionId===e.productionId));
+ group.forEach(t=>{const tp=d.templates.find(x=>x.cod===t.sablon);if(tp&&tp.dependsOn&&isOpenTask(t))t.dependsOn=splitIds(tp.dependsOn).map(c=>group.find(x=>x.sablon===c)?.id||'missing:'+c).join(',');});
+}
+let demoData;
+function bootDemo(){
+ try{demoData=JSON.parse(localStorage.getItem(DEMO_KEY))||buildDemo();}catch{demoData=buildDemo();}
+ S.data=structuredClone(demoData); S.month=new Date(2026,11,1); document.body.classList.add('demo');
+ $('environmentBanner').innerHTML='<span>MEDIU DEMO · date fictive, izolate de Google Drive</span><button id="resetDemo">Resetează datele demo</button>'; $('resetDemo').onclick=()=>{if(confirm('Resetezi numai datele demonstrative?')){localStorage.removeItem(DEMO_KEY);location.reload();}};
+ $('btnOut').style.display='none';render();openPending();
+}
+async function demoApi(action,args){
+ const d=demoData,err=error=>({error}),now=new Date().toISOString(),id=p=>p+crypto.randomUUID().slice(0,8);
+ const persist=()=>{try{localStorage.setItem(DEMO_KEY,JSON.stringify(d));}catch{}};
+ const save=(arr,row,p)=>{const cur=arr.find(x=>x.id===row.id);if(cur&&String(cur.modificatLa||'')!==String(row.expectedModified||''))return err('Modificat între timp. Reîncarcă.');const v={...cur,...row,id:cur?.id||id(p),modificatLa:now};delete v.expectedModified;if(cur)Object.assign(cur,v);else arr.push(v);persist();return {ok:true,row:structuredClone(v)};};
+ if(action==='bootstrap')return structuredClone(d);
+ if(action==='save'){
+  const i=args.event||{},o=args.opts||{},cur=d.events.find(x=>x.id===i.id),e={...cur,...i};
+  if(cur&&cur.modificatLa!==o.expectedModified)return {staleEdit:true,current:structuredClone(cur)};
+  if(!e.titlu||!actualDate(e.data)||!actualTime(e.start)||!e.spatiu)return err('Titlu, dată, oră și spațiu obligatorii.');
+  if(['start','sfarsit','montaj','demontaj','proba','acces'].some(k=>e[k]&&!actualTime(e[k])))return err('Oră nevalidă.');
+  if(['afis','bilLink'].some(k=>e[k]&&!safeHttps(e[k])))return err('URL HTTPS obligatoriu.');
+  if(e.aprobatPublicare==='DA'&&!isPublishable(e))return err('Eveniment incomplet sau neconfirmat.');
+  if(cur?.aprobatPublicare==='DA'&&['titlu','titluPublic','data','start','sfarsit','acces','spatiu','descrierePublic','afis','bilLink','status'].some(k=>String(cur[k]||'')!==String(e[k]||'')))e.aprobatPublicare='';
+  if(e.status==='Opțiune'){e.optiunePana=e.optiunePana||[e.data,addDaysIso(d.now,10)].sort()[0];if(e.optiunePana>e.data)e.optiunePana=e.data;}else e.optiunePana='';
+  const dates=[e.data],count=Math.max(1,Math.min(52,Number(o.repeat?.count)||1));if(!cur&&o.repeat?.mode){for(let j=1;j<count;j++){let date=new Date(e.data+'T12:00:00');if(o.repeat.mode==='saptamanal'||o.repeat.mode==='doua')date.setDate(date.getDate()+j*(o.repeat.mode==='doua'?14:7));else date.setMonth(date.getMonth()+j);dates.push(iso(date));}}
+  const rows=dates.map((dt,j)=>({...e,id:cur?.id||id('DE'),data:dt,montajData:e.montajData?addDaysIso(e.montajData,dayN(dt)-dayN(e.data)):'',modificatLa:now,creatLa:e.creatLa||now}));
+  const clashes=rows.flatMap(r=>d.events.filter(x=>x.id!==r.id&&x.status!=='Anulat'&&r.status!=='Anulat'&&(x.spatiu===r.spatiu||[x.spatiu,r.spatiu].includes('Toată locația'))&&r.spatiu!=='Terasă'&&x.spatiu!=='Terasă'&&(()=>{let [a,b]=eventInterval(r),[c,z]=eventInterval(x);return a<z+d.lists.pauza&&c<b+d.lists.pauza;})()));
+  if(clashes.length&&(!o.force||!o.reason))return {needsConfirm:true,conflicts:clashes};
+  rows.forEach(v=>{const existing=d.events.find(x=>x.id===v.id);if(existing)Object.assign(existing,v);else d.events.push(v);demoSync(d,v);});d.history.push([now,'Mihai','Salvat',rows[0].id,rows[0].titlu,o.reason||'']);persist();return {ok:true,events:structuredClone(rows),tasks:structuredClone(d.tasks)};
+ }
+ if(action==='archive'){const e=d.events.find(x=>x.id===args.id);if(!e)return err('Eveniment inexistent');if(e.modificatLa!==args.expectedModified)return {staleEdit:true,current:structuredClone(e)};e.status='Anulat';demoSync(d,e);d.events=d.events.filter(x=>x.id!==e.id);persist();return {ok:true,id:e.id,tasks:structuredClone(d.tasks)};}
+ if(action==='task'){
+  const t=d.tasks.find(x=>x.id===args.id),p=args.patch;if(!t)return err('Sarcina nu există.');if(t.modificatLa!==p.expectedModified)return err('Sarcina modificată între timp.');
+  if(p.dependsOn!==undefined){const map=new Map(d.tasks.map(x=>[x.id,splitIds(x.dependsOn)]));map.set(t.id,splitIds(p.dependsOn));const walk=(k,seen)=>seen.has(k)|| (map.get(k)||[]).some(z=>walk(z,new Set([...seen,k])));if(walk(t.id,new Set())||splitIds(p.dependsOn).some(k=>!map.has(k)))return err('Dependență circulară sau necunoscută.');}
+  const candidate={...t,...p};if(['Gata','În lucru'].includes(p.stare)&&blockers(candidate,d.tasks).length)return err('Rezolvă dependențele.');if(['Anulată','Nu se aplică'].includes(p.stare)&&!p.motiv?.trim())return err('Justificare obligatorie.');if(p.stare==='Anulată'&&t.critica==='DA')return err('Sarcina critică poate fi doar exceptată.');Object.assign(t,p,{modificatLa:now});delete t.expectedModified;if(p.termen!==undefined)t.termManual='DA';persist();return {ok:true,task:structuredClone(t)};
+ }
+ if(action==='task_add'){const t={...args.task,id:id('DT'),stare:'De făcut',modificatLa:now};if(!t.sarcina?.trim())return err('Scrie sarcina.');d.tasks.push(t);persist();return {ok:true,task:structuredClone(t)};}
+ if(action==='rider_save')return save(d.rider,args.row,'DRI');
+ if(action==='production_save')return save(d.productions,args.row,'DP');
+ if(action==='resource_save'){if(!args.row.nume||!(+args.row.cantitate>0))return err('Nume și capacitate obligatorii');return save(d.resources,args.row,'DR');}
+ if(action==='reservation_save'){const r=args.row,res=d.resources.find(x=>x.id===r.resourceId);if(!res||!(+r.cantitate>0)||!r.start||!r.end||r.start>=r.end)return err('Interval invalid');if(r.stare==='Rezervat'&&maxConcurrent(d.reservations.filter(x=>x.id!==r.id&&x.resourceId===r.resourceId&&x.stare==='Rezervat'),r.start,r.end)+Number(r.cantitate)>Number(res.cantitate))return err('Capacitate depășită: '+res.nume);return save(d.reservations,r,'DB');}
+ if(action==='document_save'){if(!safeHttps(args.row.url)||!args.row.titlu)return err('Document sau URL invalid.');return save(d.documents,args.row,'DD');}
+ if(action==='folder_create')return err('În demo nu se creează foldere reale. Funcția este disponibilă în Apps Script după configurare.');
+ if(action==='history')return {rows:d.history.filter(r=>r[3]===args.eventId).reverse()};
+ if(action==='public_program')return {events:d.events.filter(e=>isPublishable(e)&&e.data.startsWith(args.month))};
+ return err('Acțiune necunoscută.');
+}

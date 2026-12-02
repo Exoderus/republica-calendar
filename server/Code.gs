@@ -9,7 +9,6 @@
  */
 
 const CLIENT_ID = '541619680642-c3rufd8rfgg8mtuikvj0218irm9rohsj.apps.googleusercontent.com';
-const SS_ID = '1WC0rnBY_tHXwj_Fxi5X2IucptQx5lWwG92HS9A1a4Pg';
 const SHEET_EV = 'Evenimente';
 const SHEET_LISTE = 'Liste';
 const SHEET_LOG = 'Jurnal';
@@ -35,7 +34,7 @@ const COLS = ['id', 'titlu', 'tip', 'spatiu', 'data', 'start', 'sfarsit', 'monta
   'tehnic', 'bar', 'note', 'creatDe', 'creatLa', 'modificatDe', 'modificatLa', 'arhivat', 'optiunePana',
   'module', 'barInterval', 'pachetBar', 'bilPlatforma', 'bilLink', 'capacitate', 'bilVandute', 'spectatoriReali', 'consumBar', 'feedback',
   'deschide', 'inchide', 'echipOrg', 'configurare', 'contactTehnic', 'acces', 'proba', 'montajData',
-  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic'];
+  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil'];
 
 const LABELS = {
   titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
@@ -50,7 +49,7 @@ const LABELS = {
   deschide: 'Deschide la montaj', inchide: 'Închide după demontaj', echipOrg: 'Vin cu echipamentul lor',
   configurare: 'Configurare sală', contactTehnic: 'Contact tehnic organizator',
   acces: 'Acces public de la', proba: 'Probă de sunet', montajData: 'Montaj din ziua',
-  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj'
+  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet'
 };
 
 const EDITABLE = Object.keys(LABELS);
@@ -60,13 +59,15 @@ const NUMERIC = ['participanti', 'valoare', 'avans', 'pachetBar', 'capacitate', 
 
 let USER_ = null; // { email, name } pentru cererea curentă
 
-function doGet() {
+function doGet(e) {
+  if(e && e.parameter && e.parameter.action === 'public_program') return json_(publicProgram_(e.parameter.month));
   return json_({ ok: true, service: 'Republica | 1963 · Calendar' });
 }
 
 function doPost(e) {
   try {
     const req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    if (req.action === 'public_program') return json_(publicProgram_(req.month));
     const who = verify_(req.token);
     if (who.error) return json_(who);
     const me = member_(who.email);
@@ -75,13 +76,20 @@ function doPost(e) {
     if (req.action === 'bootstrap') return json_(getData());
     if (me.readonly) return json_({ error: 'readonly', message: 'Ai acces doar pentru citire.' });
     if (req.action === 'save') return json_(saveEvent(req.event || {}, req.opts || {}));
+    if (req.action === 'production_save') return json_(saveEntity_('Productii', PRODUCTION_COLS, [], req.row));
+    if (req.action === 'resource_save') return json_(saveEntity_('Resurse', RESOURCE_COLS, ['cantitate'], req.row));
+    if (req.action === 'reservation_save') return json_(saveReservation_(req.row));
+    if (req.action === 'document_save') return json_(saveDocument_(req.row));
+    if (req.action === 'folder_create') return json_(createEventFolder_(req.eventId));
+    if (req.action === 'history') return json_(eventHistory_(req.eventId));
     if (req.action === 'archive') return json_(archiveEvent(String(req.id || ''), req.expectedModified));
     if (req.action === 'task') return json_(taskUpdate(String(req.id || ''), req.patch || {}));
     if (req.action === 'task_add') return json_(taskAdd(req.task || {}));
     if (req.action === 'rider_save') return json_(riderSave(req.row || {}));
     return json_({ error: 'bad_request' });
   } catch (err) {
-    return json_({ error: 'server', message: String(err && err.message || err) });
+    console.error(err);
+    return json_({ error: 'server', message: 'Operațiunea nu a reușit. Verifică jurnalul serverului.' });
   }
 }
 
@@ -96,14 +104,14 @@ function verify_(token) {
   const cache = CacheService.getScriptCache();
   const ck = 'tok_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, token));
   const hit = cache.get(ck);
-  if (hit) return JSON.parse(hit);
+  if (hit) { const cached = JSON.parse(hit); if (cached.exp * 1000 > Date.now()) return cached; }
   const r = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(token), { muteHttpExceptions: true });
   if (r.getResponseCode() !== 200) return { error: 'unauthorized' };
   const t = JSON.parse(r.getContentText());
   const okIss = t.iss === 'accounts.google.com' || t.iss === 'https://accounts.google.com';
   if (t.aud !== CLIENT_ID || !okIss || String(t.email_verified) !== 'true' || Number(t.exp) * 1000 < Date.now()) return { error: 'unauthorized' };
-  const out = { email: String(t.email).toLowerCase() };
-  const ttl = Math.max(30, Math.min(600, Number(t.exp) - Math.floor(Date.now() / 1000)));
+  const out = { email: String(t.email).toLowerCase(), exp: Number(t.exp) };
+  const ttl = Math.max(1, Math.min(600, Number(t.exp) - Math.floor(Date.now() / 1000)));
   cache.put(ck, JSON.stringify(out), ttl);
   return out;
 }
@@ -111,31 +119,37 @@ function verify_(token) {
 /** Foaia „Echipa”: Nume | Email Google | Acces (Activ / Inactiv) */
 function member_(email) {
   const sh = ss_().getSheetByName(SHEET_TEAM);
-  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 3).getDisplayValues();
+  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 5)).getDisplayValues();
   const ok = ['activ', 'doar citire'];
   const r = rows.find(x => String(x[1]).trim().toLowerCase() === email && ok.indexOf(String(x[2]).trim().toLowerCase()) >= 0);
-  return r ? { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire' } : null;
+  if (!r) return null;
+  const role = ['Manager','Comercial','Operațional','Comunicare'].includes(r[3]) ? r[3] : 'Operațional';
+  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, department: r[4] || '', finance: role === 'Manager' || role === 'Comercial', publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
 }
 
 /* ---------- API ---------- */
 
 function getData() {
+  if(!ss_().getSheetByName('Productii')) return {error:'Migrarea V2 nu a fost executată.'};
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const events = readAll_(true).filter(e => e.arhivat !== 'DA');
+    const events = readAll_(false).filter(e => e.arhivat !== 'DA');
     events.forEach(e => delete e._row);
-    return {
-      user: USER_,
+    return redactData_({
+      version: 2, user: USER_,
       lists: readLists_(),
       modules: readModules_(),
       templates: readTemplates_(),
       events: events,
       tasks: readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM).map(strip_),
       rider: readTable_(SHEET_RIDER, RIDER_COLS, RIDER_NUM).map(strip_),
-      sheetUrl: ss_().getUrl(),
+      productions: readTable_('Productii', PRODUCTION_COLS, []).map(strip_),
+      resources: readTable_('Resurse', RESOURCE_COLS, ['cantitate']).map(strip_),
+      reservations: readTable_('RezervariResurse', RESERVATION_COLS, ['cantitate']).map(strip_),
+      documents: readTable_('Documente', DOCUMENT_COLS, []).map(strip_),
       now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd')
-    };
+    });
   } finally {
     lock.releaseLock();
   }
@@ -147,14 +161,23 @@ function getData() {
  */
 function saveEvent(input, opts) {
   opts = opts || {};
-  const ev = clean_(input);
-  const err = validate_(ev);
-  if (err) return { error: err };
+  let ev;
 
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const all = readAll_(false);
+    const existing = input.id ? all.find(e => e.id === input.id) : null;
+    if (input.id && (!existing || existing.arhivat === 'DA')) return {error:'Evenimentul nu există.'};
+    const proposed = Object.assign({}, existing || {}, input);
+    if (!USER_.finance) FINANCE_FIELDS.forEach(k => proposed[k] = existing ? existing[k] : '');
+    if (!USER_.publish) proposed.aprobatPublicare = existing ? existing.aprobatPublicare : '';
+    ev = clean_(proposed);
+    const err = validate_(ev); if (err) return {error:err};
+    validateOperationsTemplates();
+    if(existing && ev.status!=='Anulat' && !USER_.manager && modsOf_(existing).some(m=>!modsOf_(ev).includes(m)&&readTemplates_().some(t=>t.modul===m&&t.critica))) return {error:'Doar managerul poate elimina un modul critic.'};
+    if (ev.productionId && !readTable_('Productii', PRODUCTION_COLS, []).some(p => p.id === ev.productionId)) return {error:'Producție necunoscută.'};
+    if (ev.aprobatPublicare === 'DA' && (!existing || existing.aprobatPublicare !== 'DA') && (ev.status !== 'Confirmat' || !publicComplete_(ev))) return {error:'Pentru publicare: confirmă evenimentul și completează descrierea, afișul și linkul de bilete (dacă se aplică).'};
     const user = currentUser_();
     const now = stamp_();
     const sh = ss_().getSheetByName(SHEET_EV);
@@ -162,13 +185,13 @@ function saveEvent(input, opts) {
     if (ev.id) {
       const cur = all.find(e => e.id === ev.id);
       if (!cur) return { error: 'Evenimentul nu mai există în Sheet.' };
-      if (opts.expectedModified !== undefined && String(cur.modificatLa || '') !== String(opts.expectedModified || '')) {
+      if (String(cur.modificatLa || '') !== String(opts.expectedModified || '')) {
         const fresh = Object.assign({}, cur); delete fresh._row;
-        return { staleEdit: true, current: fresh };
+        return redactResponse_({ staleEdit: true, current: fresh });
       }
       if (ev.status === STATUS_OPTIUNE && cur.status !== STATUS_OPTIUNE) ev.optiunePana = optMin_(ev.optiunePana, ev.data);
       const conflicts = findConflicts_(ev, all, [ev.id]);
-      if (conflicts.length && !opts.force) return { needsConfirm: true, conflicts: conflicts };
+      if (conflicts.length && !(opts.force && USER_.manager && String(opts.reason || '').trim())) return { needsConfirm: true, conflicts: conflicts };
 
       const changes = [];
       EDITABLE.forEach(k => {
@@ -178,20 +201,21 @@ function saveEvent(input, opts) {
       });
       if (!changes.length) {
         const same = Object.assign({}, cur); delete same._row;
-        return { ok: true, events: [same], unchanged: true };
+        return redactResponse_({ ok: true, events: [same], unchanged: true });
       }
       const merged = Object.assign({}, cur, ev, { modificatDe: user, modificatLa: now });
       // aprobarea pentru publicare cade dacă se schimbă ce vede publicul după ce a fost aprobat
       if (cur.aprobatPublicare === 'DA' && merged.aprobatPublicare === 'DA' &&
-          ['titluPublic', 'titlu', 'descrierePublic', 'afis', 'data', 'start', 'spatiu', 'bilLink', 'status'].some(k => String(cur[k] || '') !== String(merged[k] || ''))) {
+          ['titluPublic', 'titlu', 'descrierePublic', 'afis', 'data', 'start', 'sfarsit', 'acces', 'tip', 'spatiu', 'bilLink', 'status', 'vizibil'].some(k => String(cur[k] || '') !== String(merged[k] || ''))) {
         merged.aprobatPublicare = ''; changes.push('Aprobat pentru publicare: DA → — (s-a schimbat ce vede publicul)');
       }
       writeRow_(sh, cur._row, merged);
-      log_(user, 'Modificat', merged.id, merged.titlu, changes.join('; '));
+      log_(user, 'Modificat', merged.id, merged.titlu, changes.join('; ') + (conflicts.length ? ' | Derogare: ' + safeText_(opts.reason) : ''));
       const tasks = syncTasks_([{ ev: merged, prev: cur }]);
+      if(merged.status===STATUS_ANULAT) cancelResourceBookings_(merged.id);
       notifyChange_(cur, merged);
       delete merged._row;
-      return { ok: true, events: [merged], conflicts: conflicts, tasks: tasks };
+      return redactResponse_({ ok: true, events: [merged], conflicts: conflicts, tasks: tasks });
     }
 
     // Eveniment nou (eventual repetat)
@@ -201,21 +225,23 @@ function saveEvent(input, opts) {
     let conflicts = [];
     dates.forEach(d => {
       const copy = Object.assign({}, ev, { data: d });
+      if (ev.montajData) copy.montajData = addDays_(d, -daysBetween_(ev.montajData, ev.data));
+      if (copy.optiunePana && copy.optiunePana > d) copy.optiunePana = d;
       conflicts = conflicts.concat(findConflicts_(copy, all.concat(rows), []).map(c => Object.assign(c, { pentru: d })));
       rows.push(Object.assign(copy, {
         id: newId_(all.concat(rows)), creatDe: user, creatLa: now, modificatDe: user, modificatLa: now, arhivat: ''
       }));
     });
-    if (conflicts.length && !opts.force) return { needsConfirm: true, conflicts: conflicts };
+    if (conflicts.length && !(opts.force && USER_.manager && String(opts.reason || '').trim())) return { needsConfirm: true, conflicts: conflicts };
 
     const start = sh.getLastRow() + 1;
     ensureRows_(sh, start + rows.length);
     formatRows_(sh, start, rows.length);
     sh.getRange(start, 1, rows.length, COLS.length).setValues(rows.map(toRow_));
     const det = rows.length > 1 ? 'Serie de ' + rows.length + ': ' + rows.map(r => r.data).join(', ') : summary_(rows[0]);
-    log_(user, rows.length > 1 ? 'Adăugat (serie)' : 'Adăugat', rows.map(r => r.id).join(', '), ev.titlu, det);
+    log_(user, rows.length > 1 ? 'Adăugat (serie)' : 'Adăugat', rows.map(r => r.id).join(', '), ev.titlu, det + (conflicts.length ? ' | Derogare: ' + safeText_(opts.reason) : ''));
     const tasks = syncTasks_(rows.map(r => ({ ev: r, prev: null })));
-    return { ok: true, events: rows, conflicts: conflicts, tasks: tasks };
+    return redactResponse_({ ok: true, events: rows, conflicts: conflicts, tasks: tasks });
   } finally {
     lock.releaseLock();
   }
@@ -223,21 +249,24 @@ function saveEvent(input, opts) {
 
 /** Nu ștergem nimic: evenimentul primește „Arhivat = DA” și dispare din aplicație, dar rămâne în Sheet. */
 function archiveEvent(id, expectedModified) {
+  if (!USER_.manager) return {error:'Doar managerul poate arhiva.'};
+  validateOperationsTemplates();
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     const all = readAll_(false);
     const cur = all.find(e => e.id === id);
     if (!cur) return { error: 'Evenimentul nu mai există în Sheet.' };
-    if (expectedModified !== undefined && String(cur.modificatLa || '') !== String(expectedModified || '')) {
+    if (String(cur.modificatLa || '') !== String(expectedModified || '')) {
       const fresh = Object.assign({}, cur); delete fresh._row;
-      return { staleEdit: true, current: fresh };
+      return redactResponse_({ staleEdit: true, current: fresh });
     }
     const user = currentUser_();
     const merged = Object.assign({}, cur, { arhivat: 'DA', modificatDe: user, modificatLa: stamp_() });
     writeRow_(ss_().getSheetByName(SHEET_EV), cur._row, merged);
     log_(user, 'Arhivat', id, cur.titlu, summary_(cur));
     const tasks = syncTasks_([{ ev: merged, prev: cur }]);
+    cancelResourceBookings_(merged.id);
     notifyChange_(cur, merged);
     return { ok: true, id: id, tasks: tasks };
   } finally {
@@ -247,13 +276,13 @@ function archiveEvent(id, expectedModified) {
 
 /* ---------- Citire și scriere ---------- */
 
-function ss_() { return SpreadsheetApp.openById(SS_ID); }
+function ss_() { return SpreadsheetApp.openById(operationsProperty_('OPERATIONS_SHEET_ID')); }
 
 function currentUser_() {
   return USER_ ? USER_.name : 'necunoscut';
 }
 
-function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss'); }
+function stamp_() { return Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss.SSS'); }
 
 function readAll_(fillMissingIds) {
   const sh = ss_().getSheetByName(SHEET_EV);
@@ -283,8 +312,8 @@ function rowToEv_(r) {
   const e = {};
   COLS.forEach((k, i) => {
     let v = r[i];
-    if (k === 'data' || k === 'optiunePana') v = normDate_(v);
-    else if (['start', 'sfarsit', 'montaj', 'demontaj'].indexOf(k) >= 0) v = normTime_(v);
+    if (k === 'data' || k === 'optiunePana' || k === 'montajData') v = normDate_(v);
+    else if (['start', 'sfarsit', 'montaj', 'demontaj','proba','acces'].indexOf(k) >= 0) v = normTime_(v);
     else if (NUMERIC.indexOf(k) >= 0) v = (v === '' || v === null) ? '' : Number(String(v).replace(/\s/g, '').replace(',', '.')) || 0;
     else if (v instanceof Date) v = Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm:ss');
     else v = String(v === null || v === undefined ? '' : v).trim();
@@ -353,13 +382,13 @@ function log_(user, action, id, titlu, details) {
   const sh = ss_().getSheetByName(SHEET_LOG);
   const row = sh.getLastRow() + 1;
   ensureRows_(sh, row);
-  sh.getRange(row, 1, 1, 6).setNumberFormat('@').setValues([[stamp_(), user + (USER_ ? ' <' + USER_.email + '>' : ''), action, id, titlu, details]]);
+  sh.getRange(row, 1, 1, 6).setNumberFormat('@').setValues([[stamp_(), user + (USER_ ? ' <' + USER_.email + '>' : ''), action, id, titlu, details].map(safeText_)]);
 }
 
 
 /* ---------- Module, șabloane, sarcini, rider ---------- */
 
-const TASK_COLS = ['id', 'eventId', 'modul', 'sarcina', 'responsabil', 'zile', 'termen', 'stare', 'sablon', 'note', 'modificatDe', 'modificatLa'];
+const TASK_COLS = ['id', 'eventId', 'modul', 'sarcina', 'responsabil', 'zile', 'termen', 'stare', 'sablon', 'note', 'modificatDe', 'modificatLa', 'prioritate', 'dependsOn', 'productionId', 'motiv', 'critica', 'termManual'];
 const TASK_NUM = ['zile'];
 const RIDER_COLS = ['id', 'eventId', 'echipament', 'cantitate', 'sursa', 'partener', 'cost', 'pret', 'stare', 'note', 'modificatDe', 'modificatLa'];
 const RIDER_NUM = ['cantitate', 'cost', 'pret'];
@@ -381,7 +410,7 @@ function readModules_() {
 function readTemplates_() {
   const sh = ss_().getSheetByName(SHEET_TEMPLATES);
   if (sh.getLastRow() < 2) return [];
-  const nc = Math.min(Math.max(sh.getLastColumn(), 5), 7);
+  const nc = Math.min(Math.max(sh.getLastColumn(), 5), 11);
   return sh.getRange(2, 1, sh.getLastRow() - 1, nc).getDisplayValues()
     .filter(r => String(r[0]).trim() && String(r[1]).trim() && String(r[2]).trim())
     .map(r => ({
@@ -391,7 +420,7 @@ function readTemplates_() {
       rez: /^R/i.test(String(r[4]).trim()),
       zile: Number(String(r[4]).trim().replace(/^R\+?/i, '').replace(',', '.')) || 0,
       critica: /^(da|x|1|true)$/i.test(String(r[5] || '').trim()),
-      prelungire: Number(r[6]) || 0
+      prelungire: Number(r[6]) || 0, dependsOn: String(r[7] || ''), scope: String(r[8] || '') === 'producție' ? 'producție' : 'eveniment', prioritate: String(r[9] || 'Normală'), anchor: String(r[10] || 'eveniment')
     }));
 }
 
@@ -483,82 +512,8 @@ function tplText_(tp, ev) {
  * data sau responsabilul schimbat → termenele și responsabilii sarcinilor nefăcute se actualizează.
  * Întoarce sarcinile modificate sau create.
  */
-function syncTasks_(pairs) {
-  const templates = readTemplates_();
-  const all = readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM);
-  const user = currentUser_(), now = stamp_();
-  const changed = [], created = [];
-  pairs.forEach(({ ev, prev }) => {
-    const dead = ev.arhivat === 'DA' || ev.status === STATUS_ANULAT;
-    const mods = dead ? [] : modsOf_(ev);
-    const mine = all.filter(t => t.eventId === ev.id);
-    templates.forEach(tp => {
-      const want = mods.indexOf(tp.modul) >= 0;
-      const t = mine.find(x => x.sablon === tp.cod);
-      const resp = tplResp_(tp, ev), text = tplText_(tp, ev);
-      let termen = addDays_(ev.data, -tp.zile);
-      if (tp.rez) {
-        const rezData = String(ev.creatLa || stamp_()).slice(0, 10);
-        termen = addDays_(rezData, tp.zile);
-        if (termen > ev.data) termen = ev.data;
-      }
-      if (want && !t) {
-        const nt = {
-          id: newSimpleId_('T', all.concat(created)), eventId: ev.id, modul: tp.modul, sarcina: text,
-          responsabil: resp, zile: tp.zile, termen: termen, stare: T_OPEN, sablon: tp.cod, note: '',
-          modificatDe: user, modificatLa: now
-        };
-        created.push(nt);
-        return;
-      }
-      if (!t) return;
-      let dirty = false;
-      if (want && t.stare === T_CANCEL) { t.stare = T_OPEN; dirty = true; }
-      if (!want && t.stare === T_OPEN) { t.stare = T_CANCEL; dirty = true; }
-      if (t.stare === T_OPEN) {
-        if (t.termen !== termen && prev && prev.data !== ev.data && !tp.rez) { t.termen = termen; dirty = true; }
-        if (tp.responsabil.charAt(0) === '@' && prev && t.responsabil === tplResp_(tp, prev) && t.responsabil !== resp) {
-          t.responsabil = resp; dirty = true;
-        }
-        if (tp.sarcina.indexOf('{') >= 0 && t.sarcina !== text) { t.sarcina = text; dirty = true; }
-      }
-      if (dirty) { t.modificatDe = user; t.modificatLa = now; changed.push(t); }
-    });
-    // sarcinile adăugate de mână rămân, dar se anulează odată cu evenimentul
-    if (dead) mine.filter(t => !t.sablon && t.stare === T_OPEN).forEach(t => {
-      t.stare = T_CANCEL; t.modificatDe = user; t.modificatLa = now; changed.push(t);
-    });
-  });
-  changed.forEach(t => writeTableRow_(SHEET_TASKS, TASK_COLS, TASK_NUM, t._row, t));
-  appendTableRows_(SHEET_TASKS, TASK_COLS, TASK_NUM, created);
-  return changed.concat(created).map(t => strip_(Object.assign({}, t)));
-}
-
-function taskUpdate(id, patch) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const all = readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM);
-    const t = all.find(x => x.id === id);
-    if (!t) return { error: 'Sarcina nu mai există.' };
-    const before = t.stare + ' · ' + t.responsabil + ' · ' + t.termen;
-    if (patch.stare !== undefined && [T_OPEN, T_DONE, T_CANCEL].indexOf(patch.stare) >= 0) t.stare = patch.stare;
-    if (patch.responsabil !== undefined) t.responsabil = String(patch.responsabil).trim().slice(0, 100);
-    if (patch.termen !== undefined) t.termen = normDate_(patch.termen);
-    if (patch.note !== undefined) t.note = safeText_(patch.note);
-    t.modificatDe = currentUser_(); t.modificatLa = stamp_();
-    writeTableRow_(SHEET_TASKS, TASK_COLS, TASK_NUM, t._row, t);
-    log_(t.modificatDe, 'Sarcină', t.eventId, t.sarcina, before + ' → ' + t.stare + ' · ' + t.responsabil + ' · ' + t.termen);
-    let event = null;
-    if (patch.stare === T_DONE) {
-      const tp = readTemplates_().find(x => x.cod === t.sablon);
-      if (tp && tp.prelungire > 0) event = extendOption_(t.eventId, tp.prelungire, t.sarcina);
-    }
-    return { ok: true, task: strip_(t), event: event };
-  } finally {
-    lock.releaseLock();
-  }
-}
+function syncTasks_(pairs) { return syncOperationsTasks_(pairs); }
+function taskUpdate(id, patch) { return updateOperationsTask_(id, patch); }
 
 /** Prelungește opțiunea unui eveniment (ex. după ce contractul a fost trimis clientului). */
 function extendOption_(eventId, zile, motiv) {
@@ -566,7 +521,7 @@ function extendOption_(eventId, zile, motiv) {
   const cur = all.find(e => e.id === eventId);
   if (!cur || cur.status !== STATUS_OPTIUNE) return null;
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  const nou = addDays_(today, zile);
+  const nou = [addDays_(today, zile), cur.data].sort()[0];
   if (cur.optiunePana && cur.optiunePana >= nou) return null;
   const merged = Object.assign({}, cur, { optiunePana: nou, modificatDe: currentUser_(), modificatLa: stamp_() });
   writeRow_(ss_().getSheetByName(SHEET_EV), cur._row, merged);
@@ -575,25 +530,7 @@ function extendOption_(eventId, zile, motiv) {
   return merged;
 }
 
-function taskAdd(input) {
-  const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
-  try {
-    const sarcina = safeText_(input.sarcina);
-    if (!sarcina || !input.eventId) return { error: 'Scrie ce trebuie făcut.' };
-    const all = readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM);
-    const t = {
-      id: newSimpleId_('T', all), eventId: String(input.eventId), modul: String(input.modul || ''), sarcina: sarcina,
-      responsabil: String(input.responsabil || '').trim(), zile: '', termen: normDate_(input.termen), stare: T_OPEN,
-      sablon: '', note: safeText_(input.note), modificatDe: currentUser_(), modificatLa: stamp_()
-    };
-    appendTableRows_(SHEET_TASKS, TASK_COLS, TASK_NUM, [t]);
-    log_(t.modificatDe, 'Sarcină nouă', t.eventId, t.sarcina, t.responsabil + ' · ' + t.termen);
-    return { ok: true, task: t };
-  } finally {
-    lock.releaseLock();
-  }
-}
+function taskAdd(input) { return addOperationsTask_(input); }
 
 function riderSave(input) {
   const lock = LockService.getScriptLock();
@@ -609,18 +546,24 @@ function riderSave(input) {
       note: safeText_(input.note), modificatDe: currentUser_(), modificatLa: stamp_()
     };
     if (!o.echipament || !o.eventId) return { error: 'Scrie echipamentul.' };
+    if (!readAll_(false).some(e => e.id === o.eventId && e.arhivat !== 'DA' && e.status !== STATUS_ANULAT)) return {error:'Eveniment indisponibil.'};
+    if (o.cantitate !== '' && (!Number.isFinite(o.cantitate) || o.cantitate <= 0)) return {error:'Cantitate invalidă.'};
     if (input.id) {
       const cur = all.find(x => x.id === input.id);
       if (!cur) return { error: 'Rândul nu mai există.' };
+      if (cur.eventId !== o.eventId) return {error:'Riderul aparține altui eveniment.'};
+      if (String(cur.modificatLa || '') !== String(input.expectedModified || '')) return {error:'Rider modificat între timp. Reîncarcă.'};
+      if (!USER_.finance) {o.cost = cur.cost; o.pret = cur.pret;}
       const merged = Object.assign(cur, o);
       writeTableRow_(SHEET_RIDER, RIDER_COLS, RIDER_NUM, cur._row, merged);
       log_(o.modificatDe, 'Rider', o.eventId, o.echipament, o.stare + ' · ' + o.sursa + (o.partener ? ' (' + o.partener + ')' : '') + ' · cost ' + o.cost + ' · preț ' + o.pret);
-      return { ok: true, row: strip_(merged) };
+      return redactResponse_({ ok: true, row: strip_(merged) });
     }
+    if (!USER_.finance) {o.cost = ''; o.pret = ''; }
     o.id = newSimpleId_('R', all);
     appendTableRows_(SHEET_RIDER, RIDER_COLS, RIDER_NUM, [o]);
     log_(o.modificatDe, 'Rider nou', o.eventId, o.echipament, o.sursa + (o.partener ? ' (' + o.partener + ')' : '') + ' · cost ' + o.cost + ' · preț ' + o.pret);
-    return { ok: true, row: o };
+    return redactResponse_({ ok: true, row: o });
   } finally {
     lock.releaseLock();
   }
@@ -641,7 +584,7 @@ function clean_(input) {
     if (v === undefined || v === null) v = '';
     if (NUMERIC.indexOf(k) >= 0) {
       v = String(v).replace(/\s/g, '').replace(',', '.');
-      v = v === '' ? '' : (isNaN(Number(v)) ? '' : Number(v));
+      v = v === '' ? '' : Number(v);
     } else {
       v = String(v).trim().slice(0, 2000);
       if (/^[=+\-@]/.test(v)) v = "'" + v; // textul nu devine formulă în Sheet
@@ -657,20 +600,33 @@ function clean_(input) {
   }
   ['start', 'sfarsit', 'montaj', 'demontaj', 'acces', 'proba'].forEach(k => ev[k] = normTime_(ev[k]));
   ev.montajData = normDate_(ev.montajData);
-  if (ev.montajData && (ev.montajData >= ev.data || !ev.montaj)) ev.montajData = ''; // doar o zi anterioară, și doar cu oră
+   // doar o zi anterioară, și doar cu oră
   if (ev.montaj && !ev.deschide) ev.deschide = DE_TURA;
   if (ev.demontaj && !ev.inchide) ev.inchide = DE_TURA;
   ev.module = modsOf_(ev).join(',');
   if (ev.vizibil !== 'Public' && ev.vizibil !== 'Privat') ev.vizibil = defaultVizibil_(ev.tip);
-  ev.aprobatPublicare = ev.vizibil === 'Public' && ev.aprobatPublicare === 'DA' ? 'DA' : '';
+  ev.aprobatPublicare = ev.vizibil === 'Public' && ev.aprobatPublicare === 'DA' && ev.status === 'Confirmat' ? 'DA' : '';
+  if (ev.optiunePana && ev.optiunePana > ev.data) ev.optiunePana = ev.data;
   return ev;
 }
 
 function validate_(ev) {
   if (!ev.titlu) return 'Lipsește titlul.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ev.data)) return 'Data nu e validă.';
+  if (!validDate_(ev.data)) return 'Data nu e validă.';
   if (!ev.spatiu) return 'Alege spațiul.';
   if (!ev.start) return 'Lipsește ora de început.';
+  const dateFields=['optiunePana','montajData'];
+  if (dateFields.some(k => ev[k] && !validDate_(ev[k]))) return 'Dată invalidă.';
+  if (['start','sfarsit','montaj','demontaj','proba','acces'].some(k => ev[k] && !validTime_(ev[k]))) return 'Oră invalidă.';
+  if (ev.montaj && !ev.montajData && ev.montaj > ev.start) return 'Montajul începe după eveniment.';
+  if (ev.acces && ev.acces > ev.start) return 'Accesul public este după început.';
+  if (ev.proba && ev.proba > ev.start) return 'Proba este după început.';
+  if (NUMERIC.some(k => ev[k] !== '' && ev[k] != null && (!Number.isFinite(ev[k]) || ev[k] < 0))) return 'Valoare numerică invalidă.';
+  if (['afis','bilLink'].some(k => ev[k] && !safeUrl_(ev[k]))) return 'Folosește linkuri HTTPS valide.';
+  const lists=readLists_();
+  if (!lists.spatii.some(s=>s.name===ev.spatiu) || !lists.statusuri.includes(ev.status)) return 'Spațiu sau status necunoscut.';
+  if ([ev.responsabil,ev.probaResponsabil].some(r=>r && !lists.responsabili.includes(r))) return 'Responsabil necunoscut.';
+  if (ev.montajData && (!ev.montaj || ev.montajData >= ev.data)) return 'Data montajului trebuie să fie anterioară evenimentului.';
   if (ev.montajData && daysBetween_(ev.montajData, ev.data) > 7) return 'Montajul poate începe cu cel mult 7 zile înainte.';
   return '';
 }
@@ -740,12 +696,12 @@ function interval_(e) {
   let st = toMin_(e.start); if (st === null) st = 0;
   let s = toMin_(e.montaj);
   let sBase = base;
-  if (s === null) s = st;
+  if (s === null) s = toMin_(e.acces) === null ? st : Math.min(st,toMin_(e.acces));
   else if (e.montajData) sBase = dayNum_(e.montajData) * 1440;
   else if (s > st) s = st; // montaj trecut după start în aceeași zi: îl tratăm ca start
   let f = toMin_(e.demontaj);
   if (f === null) f = toMin_(e.sfarsit);
-  if (f === null) f = Math.min(st + 120, 24 * 60);
+  if (f === null) f = st + 120;
   if (f <= st) f += 24 * 60; // trece de miezul nopții
   return [sBase + s, base + f];
 }
@@ -764,6 +720,7 @@ function staffWindows_(e) {
     const s0 = (e.montajData ? dayNum_(e.montajData) * 1440 : base) + toMin_(e.montaj);
     out.push({ who: e.deschide, rol: 'montaj', s: s0, f: base + st });
   }
+  if (e.probaResponsabil && toMin_(e.proba) !== null) out.push({who:e.probaResponsabil,rol:'probă',s:base+toMin_(e.proba),f:base+Math.max(st,toMin_(e.proba)+1)});
   if (e.inchide && e.inchide !== DE_TURA && toMin_(e.demontaj) !== null) {
     let fin = toMin_(e.sfarsit); if (fin === null) fin = st + 120; if (fin <= st) fin += 1440;
     let d = toMin_(e.demontaj); if (d <= st) d += 1440;
@@ -780,13 +737,13 @@ let PAUZA_ = null;
 function pauza_() { if (PAUZA_ === null) { try { PAUZA_ = readLists_().pauza; } catch (e) { PAUZA_ = 0; } } return PAUZA_; }
 
 function findConflicts_(ev, all, excludeIds) {
-  if (ev.status === STATUS_ANULAT) return [];
+  if (ev.status === STATUS_ANULAT || ev.arhivat==='DA') return [];
   const [s, f] = interval_(ev);
   const B = pauza_();
   const mine = staffWindows_(ev);
   const people = mine.length ? all.filter(o =>
     excludeIds.indexOf(o.id) < 0 && o.arhivat !== 'DA' && o.status !== STATUS_ANULAT &&
-    Math.abs(daysBetween_(o.data, ev.data)) <= 8 && !spacesClash_(o.spatiu, ev.spatiu)
+    Math.abs(daysBetween_(o.data, ev.data)) <= 8
   ).map(o => {
     const hit = [];
     staffWindows_(o).forEach(w => mine.forEach(m => { if (w.who === m.who && w.s < m.f && m.s < w.f) hit.push(m.who + ' e la ' + m.rol + ' aici și la ' + w.rol + ' acolo'); }));
@@ -883,7 +840,8 @@ function dailyRun(o) {
   o = (o && o.onlyTo !== undefined) ? o : {};
   USER_ = { email: 'automat', name: 'Calendar (automat)' };
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  if (!o.dryCancel) backup_(today);
+  if (!o.dryCancel && PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BACKUP') === 'yes') backup_(today);
+  if (PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_NOTIFICATIONS') !== 'yes') return {sent:0, disabled:true};
   const cancelled = [];
   return sendDigests_(today, cancelled, o.onlyTo || '', o.previewTo || '');
 }
@@ -893,7 +851,7 @@ function optMin_(dorit, data) {
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   let min = addDays_(today, ZILE_OPTIUNE);
   if (data && data < min) min = data;
-  return dorit && dorit > min ? dorit : min;
+  const result = dorit && dorit > min ? dorit : min; return data && result > data ? data : result;
 }
 
 /** NU se mai folosește: opțiunile expirate nu se anulează singure, apar în rezumat până le rezolvă cineva. */
@@ -938,10 +896,10 @@ function fmtZi_(d) {
 function h_(s) { return String(s == null ? '' : s).replace(/^'/, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
 function sendDigests_(today, cancelled, onlyName, previewTo) {
-  const events = readAll_(true).filter(e => e.arhivat !== 'DA');
+  const events = readAll_(false).filter(e => e.arhivat !== 'DA');
   const byId = {}; events.forEach(e => byId[e.id] = e);
   const allTasks = readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM), templates = readTemplates_();
-  const tasks = allTasks.filter(t => t.stare === T_OPEN && byId[t.eventId] && byId[t.eventId].status !== STATUS_ANULAT);
+  const tasks = allTasks.filter(t => taskOpen_(t) && (!t.eventId || (byId[t.eventId] && byId[t.eventId].status !== STATUS_ANULAT)));
   const tomorrow = addDays_(today, 1);
   const live = events.filter(e => e.status !== STATUS_ANULAT);
   let sent = 0;
@@ -998,6 +956,7 @@ const CRITICE_ = ['data', 'spatiu', 'start', 'sfarsit', 'montajData', 'montaj', 
 
 /** Trimite imediat email oamenilor implicați când se schimbă ceva important la un eveniment. */
 function notifyChange_(cur, nou) {
+  if (PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_NOTIFICATIONS') !== 'yes') return;
   try {
     const arhivat = nou.arhivat === 'DA' && cur.arhivat !== 'DA';
     const diffs = CRITICE_.filter(k => String(cur[k] || '') !== String(nou[k] || ''));
@@ -1005,7 +964,7 @@ function notifyChange_(cur, nou) {
     if (!arhivat && diffs.length === 1 && diffs[0] === 'status' && nou.status !== STATUS_ANULAT && cur.status !== STATUS_ANULAT) return; // Opțiune → Confirmat nu e o alarmă
     const names = {};
     [cur, nou].forEach(e => ['responsabil', 'deschide', 'inchide'].forEach(k => { if (e[k]) names[e[k]] = 1; }));
-    readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM).filter(t => t.eventId === nou.id && t.stare === T_OPEN && t.responsabil).forEach(t => names[t.responsabil] = 1);
+    readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM).filter(t => t.eventId === nou.id && taskOpen_(t) && t.responsabil).forEach(t => names[t.responsabil] = 1);
     const me = USER_ ? USER_.name : '';
     delete names[me];
     const team = team_().filter(p => names[p.name]);
@@ -1038,7 +997,7 @@ function notifyChange_(cur, nou) {
 /** O copie a Sheet-ului în fiecare zi, în folderul „Backup calendar” de lângă el. Nu șterge nimic. */
 function backup_(today) {
   try {
-    const file = DriveApp.getFileById(SS_ID);
+    const file = DriveApp.getFileById(operationsProperty_('OPERATIONS_SHEET_ID'));
     const parent = file.getParents().hasNext() ? file.getParents().next() : DriveApp.getRootFolder();
     const it = parent.getFoldersByName('Backup calendar');
     const folder = it.hasNext() ? it.next() : parent.createFolder('Backup calendar');
@@ -1053,9 +1012,9 @@ function backup_(today) {
 /** Gata pentru public: sarcinile critice ale evenimentului (marcate „DA” în Șabloane, coloana F). */
 function readiness_(ev, tasks, templates) {
   const crit = {}; templates.filter(t => t.critica).forEach(t => crit[t.cod] = 1);
-  const ts = tasks.filter(t => t.eventId === ev.id && crit[t.sablon] && t.stare !== T_CANCEL);
+  const ts = requiredTasks_(ev,tasks,templates);
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  const open = ts.filter(t => t.stare !== T_DONE);
+  const open = ts.filter(t => t.stare !== T_DONE && t.stare !== 'Nu se aplică');
   return { total: ts.length, gata: ts.length - open.length, lipsa: open.map(t => t.sarcina + (t.termen && t.termen < today ? ' (întârziată)' : '')),
     intarziate: open.filter(t => t.termen && t.termen < today).length };
 }

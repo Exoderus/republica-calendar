@@ -1,0 +1,34 @@
+name: Operations V2 tests
+on:
+  push:
+    branches: ['develop/operations-v2']
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          for f in assets/*.js config.js sw.js; do node --check "$f"; done
+          cat server/Code.gs server/Operations.gs | node --check
+          node tests/backend.cjs
+          node tests/client.cjs
+      - run: npm install --no-save playwright@1.62.1
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          python3 -m http.server 8765 --bind 127.0.0.1 &
+          trap 'kill $!' EXIT
+          for i in {1..20}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
+          node tests/smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: visual-test
+          path: /tmp/republica-*.png
+          if-no-files-found: ignore

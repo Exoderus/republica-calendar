@@ -1,0 +1,22 @@
+const {chromium}=require('playwright');const assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),headless:true,args:['--no-sandbox']});
+ const page=await browser.newPage({viewport:{width:1440,height:1000}}); const errors=[];
+ page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE ERROR:',e.message);});
+ await page.route('https://**',r=>r.abort());
+ await page.goto('http://127.0.0.1:8765');await page.locator('h1').filter({hasText:'Panou de comandă'}).waitFor();
+ console.log('dashboard',await page.locator('.ops-card').count());await page.screenshot({path:'/tmp/republica-dashboard.png',fullPage:true});
+ for(const view of ['agenda','sapt','luna','sarcini','productii','resurse','publicare','management']){
+  await page.locator('button[data-view="'+view+'"]').click(); console.log('view',view,await page.locator('#view').innerText().then(s=>s.slice(0,100)));
+ }
+ await page.locator('[data-view="sarcini"]').click();await page.locator('#scopeTeam').click();await page.locator('.ops-task').first().click();await page.locator('#tkClose').click();
+ await page.locator('#newTask').click();await page.locator('#ntTitle').fill('Test task independent');await page.locator('#ntSave').click();await page.locator('#ov').waitFor({state:'hidden'});assert(await page.evaluate(()=>S.data.tasks.some(t=>t.sarcina==='Test task independent')));
+ await page.locator('[data-view="acasa"]').click();await page.locator('.ops-card').first().click();await page.locator('#sheet .section-tabs').waitFor();
+ console.log('tabs',await page.locator('#sheet .section-tabs').innerText());
+ for(const t of ['Sarcini','Tehnic','Documente','Resurse','Comunicare','Activitate'])await page.locator('#sheet .section-tabs button').filter({hasText:t}).click();
+ await page.locator('#dEdit').click();await page.locator('#sheet .section-tabs').waitFor();console.log('edit tabs',await page.locator('#sheet .section-tabs').innerText());await page.locator('#fCancel').click();await page.locator('#dClose').click();
+ await page.locator('#btnNew').click();await page.locator('#qTitle').fill('Test concert');await page.locator('#qType').selectOption('Concert');await page.locator('#qDate').fill('2026-12-24');await page.locator('#qSpace').selectOption('Sala mare');await page.locator('#qCreate').click();await page.locator('#dClose').waitFor();assert(await page.evaluate(()=>S.data.events.some(e=>e.titlu==='Test concert')));await page.locator('#dClose').click();
+ await page.locator('[data-view="sapt"]').click();await page.getByText('Planificare orară',{exact:true}).click();await page.locator('[data-tlday="2026-12-03"]').click();assert(await page.locator('.timeline-bar').count()>0);
+ await page.setViewportSize({width:390,height:844});await page.locator('[data-view="acasa"]').click();await page.screenshot({path:'/tmp/republica-mobile.png',fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile horizontal overflow');
+ assert.deepEqual(errors,[]);await browser.close();console.log('PASS');
+})().catch(e=>{console.error(e);process.exit(1)});

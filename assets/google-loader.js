@@ -1,0 +1,1 @@
+if(!window.OPERATIONS_CONFIG.demo){const g=document.createElement('script');g.src='https://accounts.google.com/gsi/client';g.async=true;g.defer=true;g.onload=()=>window.onGisLoad?.();document.head.appendChild(g);}
