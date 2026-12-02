@@ -328,7 +328,7 @@ function renderHome() {
   const all = allWithMontaj().filter(e => e.status !== 'Anulat').sort((a, b) => (a.data + (a.start || '')).localeCompare(b.data + (b.start || '')));
   const ym = today.slice(0, 7), lunaN = RO_LUNI[Number(ym.slice(5)) - 1];
   const inMonth = live.filter(e => e.data.slice(0, 7) === ym);
-  const conf = inMonth.filter(e => e.status === 'Confirmat').length, optN = inMonth.filter(e => e.status === 'Opțiune').length;
+  const monthCounts = managerialCalendarCounts(inMonth), conf = monthCounts.events.confirmed, optN = monthCounts.events.options;
   const valLuna = inMonth.reduce((a, e) => a + (Number(e.valoare) || 0), 0);
   const viit = live.filter(e => e.data >= today && Number(e.valoare) > 0);
   const deIncasat = viit.reduce((a, e) => a + Math.max(0, (Number(e.valoare) || 0) - (Number(e.avans) || 0)), 0);
@@ -343,7 +343,7 @@ function renderHome() {
 
   let h = `<div class="hello"><h2>${hi}${me ? ', ' + esc(me) : ''}</h2><span class="hint">${esc(longDate(today))} &nbsp; <button class="navbtn" id="hBrief" style="padding:0 12px">Brief-ul zilei</button> <button class="navbtn" id="hProg" style="padding:0 12px">Program public</button></span></div>`;
   h += `<div class="kpis">
-    <div class="kpi" data-go="luna"><div class="k">Evenimente în ${lunaN}</div><div class="v">${conf + optN}</div><div class="s">${conf} confirmate · ${optN} opțiuni</div></div>
+    <div class="kpi" data-go="luna"><div class="k">Evenimente în ${lunaN}</div><div class="v">${monthCounts.events.total}</div><div class="s">${conf} confirmate · ${optN} opțiuni · ${monthCounts.screenings.total} proiecții separat</div></div>
     <div class="kpi" data-go="luna"><div class="k">Valoare contractată în ${lunaN}</div><div class="v">${lei0(valLuna)}</div><div class="s">din câmpul Valoare</div></div>
     <div class="kpi" data-go="agenda"><div class="k">De încasat, de azi înainte</div><div class="v">${lei0(deIncasat)}</div><div class="s">valoare minus avans · ${viit.length} evenimente</div></div>
     <div class="kpi ${(ro ? lateAll : lateMine).length ? 'bad' : ''}" data-go="sarcini"><div class="k">${ro ? 'Sarcini întârziate (echipa)' : 'Sarcinile tale întârziate'}</div><div class="v">${(ro ? lateAll : lateMine).length}</div><div class="s">${ro ? openT.length + ' deschise în total' : mine.length + ' deschise ale tale'}</div></div>
