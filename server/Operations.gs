@@ -5,14 +5,18 @@ const RESERVATION_COLS = ['id','eventId','resourceId','start','end','cantitate',
 const DOCUMENT_COLS = ['id','eventId','productionId','tip','titlu','url','modificatLa'];
 const CINEMA_TYPE='Proiecție film';
 const CINEMA_MODULE={cod:'cinema',nume:'Proiecție, bar și concession',tipuri:[CINEMA_TYPE]};
-function cinemaTemplates_(){
-  return [
-    ['CIN01','Material de proiecție primit (DCP / fișier și KDM dacă este necesar)','Liviu',2,true,''],
-    ['CIN02','Imagine, sunet, subtitrare și redare testate înainte de acces','Liviu',0,true,'CIN01'],
-    ['CIN03','Concession: stoc și punct de servire pregătite','Alina',1,true,''],
-    ['CIN04','Bar: stoc, punct de servire și personal pregătite; personal concession confirmat','Matei Jr',1,true,''],
-    ['CIN05','Proiecție executată / incidente consemnate','Liviu',0,false,'CIN02']
-  ].map(([cod,sarcina,responsabil,zile,critica,dependsOn])=>({cod,modul:'cinema',sarcina,responsabil,zile,critica,dependsOn,scope:'eveniment',prioritate:critica?'Critică':'Normală',anchor:'eveniment',prelungire:0,rez:false}));
+// CIN02 is the projection-test task; its assignee is also the operator booked for the screening.
+function cinemaOperator_(e,templates,tasks) {
+  const assigned=(tasks||[]).find(t=>t.eventId===e.id&&t.sablon==='CIN02'&&t.stare!==T_CANCEL);
+  const tp=templates.find(t=>t.modul==='cinema'&&t.cod==='CIN02');
+  return assigned?String(assigned.responsabil||'').trim():tp?tplResp_(tp,e).trim():'';
+}
+function cinemaTemplateWarning_(templates,ev) {
+  const cinema=templates.filter(t=>t.modul==='cinema');
+  if(!['CIN01','CIN02','CIN03','CIN04','CIN05'].every(code=>cinema.some(t=>t.cod===code)))
+    return 'Cinema: configurează CIN01–CIN05 în foaia Șabloane.';
+  if(!cinemaOperator_(ev,templates,[]))return 'Cinema: configurează responsabilul de proiecție în CIN02 (Șabloane).';
+  return '';
 }
 function actionAllowed_(user,action){
   return !!user && (action==='bootstrap'||(!user.readonly&&(!user.taskOnly||action==='task')));
@@ -44,15 +48,21 @@ function publicProgram_(month) {
   return {version:2,month:month,events:events};
 }
 function redactEvent_(e) {
-  if (!e || USER_.finance) return e;
-  const v=Object.assign({},e); FINANCE_FIELDS.forEach(k=>delete v[k]); if(USER_.taskOnly)delete v.adusDe; return v;
+  if (!e) return e;
+  // Projection staff receive only scheduling and operational identifiers, never client/contact or free-text notes.
+  if(USER_.taskOnly) {
+    const keys=['id','titlu','tip','spatiu','data','start','sfarsit','montaj','montajData','demontaj','acces','proba','status','responsabil','participanti','deschide','inchide','probaResponsabil','optiunePana','module','productionId','arhivat','vizibil','aprobatPublicare','barInterval'];
+    return Object.fromEntries(keys.filter(k=>Object.prototype.hasOwnProperty.call(e,k)).map(k=>[k,e[k]]));
+  }
+  if(USER_.finance) return e;
+  const v=Object.assign({},e); FINANCE_FIELDS.forEach(k=>delete v[k]); return v;
 }
 function redactRider_(r) { if (!r || USER_.finance) return r; const v=Object.assign({},r); delete v.cost; delete v.pret; return v; }
 function redactData_(d) {
   d.events=d.events.map(redactEvent_); d.rider=d.rider.map(redactRider_);
   delete d.lists.comisioane;
   if (!USER_.finance) { d.documents=d.documents.filter(x=>!['Contract','Financiar','Dosar'].includes(x.tip)); }
-  if(USER_.taskOnly){d.documents=[];d.productions=d.productions.map(p=>{const {note,...rest}=p;return rest;});d.tasks=d.tasks.map(t=>t.responsabil===USER_.name?t:{...t,note:'',motiv:''});}
+  if(USER_.taskOnly){d.documents=[];d.rider=[];d.productions=d.productions.map(p=>{const {note,...rest}=p;return rest;});d.tasks=d.tasks.map(t=>t.responsabil===USER_.name?t:{...t,note:'',motiv:''});}
   return d;
 }
 function redactResponse_(r) {

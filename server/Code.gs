@@ -181,6 +181,7 @@ function saveEvent(input, opts) {
     const templateIssue = templateWarning_();
     const workflowChanged = !existing || workflowChanged_(existing, ev);
     const cancelling = !!existing && ev.status===STATUS_ANULAT;
+    if(ev.tip===CINEMA_TYPE && workflowChanged && !cancelling) { const cinemaIssue=cinemaTemplateWarning_(readTemplates_(),ev); if(cinemaIssue)return {error:cinemaIssue}; }
     if(templateIssue && workflowChanged && !cancelling) return {error:templateIssue+' — schimbarea afectează sarcinile. Remediază șablonul înainte de salvare.'};
     if(existing && ev.status!=='Anulat' && !USER_.manager && modsOf_(existing).some(m=>!modsOf_(ev).includes(m)&&readTemplates_().some(t=>t.modul===m&&t.critica))) return {error:'Doar managerul poate elimina un modul critic.'};
     if (ev.productionId && !readTable_('Productii', PRODUCTION_COLS, []).some(p => p.id === ev.productionId)) return {error:'Producție necunoscută.'};
@@ -413,7 +414,7 @@ function readModules_() {
 
 function readTemplates_() {
   const sh = ss_().getSheetByName(SHEET_TEMPLATES);
-  if (sh.getLastRow() < 2) return cinemaTemplates_();
+  if (sh.getLastRow() < 2) return [];
   const nc = Math.min(Math.max(sh.getLastColumn(), 5), 11);
   return sh.getRange(2, 1, sh.getLastRow() - 1, nc).getDisplayValues()
     .filter(r => String(r[0]).trim() && String(r[1]).trim() && String(r[2]).trim())
@@ -425,7 +426,7 @@ function readTemplates_() {
       zile: Number(String(r[4]).trim().replace(/^R\+?/i, '').replace(',', '.')) || 0,
       critica: /^(da|x|1|true)$/i.test(String(r[5] || '').trim()),
       prelungire: Number(r[6]) || 0, dependsOn: String(r[7] || ''), scope: String(r[8] || '') === 'producție' ? 'producție' : 'eveniment', prioritate: String(r[9] || 'Normală'), anchor: String(r[10] || 'eveniment')
-    })).concat(cinemaTemplates_());
+    }));
 }
 
 function readTable_(name, cols, numeric) {
@@ -718,11 +719,11 @@ function spacesClash_(a, b) {
 }
 
 /** Ferestrele în care oamenii noștri sunt prinși la un eveniment: montaj (deschide) și demontaj (închide). */
-function staffWindows_(e) {
+function staffWindows_(e,templates,tasks) {
   const base = dayNum_(e.data) * 1440, st = toMin_(e.start);
   if (st === null) return [];
   const out = [];
-  if(e.tip===CINEMA_TYPE){const [s,f]=interval_(e);out.push({who:'Liviu',rol:'proiecție',s,f});}
+  if(e.tip===CINEMA_TYPE){const who=cinemaOperator_(e,templates||readTemplates_(),tasks||readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM));if(who&&who!==DE_TURA){const [s,f]=interval_(e);out.push({who,rol:'proiecție',s,f});}}
   if (e.deschide && e.deschide !== DE_TURA && toMin_(e.montaj) !== null) {
     const s0 = (e.montajData ? dayNum_(e.montajData) * 1440 : base) + toMin_(e.montaj);
     out.push({ who: e.deschide, rol: 'montaj', s: s0, f: base + st });
@@ -747,13 +748,15 @@ function findConflicts_(ev, all, excludeIds) {
   if (ev.status === STATUS_ANULAT || ev.arhivat==='DA') return [];
   const [s, f] = interval_(ev);
   const B = pauza_();
-  const mine = staffWindows_(ev);
+  const hasCinema=ev.tip===CINEMA_TYPE||all.some(o=>o.tip===CINEMA_TYPE&&o.arhivat!=='DA'&&o.status!==STATUS_ANULAT);
+  const templates=hasCinema?readTemplates_():[], tasks=hasCinema?readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM):[];
+  const mine = staffWindows_(ev,templates,tasks);
   const people = mine.length ? all.filter(o =>
     excludeIds.indexOf(o.id) < 0 && o.arhivat !== 'DA' && o.status !== STATUS_ANULAT &&
     Math.abs(daysBetween_(o.data, ev.data)) <= 8
   ).map(o => {
     const hit = [];
-    staffWindows_(o).forEach(w => mine.forEach(m => { if (w.who === m.who && w.s < m.f && m.s < w.f) hit.push(m.who + ' e la ' + m.rol + ' aici și la ' + w.rol + ' acolo'); }));
+    staffWindows_(o,templates,tasks).forEach(w => mine.forEach(m => { if (w.who === m.who && w.s < m.f && m.s < w.f) hit.push(m.who + ' e la ' + m.rol + ' aici și la ' + w.rol + ' acolo'); }));
     return hit.length ? { id: o.id, titlu: o.titlu, data: o.data, start: o.start, sfarsit: o.sfarsit, spatiu: o.spatiu, status: o.status, responsabil: o.responsabil, optiunePana: o.optiunePana, motiv: hit.join('; ') } : null;
   }).filter(Boolean) : [];
   return all.filter(o =>
