@@ -122,8 +122,10 @@ function member_(email) {
   const ok = ['activ', 'doar citire'];
   const r = rows.find(x => String(x[1]).trim().toLowerCase() === email && ok.indexOf(String(x[2]).trim().toLowerCase()) >= 0);
   if (!r) return null;
-  const role = ['Manager','Comercial','Operațional','Comunicare','Proiecție'].includes(r[4]) ? r[4] : 'Operațional';
-  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, taskOnly: role === 'Proiecție', department: r[5] || '', finance: role === 'Manager' || role === 'Comercial', publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
+  const configuredRole=String(r[4]||'').trim();
+  const operationalFinance=configuredRole==='Operațional + Financiar';
+  const role = ['Manager','Comercial','Operațional','Comunicare','Proiecție'].includes(configuredRole) ? configuredRole : 'Operațional';
+  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, taskOnly: role === 'Proiecție', department: r[5] || '', finance: role === 'Manager' || role === 'Comercial' || operationalFinance, publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
 }
 
 /* ---------- API ---------- */

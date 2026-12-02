@@ -80,4 +80,19 @@ test('cinema generates five tasks once, with projection and concession responsib
  assert.equal(ev("fixtureTasks.find(t=>t.sablon==='CIN02').dependsOn===fixtureTasks.find(t=>t.sablon==='CIN01').id"),true);
  assert.equal(ev("fixtureTasks.filter(t=>t.critica==='DA').length"),4);
 });
+test('communication and operations-finance roles keep distinct rights and attribution is not financial',()=>{
+ ev("ss_=()=>({getSheetByName:()=>({getLastRow:()=>3,getMaxColumns:()=>6,getRange:()=>({getDisplayValues:()=>[['Mara','mara@example.test','Activ','','Comunicare',''],['Diana','diana@example.test','Activ','','Operațional + Financiar','']]})})})");
+ assert.equal(ev("member_('mara@example.test').finance"),false);
+ assert.equal(ev("member_('mara@example.test').publish"),true);
+ assert.equal(ev("actionAllowed_(member_('mara@example.test'),'save')"),true);
+ assert.equal(ev("member_('diana@example.test').finance"),true);
+ assert.equal(ev("member_('diana@example.test').role"),'Operațional');
+ assert.equal(ev("member_('diana@example.test').publish"),false);
+ ev("USER_=member_('mara@example.test')");
+ assert.equal(ev("redactEvent_({adusDe:'Mara',valoare:100}).adusDe"),'Mara');
+ assert.equal(ev("'valoare' in redactEvent_({adusDe:'Mara',valoare:100})"),false);
+ assert.equal(ev("FINANCE_FIELDS.includes('adusDe')"),false);
+ ev("USER_={taskOnly:true,finance:false}");
+ assert.equal(ev("'adusDe' in redactEvent_({adusDe:'Mara'})"),false);
+});
 console.log(checks.length+' backend checks passed');
