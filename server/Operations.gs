@@ -41,7 +41,7 @@ function actionAllowed_(user,action){
   if(user.accounting)return false;
   return !user.taskOnly||action==='task';
 }
-const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','feedback','sharedContractId','paymentTerms','invoiceSent','invoiceDueOverride'];
+const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','feedback','sharedContractId','paymentTerms','invoiceSent','invoiceDueOverride','contractRef','contractDate'];
 const TASK_STATES = ['De făcut','În lucru','Așteaptă','Gata','Anulată','Nu se aplică'];
 const P_LEVELS = ['Critică','Ridicată','Normală','Scăzută'];
 function operationsProperty_(key) {
@@ -392,7 +392,7 @@ function financeInvoice_(id,expected,sent,due){
 }
 function financeCents_(n){if(n===''||n==null)return null;const x=Number(n);return Number.isFinite(x)&&x>=0&&x<=1000000000?Math.round(x*100):null;}
 function applySeriesContract_(copy,rows,scope){
-  if(rows.length&&scope==='series'&&!copy.sharedContractId){copy.sharedContractId=rows[0].id;['valoare','avans','pachetBar','paymentTerms','invoiceSent','invoiceDueOverride'].forEach(k=>copy[k]='');}
+  if(rows.length&&scope==='series'&&!copy.sharedContractId){copy.sharedContractId=rows[0].id;['valoare','avans','pachetBar','paymentTerms','invoiceSent','invoiceDueOverride','contractRef','contractDate'].forEach(k=>copy[k]='');}
   return copy;
 }
 function hasContractAmounts_(e){return ['valoare','avans','pachetBar'].some(k=>financeCents_(e[k])>0);}
@@ -403,30 +403,31 @@ function contractScopeError_(ev,existing,all,ledger){
   if(!ownerId)return '';
   const owner=all.find(e=>e.id===ownerId);
   if(!owner||owner.id===ev.id||owner.sharedContractId||owner.arhivat==='DA'||owner.status==='Anulat')return 'Alege un eveniment financiar principal valid (fără alt contract comun).';
-  if(hasContractAmounts_(ev)||ev.paymentTerms||ev.invoiceSent||ev.invoiceDueOverride)return 'Pentru un contract comun, valorile se înscriu exclusiv la evenimentul principal. Golește sumele acestei reprezentații.';
-  if(existing&&existing.sharedContractId!==ownerId&&(hasContractAmounts_(existing)||existing.paymentTerms||existing.invoiceSent||existing.invoiceDueOverride||ledger.some(r=>r.eventId===existing.id&&!r.anulatLa)))return 'Această reprezentație are deja sume sau încasări. Reconciliază-le înainte de asocierea contractului comun.';
+  if(hasContractAmounts_(ev)||ev.paymentTerms||ev.invoiceSent||ev.invoiceDueOverride||ev.contractRef||ev.contractDate)return 'Pentru un contract comun, valorile se înscriu exclusiv la evenimentul principal. Golește sumele acestei reprezentații.';
+  if(existing&&existing.sharedContractId!==ownerId&&(hasContractAmounts_(existing)||existing.paymentTerms||existing.invoiceSent||existing.invoiceDueOverride||existing.contractRef||existing.contractDate||ledger.some(r=>r.eventId===existing.id&&!r.anulatLa)))return 'Această reprezentație are deja sume sau încasări. Reconciliază-le înainte de asocierea contractului comun.';
   return '';
 }
 // A common contract is established explicitly, never inferred from production membership.
 function contractScopePlan_(source,req,all,ledger){
- const active=e=>e&&e.arhivat!=='DA'&&e.status==='Confirmat';
+ const active=e=>e&&e.arhivat!=='DA'&&(e.status==='Confirmat'||req.single===true&&e.id===source.id&&e.status===STATUS_OPTIUNE);
  const oldRoot=source.sharedContractId||source.id;
  const eligible=e=>active(e)&&(e.id===source.id||e.id===oldRoot||e.sharedContractId===oldRoot||source.productionId&&e.productionId===source.productionId);
  const items=req.items,principalId=String(req.principalId||'');
- if(!Array.isArray(items)||items.length<2||items.length>100)return {error:'Selectează cel puțin două reprezentații (maximum 100).'};
+ if(!Array.isArray(items)||items.length<(req.single===true?1:2)||items.length>100)return {error:'Selectează cel puțin două reprezentații (maximum 100).'};
  const ids=new Set(items.map(x=>x?.id));
  if(ids.size!==items.length||!ids.has(source.id)||!ids.has(principalId))return {error:'Include evenimentul analizat și principalul ales.'};
  const chosen=items.map(x=>all.find(e=>e.id===x.id));
  if(chosen.some((e,i)=>!eligible(e)||String(e.modificatLa||'')!==String(items[i].expectedModified||'')))return {error:'Reprezentație neeligibilă sau modificată. Reîncarcă.'};
  const root=chosen.find(e=>e.id===principalId);
  if(root.sharedContractId)return {error:'Alege un principal care nu este deja asociat altui eveniment.'};
- if(all.some(e=>active(e)&&e.sharedContractId&&ids.has(e.sharedContractId)&&(!ids.has(e.id)||e.sharedContractId!==principalId)))return {error:'Păstrează toate reprezentațiile contractului deja asociat și principalul existent.'};
+ if(all.some(e=>e.arhivat!=='DA'&&e.status!=='Anulat'&&e.sharedContractId&&ids.has(e.sharedContractId)&&(!ids.has(e.id)||e.sharedContractId!==principalId)))return {error:'Păstrează toate reprezentațiile contractului deja asociat și principalul existent.'};
  if(chosen.some(e=>e.id!==principalId&&e.sharedContractId&&e.sharedContractId!==principalId))return {error:'Există o asociere financiară diferită; verifică manual.'};
  const financial=req.financial||{};
- if(typeof financial!=='object'||Array.isArray(financial)||Object.keys(financial).some(k=>!['valoare','avans','pachetBar','paymentTerms'].includes(k)))return {error:'Valori financiare nepermise.'};
+ if(typeof financial!=='object'||Array.isArray(financial)||Object.keys(financial).some(k=>!['valoare','avans','pachetBar','paymentTerms','contractRef','contractDate'].includes(k)))return {error:'Valori financiare nepermise.'};
  const patch={};
  for(const [k,v] of Object.entries(financial)){
-  if(k==='paymentTerms'){
+  if(k==='contractDate'){if(!validDate_(v))return {error:'Data contractului invalidă.'};patch[k]=v;}
+  else if(k==='paymentTerms'||k==='contractRef'){
    if(typeof v!=='string'||!v.trim()||v.length>1000)return {error:'Termen de plată invalid.'};
    patch[k]=safeText_(v.trim());
   }else{
@@ -434,9 +435,20 @@ function contractScopePlan_(source,req,all,ledger){
    patch[k]=n/100;
   }
   if(root[k]!==''&&root[k]!=null&&String(root[k])!==String(patch[k]))return {error:'Principalul are deja o valoare diferită ('+k+'). Reconciliază manual.'};
-  if(k!=='paymentTerms'&&financeCents_(root[k])!==financeCents_(patch[k])&&ledger.some(r=>r.eventId===root.id&&!r.anulatLa))return {error:'Principalul are înregistrări financiare confirmate; verifică înainte de modificare.'};
+  if(['valoare','avans','pachetBar'].includes(k)&&financeCents_(root[k])!==financeCents_(patch[k])&&ledger.some(r=>r.eventId===root.id&&!r.anulatLa))return {error:'Principalul are înregistrări financiare confirmate; verifică înainte de modificare.'};
  }
- const changes=chosen.map(e=>({...e,...(e.id===principalId?patch:{}),sharedContractId:e.id===principalId?'':principalId}));
+ const contract=req.contract||{};
+ if(typeof contract!=='object'||Array.isArray(contract)||Object.keys(contract).some(k=>!CONTRACT_AI_FIELDS.includes(k)&&!['rentalStart','rentalEnd'].includes(k)||['valoare','avans','pachetBar'].includes(k)))return {error:'Câmp contractual nepermis.'};
+ if(Object.values(contract).some(v=>typeof v!=='string'||!v.trim()||v.length>1800))return {error:'Valoare contractuală invalidă.'};
+ if(('rentalStart' in contract)!==('rentalEnd' in contract))return {error:'Selectează ambele ore de ocupare contractuală.'};
+ const contractPatch={};
+ for(const [k,v] of Object.entries(contract)){
+  if(['data','montajData'].includes(k)&&!validDate_(v)||['start','sfarsit','montaj','demontaj','proba','acces','rentalStart','rentalEnd'].includes(k)&&!validTime_(v)||k==='participanti'&&!/^\d{1,6}$/.test(v))return {error:'Dată, oră sau număr invalid.'};
+  contractPatch[k]=k==='participanti'?Number(v):safeText_(v);
+ }
+ const changes=chosen.map(e=>({...e,...(e.id===principalId?patch:{}),...(e.id===source.id?contractPatch:{}),sharedContractId:e.id===principalId?'':principalId}));
+ // A confirmed contract group cannot be detached with the single-review path.
+ if(source.sharedContractId&&principalId!==source.sharedContractId)return {error:'Păstrează principalul existent.'};
  const projected=all.map(e=>changes.find(x=>x.id===e.id)||e);
  for(const e of changes){
   if(e.id!==principalId&&ledger.some(r=>r.eventId===e.id&&!r.anulatLa))return {error:'Reprezentația are deja încasări; reconciliază manual.'};
@@ -451,16 +463,28 @@ function contractScopeApply_(req){
   const cap=contractFile_(req.eventId,req.id),source=cap?.event;
   if(!source)return {error:'Contract indisponibil.'};
   const review=contractReviewRead_(req.reviewId,source,req.id);if(!review)return {error:'Revizuirea a expirat sau evenimentul s-a modificat.'};
-  const plan=contractScopePlan_(source,req,readAll_(false),financeRead_());if(plan.error)return plan;
+  const currentAll=readAll_(false),plan=contractScopePlan_(source,req,currentAll,financeRead_());if(plan.error)return plan;
+  const sourceEdit=plan.changes.find(e=>e.id===source.id),fields=Object.keys(req.contract||{});
+  if(fields.length){
+   // Same event validator and overlap protection used by the normal edit form.
+   const err=validate_(sourceEdit);if(err)return {error:err};
+   const projected=currentAll.map(e=>plan.changes.find(x=>x.id===e.id)||e);
+   if(fields.some(k=>['data','start','sfarsit','montaj','montajData','demontaj','proba','acces','rentalStart','rentalEnd'].includes(k))){
+    const conflicts=findConflicts_(sourceEdit,projected,[source.id]);if(conflicts.length)return {error:'Există suprapuneri de spațiu sau personal. Verifică orele în formularul de editare înainte de salvare.'};
+   }
+   if(sourceEdit.aprobatPublicare==='DA'&&fields.some(k=>['titlu','data','start','sfarsit','acces'].includes(k)&&String(sourceEdit[k])!==String(source[k])))sourceEdit.aprobatPublicare='';
+  }
+  if(workflowChanged_(source,sourceEdit)&&templateWarning_())return {error:'Șabloane nevalide. Verifică înainte de schimbarea programului.'};
   const sh=ss_().getSheetByName(SHEET_EV);ensureContractScopeColumn_(sh);
   const now=stamp_(),user=currentUser_(),events=[];
   for(const e of plan.changes){
    e.modificatLa=now;e.modificatDe=user;
-   for(const k of ['sharedContractId','modificatLa','modificatDe',...(e.id===plan.principalId?Object.keys(req.financial||{}):[])])sh.getRange(e._row,COLS.indexOf(k)+1).setValue(e[k]??'');
-   events.push(strip_(e));log_(user,'Asociere contract comun',e.id,e.titlu,'Principal: '+plan.principalId);
+   for(const k of ['sharedContractId','modificatLa','modificatDe',...(e.id===plan.principalId?Object.keys(req.financial||{}):[]),...(e.id===source.id?fields.concat(source.aprobatPublicare!==sourceEdit.aprobatPublicare?['aprobatPublicare']:[]):[])]){const range=sh.getRange(e._row,COLS.indexOf(k)+1);if(['contractRef','contractDate','modificatLa'].includes(k))range.setNumberFormat('@');range.setValue(e[k]??'');}
+   events.push(strip_({...e}));log_(user,'Validare contract',e.id,e.titlu,'Principal: '+plan.principalId);
   }
-  const principal=plan.changes.find(e=>e.id===plan.principalId),tasks=[];
-  if(principal.paymentTerms&&principal.data>=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')){
+  const principal=plan.changes.find(e=>e.id===plan.principalId),tasks=workflowChanged_(source,sourceEdit)?syncOperationsTasks_([{ev:sourceEdit,prev:source}]):[];
+  if(fields.length)notifyChange_(source,sourceEdit);
+  if(principal.status==='Confirmat'&&principal.paymentTerms&&principal.data>=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')){
    const all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM),tp=readTemplates_().find(t=>t.cod==='S17');
    const title='Urmărește încasarea facturii la termenul contractual';
    const owner=tp&&tplResp_(tp,principal);
@@ -748,16 +772,39 @@ const CONTRACT_OPERATIONS=[
  {key:'cleaning',label:'Curățenie și pregătirea sălii',title:'Confirmă curățenia și pregătirea sălii înainte de eveniment',module:'personal',match:/curaten.*inainte|inainte.*curaten/,critical:false}
 ];
 function recoverContractSchedule_(result){
- const facts=result.facts||[];
- if(facts.some(x=>x.field==='rentalStart')||facts.some(x=>x.field==='rentalEnd'))return result;
- for(const check of result.operationalChecks||[]){
+ const facts=result.facts||[],start=facts.find(x=>x.field==='rentalStart'),end=facts.find(x=>x.field==='rentalEnd');
+ if(start&&end)return result;
+ // Only recover explicitly labelled contractual occupancy, never the public show schedule.
+ const candidates=[...(result.operationalChecks||[]),...(result.warnings||[]).map(evidence=>({evidence})),...facts.filter(x=>x.field==='priceBasis')];
+ for(const check of candidates){
   const text=String(check.evidence||''),norm=contractOpNorm_(text);
-  if(!/interval.*(?:contractual|folosinta|inchiriere)|(?:contractual|folosinta|inchiriere).*interval/.test(norm))continue;
-  const m=text.match(/\b([0-2]\d:[0-5]\d)\s*(?:[–—-]|(?:si|și|până(?: la)?))\s*([0-2]\d:[0-5]\d)\b/i);
-  if(!m||!validTime_(m[1])||!validTime_(m[2])||m[1]===m[2])continue;
-  result.facts=facts.concat([{field:'rentalStart',value:m[1],evidence:text,page:check.page||null},{field:'rentalEnd',value:m[2],evidence:text,page:check.page||null}]);break;
+  if(!/(?:interval|orar|perioada).*(?:contractual|folosinta|inchiriere)|(?:contractual|folosinta|inchiriere).*(?:interval|orar|perioada)/.test(norm))continue;
+  const m=text.match(/(?:\b(?:de la|intre orele|între orele|orele)\s*)?\b([0-2]\d)[:.]([0-5]\d)\s*(?:[–—-]|(?:si|și|până(?: la)?|pana(?: la)?))\s*([0-2]\d)[:.]([0-5]\d)\b/i);
+  if(!m)continue;
+  const from=m[1]+':'+m[2],to=m[3]+':'+m[4];
+  if(!validTime_(from)||!validTime_(to)||from===to||start&&start.value!==from||end&&end.value!==to)continue;
+  result.facts=facts.concat([...(start?[]:[{field:'rentalStart',value:from,evidence:text,page:check.page||null}]),...(end?[]:[{field:'rentalEnd',value:to,evidence:text,page:check.page||null}])]);break;
  }
  return result;
+}
+// Legacy notes can be paraphrases from earlier model runs. Compare normalized words and
+// keep numeric distinctions, rather than suppressing materially different obligations.
+function contractEvidenceDuplicate_(note,line){
+ const norm=x=>contractOpNorm_(x).replace(/^contract pdf(?:\s*\[[^\]]*\])?(?:[^:]*):\s*/,'').replace(/[^a-z0-9]+/g,' ').trim();
+ const tokens=x=>new Set(norm(x).split(' ').filter(x=>x.length>3));
+ const n=norm(line),a=tokens(line),nums=x=>norm(x).match(/\b\d+\b/g)?.join(',')||'';
+ return String(note||'').split('\n').filter(x=>/^Contract PDF/i.test(x)).some(old=>{
+  if(norm(old)===n)return true;if(nums(old)!==nums(line))return false;
+  const b=tokens(old),common=[...a].filter(x=>b.has(x)).length;
+  return common>=3&&common/Math.min(a.size,b.size)>=0.8&&common/Math.max(a.size,b.size)>=0.55;
+ });
+}
+function contractEvidenceKey_(p){
+ if(!p.topic)return 'check-'+p.key;
+ const d=contractDuty_(p);
+ if(d.seat)return 'seat-'+(contractOpNorm_(p.title).match(/\b\d+\b/)||[''])[0];
+ if(d.target){const t=contractOpNorm_(p.title+' '+p.evidence),kind=d.target==='equipment'?(/utiliz|instructiun/.test(t)?'instructions':'provision'):d.target==='teardown'?'return':'placement';return 'duty-'+d.target+'-'+kind+'-'+d.party+'-'+(p.page||0);}
+ return '';
 }
 function contractOpNorm_(v){return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
 function contractOpApplicable_(o,e){return o.key!=='projection'||e.tip===CINEMA_TYPE;}
@@ -794,6 +841,7 @@ function contractObligations_(raw){
 // Map ordinary contractual duties to existing operational work, not new duplicate obligations.
 function contractDuty_(p){
  const title=contractOpNorm_(p.title),quote=contractOpNorm_(p.evidence),both=title+' '+quote;
+ if(/rezerva\s+\d+\s+locuri.*republica/.test(title)&&p.party==='locatar')return {party:'locatar',seat:true,manual:false};
  if(p.conditional||/\b(?:daca se impune|numai daca|dupa caz|daca este necesar|in cazul in care|avize|autorizatii|aprobari necesare)\b/.test(both))return {manual:true};
  if(!contractOperationalText_(p.title,180)||!contractOperationalText_(p.evidence,350)||/\b(?:telefon|email|domiciliu|adresa|cui|reprezentant legal|achita|plateste|cumpara|comanda|cost|buget|contracteaza)\b/.test(both))return {manual:true};
  let party=p.party||'unclear',target='';
@@ -834,8 +882,9 @@ function contractOpPlan_(e,checks,templates,all,owners,obligations=[],today=Util
   const originalDue=tp&&validDate_(e.data)?taskDeadline_(tp,e):e.montajData&&validDate_(e.montajData)?e.montajData:e.data;const urgent=originalDue<today,due=urgent?today:originalDue;
   return {key:o.key,label:o.label,title:o.title,status:check.status,evidence:check.evidence,page:check.page||null,owner,due,urgent,originalDue,priority:urgent||o.critical?'Critică':'Normală',existing:existing?{id:existing.id,title:existing.sarcina,owner:existing.responsabil,state:existing.stare}:null};
  }).filter(x=>x.status!=='not_applicable');
- for(const item of obligations){
+ for(let item of obligations){
   const base=plan.find(p=>p.key===item.topic);if(!base)continue;
+  if(item.party==='locatar'&&/avize|autorizatii|aprobari necesare/.test(contractOpNorm_(item.title+' '+item.evidence)))item={...item,title:'Verifică dacă organizatorul are avizele și aprobările necesare, dacă se impune'};
   const normalized=contractOpNorm_(item.title);
   const existing=related.find(t=>contractOpNorm_(t.sarcina)===normalized);
   const specificKey='ob-'+normalized.replace(/[^a-z0-9]+/g,'-').slice(0,140);
@@ -868,8 +917,8 @@ function contractTasksCreate_(eventId,docId,expectedModified,items,reviewId){
    const addition=evidence?'Contract PDF'+(proposal.page?' · p. '+proposal.page:'')+': '+evidence:'';
    if(live){
     if(item.enrich===true&&review&&addition){
-     const t={...(updated.get(live.id)||live)};if(!String(t.note||'').includes(addition)){
-      t.note=safeText_([t.note,addition].filter(Boolean).join('\n'));t.modificatDe=currentUser_();t.modificatLa=stamp_();updated.set(t.id,t);
+     const t={...(updated.get(live.id)||live)};if(!contractEvidenceDuplicate_(t.note,addition)){
+      const merged=[t.note,addition].filter(Boolean).join('\n');if(merged.length>2000)return {error:'Nota sarcinii este plină; actualizează manual.'};t.note=safeText_(merged);t.modificatDe=currentUser_();t.modificatLa=stamp_();updated.set(t.id,t);
      }
     }
     skipped.push({id:live.id,title:live.sarcina,owner:live.responsabil,state:live.stare,key:proposal.key});continue;
@@ -914,7 +963,7 @@ function contractAutoTemplate_(tp,e,mods){
  if(e.sharedContractId&&tp.modul==='contract')return false;
  return true;
 }
-function contractAutoTaskPlan_(target,events,templates,modules,lists,all,data,today){
+function contractAutoTaskPlan_(target,events,templates,modules,lists,all,data,today,docId=''){
  const result={created:[],updated:[],existing:[],warnings:[],events:[],resolved:[],pending:[],urgentCount:0,urgentIds:[]};
  if(!contractAutoEligible_(target,today)){result.warnings.push('Automatizarea se aplică numai evenimentelor confirmate, de astăzi înainte.');return result;}
  const group=events.filter(e=>contractAutoEligible_(e,today)&&(e.id===target.id||target.productionId&&e.productionId===target.productionId||e.id===(target.sharedContractId||target.id)||e.sharedContractId===(target.sharedContractId||target.id))).sort((a,b)=>(a.data+(a.start||'')).localeCompare(b.data+(b.start||'')));
@@ -954,9 +1003,10 @@ function contractAutoTaskPlan_(target,events,templates,modules,lists,all,data,to
  const enrich=(t,p)=>{
   if(['Anulată','Nu se aplică'].includes(t.stare))return false;
   const evidence=contractOperationalText_(p.evidence,350);if(!evidence||/\b(?:telefon|e-mail|email|domiciliu|adresa|serie ci|cod fiscal|cui|reprezentant legal)\b/i.test(contractOpNorm_(evidence)))return false;
-  const line='Contract PDF'+(p.page?' · p. '+p.page:'')+': '+evidence;
-  if(String(t.note||'').includes(line))return true;
-  t.note=safeText_([t.note,line].filter(Boolean).join('\n'));t.modificatDe=user;t.modificatLa=now;
+  const stable=contractEvidenceKey_(p),marker=docId&&stable?' ['+docId+':'+stable+']':'';
+  const line='Contract PDF'+marker+(p.page?' · p. '+p.page:'')+': '+evidence;
+  if(marker&&String(t.note||'').includes(marker)||contractEvidenceDuplicate_(t.note,line))return true;
+  const merged=[t.note,line].filter(Boolean).join('\n');if(merged.length>2000){warning('Nota sarcinii este plină: '+t.sarcina);return false;}t.note=safeText_(merged);t.modificatDe=user;t.modificatLa=now;
   if(!created.includes(t))updated.set(t.id,t);return true;
  };
  // Additional baseline tasks which the current template titles do not completely cover.
@@ -1004,7 +1054,7 @@ function contractAutoTaskPlan_(target,events,templates,modules,lists,all,data,to
   const t=make(e,{modul:duty?.target?CONTRACT_OPERATIONS.find(x=>x.key===duty.target).module:o.module,sarcina:safeText_(proposal.title),responsabil:proposal.owner,note:'Generată automat după analiza contractului.',prioritate:proposal.priority,critica:proposal.priority==='Critică'?'DA':'',termManual:'DA'},proposal.originalDue||proposal.due);
   if(t){enrich(t,proposal);result.resolved.push({...p,existing:{id:t.id,title:t.sarcina,owner:t.responsabil,state:t.stare}});}else result.pending.push(p);
  }
- result.updated=[...updated.values()];result.existing=[...new Set(result.existing)].filter(id=>!created.some(t=>t.id===id));return result;
+ result.updated=[...updated.values()];result.existing=[...new Set(result.existing)].filter(id=>!created.some(t=>t.id===id)&&!updated.has(id));return result;
 }
 function contractAutoApply_(snapshot,docId,data){
  const lock=LockService.getScriptLock();lock.waitLock(20000);
@@ -1014,7 +1064,7 @@ function contractAutoApply_(snapshot,docId,data){
   const e=fresh.event,templates=readTemplates_(),all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM),lists=readLists_(),today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd');
   const issue=templateWarning_();
   if(issue)return {event:e,plan:contractOpPlan_(e,contractOpChecks_(data),templates,all,lists.responsabili,data.obligations||[],today),summary:{warnings:[issue+' — automatizarea nu a rulat.']}};
-  const r=contractAutoTaskPlan_(e,readAll_(false),templates,readModules_(),lists,all,data,today);
+  const r=contractAutoTaskPlan_(e,readAll_(false),templates,readModules_(),lists,all,data,today,docId);
   // Module additions are safe and necessary to keep template tasks active on later edits.
   // No whole-row rewrite and no publication/finance/calendar changes.
   if(r.events.length){const sh=ss_().getSheetByName(SHEET_EV);for(const x of r.events){if(!x._row)throw Error('Eveniment fără rând de date.');for(const k of ['module','modificatLa','modificatDe'])sh.getRange(x._row,COLS.indexOf(k)+1).setValue(x[k]);}}
@@ -1036,7 +1086,7 @@ function contractAnalyze_(id,docId,consent){
   const factSchema={type:['object','null'],additionalProperties:false,required:['value','evidence','page'],properties:{value:{type:'string'},evidence:{type:'string'},page:{type:['integer','null']}}};
   const schema={type:'object',additionalProperties:false,required:['contractFacts','suggestions','warnings','operationalChecks','obligations'],properties:{obligations:{type:'array',items:{type:'object',additionalProperties:false,required:['topic','title','evidence','page','party','conditional'],properties:{topic:{type:'string',enum:CONTRACT_OPERATIONS.map(o=>o.key)},title:{type:'string'},evidence:{type:'string'},page:{type:['integer','null']},party:{type:'string',enum:['locator','locatar','both','unclear']},conditional:{type:'boolean'}}}},operationalChecks:{type:'array',items:{type:'object',additionalProperties:false,required:['key','status','evidence','page'],properties:{key:{type:'string',enum:CONTRACT_OPERATIONS.map(o=>o.key)},status:{type:'string',enum:['explicit','partial','missing','unclear','not_applicable']},evidence:{type:'string'},page:{type:['integer','null']}}}},contractFacts:{type:'object',additionalProperties:false,required:CONTRACT_INFO_FIELDS,properties:Object.fromEntries(CONTRACT_INFO_FIELDS.map(k=>[k,factSchema]))},suggestions:{type:'array',items:{type:'object',additionalProperties:false,required:['field','value','evidence','page'],properties:{field:{type:'string',enum:[...CONTRACT_AI_FIELDS,...CONTRACT_INFO_FIELDS]},value:{type:'string'},evidence:{type:'string'},page:{type:['integer','null']}}}},warnings:{type:'array',items:{type:'string'}}}};
   const payload={model,store:false,instructions:prompt,max_output_tokens:5000,input:[{role:'user',content:[{type:'input_text',text:'Eveniment țintă: '+JSON.stringify({titlu:cap.event.titlu,data:cap.event.data,spatiu:cap.event.spatiu,start:cap.event.start,sfarsit:cap.event.sfarsit})},{type:'input_file',filename:'contract.pdf',file_data:'data:application/pdf;base64,'+Utilities.base64Encode(cap.file.getBlob().getBytes())}]}],text:{format:{type:'json_schema',name:'contract_suggestions',strict:true,schema}}};
-  const result=aiExecute_('contract',payload,{event:id,doc:docId,hash:aiHash_(payload.input),revision:'contract-v8',shared,scope:aiScope_()},raw=>contractSuggestions_(raw,shared));
+  const result=aiExecute_('contract',payload,{event:id,doc:docId,hash:aiHash_(payload.input),revision:'contract-v9',shared,scope:aiScope_()},raw=>contractSuggestions_(raw,shared));
   if(!result.ok)return result;
   const data=recoverContractSchedule_(recoverContractPrice_(result.result)),auto=contractAutoApply_(cap.event,docId,data);
   if(auto.error)return auto;

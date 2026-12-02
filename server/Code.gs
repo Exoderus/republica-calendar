@@ -33,7 +33,7 @@ const COLS = ['id', 'titlu', 'tip', 'spatiu', 'data', 'start', 'sfarsit', 'monta
   'tehnic', 'bar', 'note', 'creatDe', 'creatLa', 'modificatDe', 'modificatLa', 'arhivat', 'optiunePana',
   'module', 'barInterval', 'pachetBar', 'bilPlatforma', 'bilLink', 'capacitate', 'bilVandute', 'spectatoriReali', 'consumBar', 'feedback',
   'deschide', 'inchide', 'echipOrg', 'configurare', 'contactTehnic', 'acces', 'proba', 'montajData',
-  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride'];
+  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride', 'contractRef', 'contractDate'];
 
 const LABELS = {
   titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
@@ -48,7 +48,7 @@ const LABELS = {
   deschide: 'Deschide la montaj', inchide: 'Închide după demontaj', echipOrg: 'Vin cu echipamentul lor',
   configurare: 'Configurare sală', contactTehnic: 'Contact tehnic organizator',
   acces: 'Acces public de la', proba: 'Probă de sunet', montajData: 'Montaj din ziua',
-  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet', sharedContractId: 'Contract comun (eveniment financiar)', rentalStart:'Ocupare contractuală de la', rentalEnd:'Ocupare contractuală până la', paymentTerms:'Termen de plată contractual', invoiceSent:'Factură transmisă la', invoiceDueOverride:'Scadență confirmată de contabilitate'
+  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet', sharedContractId: 'Contract comun (eveniment financiar)', rentalStart:'Ocupare contractuală de la', rentalEnd:'Ocupare contractuală până la', paymentTerms:'Termen de plată contractual', invoiceSent:'Factură transmisă la', invoiceDueOverride:'Scadență confirmată de contabilitate', contractRef:'Număr contract', contractDate:'Data contractului'
 };
 
 const EDITABLE = Object.keys(LABELS);
@@ -367,7 +367,7 @@ function rowToEv_(r) {
   const e = {};
   COLS.forEach((k, i) => {
     let v = r[i];
-    if (k === 'data' || k === 'optiunePana' || k === 'montajData' || k==='invoiceSent' || k==='invoiceDueOverride') v = normDate_(v);
+    if (k === 'data' || k === 'optiunePana' || k === 'montajData' || k==='invoiceSent' || k==='invoiceDueOverride' || k==='contractDate') v = normDate_(v);
     else if (['start', 'sfarsit', 'montaj', 'demontaj','proba','acces','rentalStart','rentalEnd'].indexOf(k) >= 0) v = normTime_(v);
     else if (NUMERIC.indexOf(k) >= 0) v = (v === '' || v === null) ? '' : Number(String(v).replace(/\s/g, '').replace(',', '.')) || 0;
     else if (v instanceof Date) v = Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm:ss');
@@ -671,7 +671,7 @@ function validate_(ev) {
   if (!ev.spatiu) return 'Alege spațiul.';
   if (!ev.start) return 'Lipsește ora de început.';
   if(ev.tip===CINEMA_TYPE && (ev.spatiu!=='Sala mare'||!ev.sfarsit||ev.sfarsit===ev.start)) return 'Proiecția necesită Sala mare și o oră de final diferită de început.';
-  const dateFields=['optiunePana','montajData','invoiceSent','invoiceDueOverride'];
+  const dateFields=['optiunePana','montajData','invoiceSent','invoiceDueOverride','contractDate'];
   if(!!ev.rentalStart!==!!ev.rentalEnd||ev.rentalStart&&ev.rentalStart===ev.rentalEnd)return 'Ocuparea contractuală necesită ambele ore, distincte.';
   if(ev.invoiceSent&&ev.invoiceSent>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd'))return 'Transmiterea facturii nu poate fi în viitor.';
   if(ev.invoiceDueOverride&&(!ev.invoiceSent||ev.invoiceDueOverride<ev.invoiceSent))return 'Scadența precedă transmiterea facturii.';

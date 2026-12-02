@@ -345,7 +345,7 @@ test('new event columns preserve existing headers and refuse occupied cells befo
  assert.equal(ev("eventWidth_(shNew)"),ev("EVENT_EXTENSION_START+1"));
  ev("occupied=true");assert.throws(()=>ev("ensureContractScopeColumn_(shNew)"),/date fără antet/);assert.equal(ev("writes.length"),0);
  ev("occupied=false;ensureContractScopeColumn_(shNew)");
- assert.equal(ev("eventWidth_(shNew)"),ev("COLS.length"));assert.equal(ev("writes.length"),5);
+ assert.equal(ev("eventWidth_(shNew)"),ev("COLS.length"));assert.equal(ev("writes.length"),ev("COLS.length-EVENT_EXTENSION_START-1"));
 });
 test('recover explicitly described rental window without overriding show times',()=>{
  ev(`var windowResult=recoverContractSchedule_({facts:[],operationalChecks:[{evidence:'Intervalul contractual este 17:00–22:00, inclusiv montaj',page:1}]});`);
@@ -420,5 +420,22 @@ test('contract clauses distinguish party, merge obvious duties and retain condit
  assert.equal(ev("contractDuty_({title:'Respectarea regulilor la amplasarea materialelor promoționale',evidence:'obligația locatarului de a respecta prevederile legale pentru amplasare',party:'locatar'}).target"),'communication');
  assert.equal(ev("contractDuty_({title:'Obținerea avizelor',evidence:'doar dacă se impune',party:'locatar',conditional:true}).manual"),true);
  assert.equal(ev("contractDuty_({title:'Asigurarea sonorizării',evidence:'sonorizare',party:'unclear'}).manual"),true);
+});
+test('warning text recovers explicit contractual occupancy but not show schedule',()=>{
+ assert.equal(ev("recoverContractSchedule_({facts:[],warnings:['Intervalul de folosință este 17:00–22:00 și include pregătirea și eliberarea spațiului']}).facts[0].value"),'17:00');
+ assert.equal(ev("recoverContractSchedule_({facts:[{field:'rentalStart',value:'17:00'}],warnings:['Interval contractual: 17:00–22:00']}).facts[1].value"),'22:00');
+ assert.equal(ev("recoverContractSchedule_({facts:[],warnings:['Spectacol 18:30–20:00']}).facts.length"),0);
+});
+test('contract note deduplication retains distinct numeric obligations and treats seat request as already actionable',()=>{
+ assert.equal(ev("contractEvidenceDuplicate_('Contract PDF · p. 3: Sonorizare și lumini: instalația se pune la dispoziție cu tehnician','Contract PDF · p. 3: Instalația de sonorizare și lumini se pune la dispoziție cu tehnician')"),true);
+ assert.equal(ev("contractEvidenceDuplicate_('Contract PDF · p. 4: Rezervă 10 locuri pentru organizator','Contract PDF · p. 4: Rezervă 12 locuri pentru organizator')"),false);
+ assert.equal(ev("contractDuty_({title:'Rezervă 10 locuri pentru Republica, conform contractului',party:'locatar',conditional:true,evidence:'la cerere'}).manual"),false);
+});
+test('review saves metadata at financial principal and occupancy at source without permitting unrelated fields',()=>{
+ ev(`var rv=contractScopePlan_(sc[0],{...sr,financial:{contractRef:'384',contractDate:'2026-11-19'},contract:{rentalStart:'17:00',rentalEnd:'22:00'}},sc,[])`);
+ assert.equal(ev("rv.changes[0].contractRef"),'384');assert.equal(ev("rv.changes[0].contractDate"),'2026-11-19');assert.equal(ev("rv.changes[0].rentalStart"),'17:00');assert.equal(ev("rv.changes[1].rentalStart"),undefined);
+ assert.match(ev("contractScopePlan_(sc[0],{...sr,contract:{status:'Anulat'}},sc,[]).error"),/nepermis/);
+ assert.match(ev("contractScopePlan_(sc[0],{...sr,contract:{rentalStart:'17:00'}},sc,[]).error"),/ambele/);
+ assert.equal(ev("contractScopePlan_(sc[0],{single:true,principalId:'one',items:[sr.items[0]],financial:{contractRef:'384'}},sc,[]).changes.length"),1);
 });
 console.log(checks.length+' backend checks passed');
