@@ -118,12 +118,12 @@ function verify_(token) {
 /** Foaia „Echipa”: Nume | Email Google | Acces (Activ / Inactiv) */
 function member_(email) {
   const sh = ss_().getSheetByName(SHEET_TEAM);
-  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 5)).getDisplayValues();
+  const rows = sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 6)).getDisplayValues();
   const ok = ['activ', 'doar citire'];
   const r = rows.find(x => String(x[1]).trim().toLowerCase() === email && ok.indexOf(String(x[2]).trim().toLowerCase()) >= 0);
   if (!r) return null;
-  const role = ['Manager','Comercial','Operațional','Comunicare'].includes(r[3]) ? r[3] : 'Operațional';
-  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, department: r[4] || '', finance: role === 'Manager' || role === 'Comercial', publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
+  const role = ['Manager','Comercial','Operațional','Comunicare'].includes(r[4]) ? r[4] : 'Operațional';
+  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, department: r[5] || '', finance: role === 'Manager' || role === 'Comercial', publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
 }
 
 /* ---------- API ---------- */
@@ -879,9 +879,9 @@ function cancelExpiredOptions_(today) {
 
 function team_() {
   const sh = ss_().getSheetByName(SHEET_TEAM);
-  return sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), 4).getDisplayValues()
+  return sh.getRange(2, 1, Math.max(sh.getLastRow() - 1, 1), Math.min(sh.getMaxColumns(), 5)).getDisplayValues()
     .filter(r => String(r[0]).trim() && /@/.test(r[1]) && String(r[2]).trim().toLowerCase() === 'activ')
-    .map(r => ({ name: String(r[0]).trim(), email: String(r[1]).trim(), role: String(r[3]||'') }));
+    .map(r => ({ name: String(r[0]).trim(), email: String(r[1]).trim(), role: String(r[4]||'') }));
 }
 
 const ZILE_SC_ = ['dum', 'lun', 'mar', 'mie', 'joi', 'vin', 'sâm'];

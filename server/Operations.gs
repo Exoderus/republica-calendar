@@ -61,7 +61,7 @@ function migrateOperationsV2() {
     };
     add('Evenimente',COLS, COLS.length-2,false);
     add('Sarcini',TASK_COLS,12,false);
-    add('Echipa',['Nume','Email Google','Acces','Rol','Departament'],3,false);
+    add('Echipa',['Nume','Email Google','Acces','Instrucțiuni existente','Rol','Departament'],4,false);
     add('Șabloane',['Cod','Modul','Sarcină','Responsabil','Zile','Critică','Prelungire','dependsOn','scope','prioritate','anchor'],7,false);
     add('Productii',PRODUCTION_COLS,0,true); add('Resurse',RESOURCE_COLS,0,true);
     add('RezervariResurse',RESERVATION_COLS,0,true); add('Documente',DOCUMENT_COLS,0,true);
