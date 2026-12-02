@@ -376,6 +376,13 @@ function openContractConsent(e,id){
  $('contractAnalyze').onclick=()=>{const b=$('contractAnalyze');b.disabled=true;perform('contract_analyze',{eventId:e.id,id,consent:true},r=>{if(b.isConnected)openContractReview(e,id,r);}).finally(()=>{b.disabled=false;});};
 }
 const CONTRACT_INFO_LABELS={contractNumber:'Număr / dată contract',contractTotal:'Preț total menționat în contract (lei)',rentAmount:'Chirie sală menționată (lei)',servicesBreakdown:'Servicii distincte și tarife',vatTreatment:'TVA conform documentului',netTotal:'Total fără TVA (lei)',vatTotal:'TVA explicit (lei)',grossTotal:'Total cu TVA (lei)',rentalStart:'Închiriere · de la',rentalEnd:'Închiriere · până la',paymentTerms:'Termen de plată',priceBasis:'Baza de tarifare',unitPrice:'Tarif unitar explicit (lei)'};
+const CONTRACT_OP_STATUS={explicit:'Prevăzut în contract',partial:'Incomplet · de clarificat',missing:'Lipsește din contract',unclear:'Neconfirmat · verifică'};
+function contractOperationsHtml(plan){
+ if(!plan?.length)return '';
+ return '<div class="contract-panel"><h4>Recomandări operaționale</h4><p class="hint">Verifică ce lipsește din contract și selectează sarcinile pe care vrei să le creezi. Sarcinile existente nu sunt dublate. Responsabilii și termenele sunt propuse pe baza șabloanelor echipei.</p>'+
+ plan.slice().sort((a,b)=>Number(a.status==='explicit')-Number(b.status==='explicit')).map(p=>'<div class="contract-suggestion"><div class="detail-chips">'+cap(CONTRACT_OP_STATUS[p.status]||'De verificat',p.status==='explicit'?'green':p.status==='missing'?'red':'amber')+'</div><b>'+esc(p.label)+'</b><p>'+esc(p.evidence||'Consultă documentul și anexele; informația nu a putut fi confirmată.')+'</p>'+(p.page?'<small>Pagina '+p.page+'</small>':'')+(p.existing?'<div class="suggested"><b>Sarcină existentă · '+esc(p.existing.state)+'</b><p>'+esc(p.existing.title)+' · '+esc(p.existing.owner||'Fără responsabil')+'</p></div>':'<label class="dep-choice"><input type="checkbox" data-contract-task="'+esc(p.key)+'" '+(!p.owner&&!isManager()?'disabled':'')+'><b>'+esc(p.title)+'</b></label><div class="row2"><div><label>Responsabil</label><select data-contract-owner="'+esc(p.key)+'" '+(isManager()?'':'disabled')+'>'+ownerOptions(p.owner)+'</select></div><div><label>Termen propus</label><input type="date" data-contract-due="'+esc(p.key)+'" value="'+esc(p.due||'')+'" '+(isManager()?'':'disabled')+'></div></div>')+'</div>').join('')+
+ (plan.some(p=>!p.existing)?'<div class="actions">'+action('contractTasksCreate','Generează și atribuie sarcinile selectate','pri')+'</div>':'')+'</div>';
+}
 function openContractReview(e,id,r){
  const current=S.data.events.find(x=>x.id===e.id);
  if(!current||current.modificatLa!==r.expectedModified){toast('Evenimentul s-a modificat între timp. Reîncarcă și analizează din nou.');return openDetail(e.id);}
@@ -389,10 +396,26 @@ function openContractReview(e,id,r){
   '<div class="suggested"><b>Un contract, o evidență financiară</b><p>Dacă prețul este comun mai multor reprezentații, salvează-l numai la evenimentul principal. În celelalte fișe, la Financiar, selectează evenimentul principal. Dacă există contracte separate sau tarif per reprezentație, păstrează sumele separate.</p></div>'+
   (otherAmounts.length?'<div class="dependency"><b>Alte sume existente în producție — verifică să nu fie același contract</b>'+otherAmounts.map(x=>'<p>'+esc(x.data+' · '+x.start+' · '+x.titlu)+' · '+financeMoney(financeCents(x.valoare))+'</p>').join('')+'</div>':'')+
   (r.warnings?.length?'<div class="dependency">'+r.warnings.map(x=>'<p>'+esc(x)+'</p>').join('')+'</div>':'')+
-  (facts.length?'<div class="contract-panel"><h4>Informații contractuale</h4><p class="hint">Valori de referință; nu modifică automat evenimentul.</p>'+facts.map(x=>'<div class="contract-suggestion"><b>'+esc(CONTRACT_INFO_LABELS[x.field])+'</b><p>'+esc(x.value)+'</p><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>').join('')+'</div>':'')+
+  contractOperationsHtml(r.operationalPlan)+(facts.length?'<div class="contract-panel"><h4>Informații contractuale</h4><p class="hint">Valori de referință; nu modifică automat evenimentul.</p>'+facts.map(x=>'<div class="contract-suggestion"><b>'+esc(CONTRACT_INFO_LABELS[x.field])+'</b><p>'+esc(x.value)+'</p><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>').join('')+'</div>':'')+
   (rows.length?rows.map((x,i)=>'<div class="contract-suggestion"><label class="dep-choice"><input type="checkbox" data-contract-select="'+i+'"><b>'+esc(CONTRACT_FIELD_LABELS[x.field])+'</b></label><small>În calendar: '+esc(value(current[x.field]))+'</small><textarea rows="2" data-contract-value="'+i+'">'+esc(x.value)+'</textarea><small>'+(x.page?'Pagina '+x.page+' · ':'')+esc(x.evidence)+'</small></div>').join(''):blank('Nu am identificat informații suficient de clare. Completează manual.'))+
   '<div class="actions">'+(rows.length?action('contractApply','Aplică în formular','pri'):'')+action('contractReviewBack','Înapoi')+'</div>');
  $('contractReviewBack').onclick=()=>{v2.detailTab='Documente';openDetail(e.id);};
+ if($('contractTasksCreate'))$('contractTasksCreate').onclick=async()=>{
+  const root=$('sheet'),button=$('contractTasksCreate');
+  const items=[...root.querySelectorAll('[data-contract-task]:checked')].map(b=>({key:b.dataset.contractTask,owner:root.querySelector('[data-contract-owner="'+b.dataset.contractTask+'"]').value,due:root.querySelector('[data-contract-due="'+b.dataset.contractTask+'"]').value}));
+  if(!items.length)return toast('Selectează cel puțin o sarcină.');
+  button.disabled=true;
+  try{await perform('contract_tasks_create',{eventId:e.id,id,expectedModified:r.expectedModified,items},res=>{
+   mergeById(S.data.tasks,res.tasks||[]);
+   const checked=new Set(items.map(x=>x.key));
+   for(const p of r.operationalPlan||[])if(checked.has(p.key)){
+    const t=(res.tasks||[]).find(x=>x.sarcina===p.title)|| (res.skipped||[]).find(x=>x.key===p.key);
+    if(t){p.existing={id:t.id,title:t.sarcina||t.title,owner:t.responsabil||t.owner,state:t.stare||t.state};const row=root.querySelector('[data-contract-task="'+p.key+'"]')?.closest('.contract-suggestion');if(row){row.querySelector('input[type=checkbox]').disabled=true;row.querySelector('input[type=checkbox]').checked=false;row.querySelectorAll('select,input[type=date]').forEach(x=>x.disabled=true);row.insertAdjacentHTML('beforeend','<div class="suggested">Sarcină existentă · '+esc(p.existing.owner||'')+'</div>');}}
+   }
+   toast((res.tasks||[]).length+' sarcini create · '+(res.skipped||[]).length+' deja existente.');
+  });}finally{button.disabled=false;}
+ };
+
  if($('contractApply'))$('contractApply').onclick=()=>{
    const fresh=S.data.events.find(x=>x.id===e.id);if(!fresh||fresh.modificatLa!==r.expectedModified){toast('Eveniment modificat. Reîncarcă și analizează din nou.');return openDetail(e.id);}
    const patch={};

@@ -40,7 +40,7 @@ async function demoApi(action,args){
  if(action==='ai_usage'||action==='ai_budget'){if(d.user.aiCostAdmin!==true)return err('Acces rezervat proprietarului.');if(action==='ai_budget'){d.aiBudget=Number(args.amount);persist();}return {ok:true,month:d.now.slice(0,7),budgetMicros:(d.aiBudget??5)*1e6,requests:0,input:0,output:0,micros:0,reserved:0,cacheHits:0,failed:0,uncertain:0,byKind:{},model:'Demo — fără API'};}
  if(action==='ai_assist'){if(args.mode!=='chat'&&!args.consent)return err('Confirmare necesară.');return {ok:true,cached:true,model:'Demo',result:{answer:'Exemplu demonstrativ, fără cerere API. Verifică sarcinile critice și confirmă echipamentele.',window:'Date fictive',tasks:(args.mode==='tasks'||args.mode==='chat'&&/sarcini/i.test(args.question||''))?[{eventId:args.eventId||'DE1',title:'Verifică alimentarea echipamentului',owner:d.user.name,due:d.now,priority:'Normală',reason:'Propunere de test'}]:[]}};}
  if(action==='bootstrap')return structuredClone(d);
- if(['contract_upload','contract_get','contract_analyze'].includes(action)){
+ if(['contract_upload','contract_get','contract_analyze','contract_tasks_create'].includes(action)){
   if(!d.user.finance||d.user.taskOnly)return err('Acces financiar necesar.');
   if(action!=='contract_get'&&(d.user.readonly||d.user.accounting))return err('Acces de editare necesar.');
   const event=d.events.find(e=>e.id===args.eventId);if(!event)return err('Eveniment indisponibil.');
@@ -51,7 +51,14 @@ async function demoApi(action,args){
   }
   const doc=d.documents.find(x=>x.id===args.id&&x.eventId===event.id&&demoContractBytes.has(x.id));if(!doc)return err('Contract indisponibil.');
   if(action==='contract_get')return {ok:true,filename:doc.titlu.slice('Contract PDF — '.length),base64:demoContractBytes.get(doc.id)};
-  return args.consent===true?{ok:true,expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],facts:[{field:'contractTotal',value:'10200',evidence:'Exemplu sintetic',page:1},{field:'rentalStart',value:'17:00',evidence:'Interval închiriere',page:1},{field:'paymentTerms',value:'15 zile lucrătoare de la factură',evidence:'Exemplu sintetic',page:2}],warnings:[]}:err('Confirmare necesară.');
+  const operationalPlan=[{key:'rider',label:'Rider tehnic',title:'Clarifică și confirmă riderul tehnic cu organizatorul',status:'partial',evidence:'Exemplu: sonorizare fără listă de echipamente',owner:'Bogdan',due:event.data,existing:d.tasks.filter(t=>t.eventId===event.id||event.productionId&&t.productionId===event.productionId).filter(t=>t.sablon==='T1').map(t=>({id:t.id,title:t.sarcina,owner:t.responsabil,state:t.stare}))[0]},{key:'teardown',label:'Demontaj și eliberarea spațiului',title:'Confirmă intervalul de demontaj și eliberarea sălii',status:'missing',evidence:'Exemplu: intervalul de demontaj nu este prevăzut',owner:'Bogdan',due:event.data}].map(p=>{const t=d.tasks.find(t=>t.eventId===event.id&&t.sarcina===p.title&&t.stare!=='Anulată');return t?{...p,existing:{id:t.id,title:t.sarcina,owner:t.responsabil,state:t.stare}}:p;});
+  if(action==='contract_tasks_create'){
+   if(event.modificatLa!==args.expectedModified)return err('Eveniment modificat.');
+   const selected=args.items||[];if(!selected.length||selected.some(x=>!operationalPlan.some(p=>p.key===x.key)))return err('Selecție invalidă.');
+   const tasks=[],skipped=[];for(const item of selected){const p=operationalPlan.find(p=>p.key===item.key);if(p.existing){skipped.push({...p.existing,key:p.key});continue;}const t={id:id('DT'),eventId:event.id,sarcina:p.title,responsabil:d.user.manager?item.owner||p.owner:p.owner,termen:d.user.manager?item.due||p.due:p.due,modul:'montaj',stare:'De făcut',prioritate:'Critică',modificatLa:now};tasks.push(t);}
+   d.tasks.push(...tasks);persist();return {ok:true,tasks,skipped};
+  }
+  return args.consent===true?{ok:true,operationalPlan,expectedModified:event.modificatLa,suggestions:[{field:'valoare',value:'10200',evidence:'Exemplu sintetic: 10.200 lei',page:1},{field:'tehnic',value:'Mixer de test',evidence:'Exemplu sintetic',page:1}],facts:[{field:'contractTotal',value:'10200',evidence:'Exemplu sintetic',page:1},{field:'rentalStart',value:'17:00',evidence:'Interval închiriere',page:1},{field:'paymentTerms',value:'15 zile lucrătoare de la factură',evidence:'Exemplu sintetic',page:2}],warnings:[]}:err('Confirmare necesară.');
  }
 
  if(action==='downloads_list')return {configured:true,offers:[{title:'Ofertă demonstrativă',validUntil:'2027-02-28',variants:[{id:'demo-mara',label:'Mara (demo)',size:600,mine:d.user.name==='Mara'},{id:'demo-diana',label:'Diana (demo)',size:600,mine:d.user.name==='Diana'}].sort((a,b)=>Number(b.mine)-Number(a.mine))}]};

@@ -75,3 +75,6 @@ Aplicația este PWA; cache-ul include doar shell-ul static, nu datele reale, API
 - La repetare, cu valori financiare introduse se alege explicit total pe serie sau tarif pe reprezentație. Totalul pe serie se păstrează la prima dată, celelalte sunt legate de ea. Duplicarea manuală nu copiază sume.
 - Extensie append-only: coloana sharedContractId se adaugă la sfârșitul foii Evenimente la prima scriere, doar dacă nu conține un antet sau date incompatibile. Citirile rămân compatibile cu antetul vechi. Verifică întâi backupul; nu edita sau muta coloanele existente. Deploy backend înainte de frontend.
 - Pentru contracte cu chirie și servicii TVA, sumele extrase sunt informații de revizuire, nu un calcul automat al bazei comisionului.
+
+### Revizuire operațională a contractelor PDF
+Analiza afișează distinct informații explicite, incomplete, lipsă sau neconfirmate (rider, montaj/demontaj, probe, public, echipamente, siguranță, bar, bilete, proiecție). Sarcinile existente sunt afișate fără duplicare; selecția și confirmarea utilizatorului creează sarcini noi, fără modificarea fișei evenimentului. Responsabilii și termenele se propun din șabloanele existente; în lipsa unei potriviri se folosește responsabilul evenimentului. Managerul poate ajusta atribuirea. Nu se face o nouă cerere AI la generare.

@@ -290,6 +290,33 @@ test('recurring contract total is booked once, per-show tariff remains separate'
  assert.equal(ev("recurring.every(e=>e.sharedContractId==='a'&&!e.avans&&!e.pachetBar)"),true);
  assert.equal(ev("applySeriesContract_({...first},[first],'each').valoare"),10000);
 });
+test('contract operational assessment separates missing, partial and unverified, with no hallucinated owners',()=>{
+ ev(`var opEvent={id:'op1',data:'2026-12-03',tip:'Stand-up',status:'Confirmat',responsabil:'Ioana',modificatLa:'v1',productionId:'p1'};var opTemplates=[{cod:'R1',modul:'tehnic',sarcina:'Rider primit de la Organizator',responsabil:'Bogdan',zile:7,critica:true,scope:'producție'},{cod:'M1',modul:'montaj',sarcina:'Montaj pregătit',responsabil:'Bogdan',zile:1,scope:'eveniment'}];var opChecks=contractOpChecks_({operationalChecks:[{key:'rider',status:'partial',evidence:'Sonorizare generală, fără listă'},{key:'setup',status:'missing',evidence:'Doar interval de folosință'},{key:'projection',status:'not_applicable'}]});var opPlan=contractOpPlan_(opEvent,opChecks,opTemplates,[{id:'old',eventId:'other',productionId:'p1',sablon:'R1',sarcina:'Rider primit de la Organizator',stare:'Gata',responsabil:'Bogdan'}],['Bogdan','Ioana']);`);
+ assert.equal(ev("opPlan.find(p=>p.key==='rider').existing.id"),'old');
+ assert.equal(ev("opPlan.find(p=>p.key==='rider').status"),'partial');
+ assert.equal(ev("opPlan.find(p=>p.key==='setup').status"),'missing');
+ assert.equal(ev("opPlan.find(p=>p.key==='setup').owner"),'Bogdan');
+ assert.equal(ev("opPlan.find(p=>p.key==='setup').due"),'2026-12-02');
+ assert.equal(ev("opPlan.find(p=>p.key==='teardown').status"),'unclear');
+ assert.equal(ev("opPlan.some(p=>p.key==='projection')"),false);
+});
+test('contract bulk tasks validate permissions, version, selected topics, owner, and do not duplicate or rewrite',()=>{
+ ev(`var opOldFile=contractFile_,opOldTemplates=readTemplates_,opOldLists=readLists_,opOldTasks=fixtureTasks,opOldUser=USER_,opOldRead=readTable_,opOldAppend=appendTableRows_;readTable_=()=>fixtureTasks.map((t,i)=>({...t,_row:i+2}));appendTableRows_=(n,c,nu,rs)=>fixtureTasks.push(...rs);contractFile_=()=>({event:opEvent});readTemplates_=()=>opTemplates;readLists_=()=>({responsabili:['Ioana','Bogdan','Mihai']});fixtureTasks=[];USER_={name:'Ioana',finance:true};`);
+ assert(ev("contractTasksCreate_('op1','doc','old',[{key:'setup'}]).error"));
+ assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'setup'},{key:'fake'}]).error"));
+ assert.equal(ev("fixtureTasks.length"),0);
+ assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'setup',owner:'Mihai'},{key:'teardown'}]).ok"));
+ assert.equal(ev("fixtureTasks.length"),2);
+ assert.equal(ev("fixtureTasks[0].responsabil"),'Bogdan');
+ assert.equal(ev("fixtureTasks[1].responsabil"),'Ioana');
+ assert.equal(ev("contractTasksCreate_('op1','doc','v1',[{key:'setup'},{key:'teardown'}]).skipped.length"),2);
+ assert.equal(ev("fixtureTasks.length"),2);
+ ev("USER_={name:'Liviu',taskOnly:true}");assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider'}]).error"));
+ ev("USER_={name:'Mihai',finance:true,manager:true}");assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider',owner:'Unknown'}]).error"));
+ assert(ev("contractTasksCreate_('op1','doc','v1',[{key:'rider',owner:'Bogdan',due:'2026-12-01'}]).ok"));
+ assert.equal(ev("fixtureTasks.length"),3);
+ ev("contractFile_=opOldFile;readTemplates_=opOldTemplates;readLists_=opOldLists;fixtureTasks=opOldTasks;USER_=opOldUser;readTable_=opOldRead;appendTableRows_=opOldAppend");
+});
 // Isolated AI accounting fixture: no live service or user data.
 ev(`var aiProps={},aiFetches=0,aiResponseStatus=200,aiResponse={status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"answer":"ok","tasks":[]}'}]}],usage:{input_tokens:1000,output_tokens:500}};PropertiesService={getScriptProperties:()=>({getProperty:k=>aiProps[k]??null,setProperty:(k,v)=>aiProps[k]=v,deleteProperty:k=>delete aiProps[k],getProperties:()=>({...aiProps})})};aiMonth_=()=>'2026-12';aiHash_=x=>JSON.stringify(x);aiCacheWrite_=(p,k,result,model)=>p.setProperty(k,JSON.stringify({until:Date.now()+10000,model,result}));aiCacheUnpack_=e=>e.result;UrlFetchApp={fetch:()=>{aiFetches++;return {getResponseCode:()=>aiResponseStatus,getContentText:()=>JSON.stringify(aiResponse)}}};USER_={name:'Mihai',email:'owner@example.test',manager:true,finance:true};team_=()=>[{name:'Mihai',email:'owner@example.test',role:'Manager'},{name:'Alt manager',email:'other@example.test',role:'Manager'}];var aiPayload={model:'gpt-6-luna',max_output_tokens:2000,input:[{content:[{type:'input_text',text:'test'}]}]};var aiValidate=x=>x;`);
 test('AI permissions separate manager budget, projection and accounting',()=>{assert.equal(ev("actionAllowed_(USER_,'ai_budget')"),true);assert.equal(ev("actionAllowed_({name:'Alt manager',email:'other@example.test',manager:true},'ai_budget')"),false);assert.equal(ev("actionAllowed_({finance:true},'ai_usage')"),false);assert.equal(ev("aiModes_({taskOnly:true}).join(',')"),'brief,risk,question');assert.equal(ev("aiModes_({accounting:true}).length"),0);assert.equal(ev("aiModes_({publish:true}).includes('communication')"),true);});
