@@ -48,11 +48,23 @@ const e=s=>vm.runInContext(s,ctx);
  const rec=await e("demoApi('finance_add',{row:{eventId:'DE1',tip:'Încasare',data:'2026-12-02',suma:4000,referinta:'Test'}})");assert(rec.ok);
  assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).due"),0);
  const historical=await e("demoApi('finance_add',{row:{eventId:'DE1',tip:'Comision decontat',data:'2026-12-02',suma:2000,referinta:'Comision vechi',istoric:true,note:'Plătit'}})");assert(historical.ok);
- assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).excess"),200000);
- const balance=await e("demoApi('finance_add',{row:{eventId:'DE1',tip:'Încasare',data:'2026-12-02',suma:6000,referinta:'Sold'}})");assert(balance.ok);
- assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).eligible"),200000);
- assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).due"),0);
  assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).excess"),0);
+ const balance=await e("demoApi('finance_add',{row:{eventId:'DE1',tip:'Încasare',data:'2026-12-02',suma:6000,referinta:'Sold'}})");assert(balance.ok);
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).eligible"),0);
+ assert(e("financeTotals(demoData.events[0],demoData.financialLedger).pending"));
+ for(const [tip,suma] of [['Costuri eveniment',2500],['RADEF',1000],['Taxe',500]]){
+  const res=await e("demoApi('finance_add',{row:"+JSON.stringify({eventId:'DE1',tip,data:'2026-12-02',suma,referinta:'Calcul contabil'})+"})");assert(res.ok);
+ }
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).netProfit"),600000);
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).eligible"),120000);
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).due"),0);
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).excess"),80000);
+ const duplicate=await e("demoApi('finance_add',{row:{eventId:'DE1',tip:'Taxe',data:'2026-12-02',suma:0,referinta:'Duplicat'}})");assert(duplicate.error);
+ const voidTax=await e("demoApi('finance_void',{id:demoData.financialLedger.find(r=>r.tip==='Taxe').id,reason:'Corecție'})");assert(voidTax.ok);
+ assert(e("financeTotals(demoData.events[0],demoData.financialLedger).pending"));
+ const zeroTax=await e("demoApi('finance_add',{row:{eventId:'DE1',tip:'Taxe',data:'2026-12-02',suma:0,referinta:'Zero confirmat'}})");assert(zeroTax.ok);
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).eligible"),130000);
+ assert.equal(e("financeTotals({...demoData.events[0],adusDe:'Alt agent'},demoData.financialLedger).eligible"),0);
  const series=await e("demoApi('save',{event:{titlu:'Serie duminicală',tip:'Concert',data:'2027-01-03',start:'10:00',spatiu:'Sala mare',status:'Confirmat',valoare:10000,adusDe:'Ioana'},opts:{repeat:{mode:'saptamanal',count:4,financeScope:'series'},force:true,reason:'fixture'}})");
  assert(series.ok);assert.equal(series.events.length,4);assert.equal(series.events.reduce((sum,x)=>sum+Number(x.valoare||0),0),10000);
  assert(series.events.slice(1).every(x=>x.sharedContractId===series.events[0].id));

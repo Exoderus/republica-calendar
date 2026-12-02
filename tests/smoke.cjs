@@ -73,7 +73,17 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('#finClose').click();
  await page.evaluate(()=>{S.data.user={name:'Vicky',role:'Comercial',finance:true,financeWrite:true,readonly:true};demoData.user=S.data.user;render();});
  assert(await page.locator('#btnNew').isHidden());await page.locator('[data-fin-event="DE1"]').click();await page.locator('#newReceipt').click();await page.locator('#finEntryAmount').fill('6000');await page.locator('#finEntryRef').fill('Încasare sold');await page.locator('#finEntrySave').click();await page.locator('#newReceipt').waitFor();
- assert(await page.evaluate(()=>financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger).due===200000));
+ assert(await page.evaluate(()=>{const f=financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger);return f.due===0&&f.pending;}));
+ assert.match(await page.locator('#sheet').innerText(),/În așteptarea deducerilor/);
+ for(const [tip,sum] of [['Costuri eveniment','2500'],['RADEF','1000'],['Taxe','500']]){
+  await page.locator('[data-fin-deduction="'+tip+'"]').click();
+  await page.locator('#finEntryAmount').fill(sum);await page.locator('#finEntryRef').fill('Calcul contabil '+tip);
+  await page.locator('#finEntrySave').click();await page.locator('#newReceipt').waitFor();
+ }
+ assert(await page.evaluate(()=>{const f=financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger);return f.netProfit===600000&&f.due===120000&&!f.pending;}));
+ assert.match(await page.locator('#sheet').innerText(),/Profit net/);
+ await page.locator('#newCommission').click();assert.equal(await page.locator('#finEntryAmount').inputValue(),'1200');
+ await page.locator('#finEntryBack').click();
  await page.locator('#finClose').click();await page.evaluate(()=>{S.data.user={name:'Mihai',role:'Manager',finance:true,financeWrite:true,manager:true,publish:true,readonly:false};demoData.user=S.data.user;render();});await page.screenshot({path:'/tmp/republica-finance.png',fullPage:true});
  await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile finance horizontal overflow');await page.setViewportSize({width:1440,height:1000});
  await page.evaluate(()=>{S.data.user={name:'Ioana',role:'Comercial',finance:true,manager:false,readonly:false};render();});await page.locator('[data-fin-event="DE1"]').click();assert.equal(await page.locator('#newReceipt').count(),0);await page.locator('#finClose').click();
