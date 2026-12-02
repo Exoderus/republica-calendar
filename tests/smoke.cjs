@@ -25,6 +25,6 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.evaluate(()=>{S.data.user={name:'Liviu',role:'Proiecție',taskOnly:true,finance:false,publish:false,manager:false,readonly:false};S.view='cinema';render();});
  assert(await page.locator('#btnNew').isHidden());assert(await page.locator('[data-view="management"]').isHidden());assert(await page.locator('#newFilm').count()===0);
  await page.locator('.cinema-title').filter({hasText:'Test film'}).click();assert(await page.locator('#dEdit').isHidden());assert(await page.locator('#dDup').isHidden());await page.locator('#dClose').click();
- await page.locator('[data-view="sarcini"]').click();assert(await page.locator('#newTask').count()===0);await page.locator('.ops-task').first().click();assert(await page.locator('#tkSave').isVisible());await page.locator('#tkClose').click();
+ await page.locator('[data-view="sarcini"]').click();assert(await page.locator('#newTask').count()===0);await page.locator('#scopeMine').click();await page.locator('.ops-task').first().click();assert(await page.locator('#tkSave').isVisible());await page.locator('#tkClose').click();
  assert.deepEqual(errors,[]);await browser.close();console.log('PASS');
 })().catch(e=>{console.error(e);process.exit(1)});
