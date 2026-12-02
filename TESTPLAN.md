@@ -20,5 +20,9 @@
 - [x] Teste Node: indicarea erorii din șablon; arhivare independentă, păstrarea sarcinilor finalizate și comune.
 - [x] Verificare Apps Script: proprietăți backup/notificări = yes, trigger dailyRun prezent, o execuție din 2 decembrie 2026 marcată Completed.
 - [x] Verificare folder documente sub Republica (nu sub loja Transilvania); rol Mara corectat în foaia Echipa.
-- [ ] Smoke Chromium (include test Sala mare și raport fără comision).
+- [x] Smoke Chromium (include test Sala mare și raport fără comision): GitHub Actions run 46842606170, success.
 - [ ] Test live autorizat: utilizator Comercial/Operațional finalizează sarcină comună reală după confirmarea operațională.
+- [x] Reconciliere live: prima producție cu 2 reprezentații; 3 sarcini comune, 3 duplicate păstrate ca Anulată cu motiv, referința activă S14 redirecționată. Comparație ID-uri și valori: 59 evenimente, 758 sarcini, 37 gata; numai câmpuri de reconciliere și audit modificate.
+- [x] Backup automat 2 decembrie găsit în Drive; copie privată creată înainte de reconciliere.
+- [x] Endpoint live versiune 14: șabloane valide, health OK, cerere anonimă refuzată, feed public dezactivat.
+- [x] GitHub Pages: build/deployment success (run 46842604674); fișierele client verificate identic cu hotfixul publicat.
