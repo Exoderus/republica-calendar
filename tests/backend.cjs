@@ -255,6 +255,26 @@ test('required facts preserve full shared rent and occupation without applying s
  assert.equal(ev("sharedFacts.suggestions.length"),0);
  assert.match(ev("contractSuggestions_({contractFacts:{contractTotal:null},suggestions:[]},true).warnings.join(' ')"),/Analiza financiară este incompletă/);
 });
+test('Romanian RON values normalize without accepting foreign currency or ranges',()=>{
+ for(const v of ['10000','10 000 RON','10.000 lei','10,000.00 RON','10\u00a0000,00 lei'])assert.equal(ev('contractRon_('+JSON.stringify(v)+')'),'10000');
+ assert.equal(ev("contractRon_('10.000,25 RON')"),'10000.25');
+ for(const v of ['100 EUR','10-20 lei','10.000 lei + TVA','1000/zi','10.00.00'])assert.equal(ev('contractRon_('+JSON.stringify(v)+')'),null);
+});
+test('recover exact quoted contract price from previous cached extraction without guessing VAT or multiplying',()=>{
+ ev(`var incomplete={facts:[{field:'priceBasis',value:'Preț contractual pentru închirierea spațiului pe durata a 5 ore, la data de 03.12.26.',evidence:'„Prețul Contractului este de 10 000 RON, pentru inchirierea spatiului pe durata a 5h, in data de 03.12.26.”',page:2},{field:'vatTreatment',value:'TVA neprecizat în contract pentru chiria de 10.000 RON.',evidence:'Art. 3.1',page:2}],suggestions:[],warnings:['Prețul contractual nu a fost identificat. Analiza financiară este incompletă: verifică articolul de preț din PDF.','Mai multe reprezentații']};var recovered=recoverContractPrice_(incomplete);`);
+ assert.equal(ev("recovered.facts.find(x=>x.field==='contractTotal').value"),'10000');
+ assert.equal(ev("recovered.facts.find(x=>x.field==='rentAmount').value"),'10000');
+ assert.equal(ev("recovered.facts.find(x=>x.field==='rentAmount').page"),2);
+ assert.equal(ev("recovered.warnings.length"),1);
+ assert.equal(ev("recoverContractPrice_(recovered).facts.length"),4);
+ assert.equal(ev("recovered.suggestions.length"),0);
+});
+test('quoted unit rate, ambiguous or mixed price is not proposed as rental total',()=>{
+ ev(`var unitOnly=recoverContractPrice_({facts:[{field:'priceBasis',value:'Tarif per reprezentație',evidence:'Prețul contractului este de 10 000 RON per reprezentație',page:2}],suggestions:[],warnings:[]});var mixedRecovered=recoverContractPrice_({facts:[{field:'priceBasis',value:'Chirie și servicii',evidence:'Prețul contractului este de 12 000 RON pentru inchiriere și servicii',page:2}],suggestions:[],warnings:[]});`);
+ assert.equal(ev("unitOnly.facts.some(x=>x.field==='rentAmount'||x.field==='contractTotal')"),false);
+ assert.equal(ev("mixedRecovered.facts.some(x=>x.field==='rentAmount')"),false);
+ assert.equal(ev("mixedRecovered.facts.find(x=>x.field==='contractTotal').value"),'12000');
+});
 test('contract scope rejects cycles and protects existing amounts and receipts',()=>{
  ev(`var group=[{id:'a',status:'Confirmat',valoare:10000},{id:'b',status:'Confirmat',sharedContractId:'a'},{id:'c',status:'Confirmat',valoare:1000}]`);
  assert.equal(ev("contractScopeError_({...group[1]},group[1],group,[])"),'');
