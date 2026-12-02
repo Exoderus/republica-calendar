@@ -15,7 +15,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('#uploadContract').click();await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile upload horizontal overflow');await page.locator('#contractFile').setInputFiles({name:'Contract-test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')});await page.locator('#contractSave').click();
  await page.locator('[data-contract-download]').waitFor();await page.screenshot({path:'/tmp/republica-contracts.png',fullPage:true});await page.setViewportSize({width:1440,height:1000});assert.equal(await page.locator('[data-contract-download]').count(),1);
  const contractDownload=page.waitForEvent('download');await page.locator('[data-contract-download]').click();assert.equal((await contractDownload).suggestedFilename(),'Contract-test.pdf');
- await page.locator('[data-contract-ai]').click();await page.locator('#contractAnalyze').click();await page.locator('#contractApply').waitFor();
+ await page.locator('[data-contract-ai]').click();await page.locator('#contractAnalyze').click();try{await page.locator('#contractApply').waitFor({timeout:5000});}catch(err){console.error('AI review state:',await page.locator('#sheet').innerText(), 'toast:',await page.locator('#toast').innerText());throw err;}
  assert.equal(await page.locator('[data-contract-select]:checked').count(),0);
  await page.locator('[data-contract-select]').first().check();await page.locator('#contractApply').click();assert.equal(await page.locator('#f_valoare').inputValue(),'10200');
  assert.equal(await page.evaluate(()=>S.data.events.find(x=>x.id==='DE1').valoare),10000);
