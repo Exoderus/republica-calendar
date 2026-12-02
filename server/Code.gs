@@ -158,6 +158,7 @@ function getData() {
       version: 2, user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
       ...(USER_.finance ? {financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
+      ...(USER_.manager ? {cinemaSync:eventbookSyncSummary_()} : {}),
       taskWritableOwners: team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name),
       templateWarning: templateWarning_(),
       modules: readModules_(),

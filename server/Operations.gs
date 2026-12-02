@@ -1259,3 +1259,142 @@ function aiChat_(req){
  const validate=raw=>{if(typeof raw?.answer!=='string')throw Error('invalid');const tasks=[],seen=new Set(d.tasks.map(t=>t.eventId+'|'+normalize(t.sarcina)));if(aiModes_(USER_).includes('tasks'))for(const t of Array.isArray(raw.tasks)?raw.tasks:[]){const eventId=String(t.eventId||''),title=String(t.title||'').trim().slice(0,200),key=eventId+'|'+normalize(title);if(!title||!context.events.some(e=>e.id===eventId)||seen.has(key))continue;seen.add(key);tasks.push({eventId,title,owner:USER_.manager&&(d.lists.responsabili||[]).includes(t.owner)?t.owner:USER_.name,due:validDate_(t.due)?t.due:'',priority:P_LEVELS.includes(t.priority)?t.priority:'Normală',reason:String(t.reason||'').slice(0,500)});if(tasks.length>=8)break;}return {answer:raw.answer.slice(0,8000),tasks,window:context.window};};
  return aiExecute_('chat',payload,{scope:aiScope_(),contextHash:aiHash_(content)},validate);
 }
+
+/* ---------- Eventbook: private import inbox ---------- */
+// The scheduled public-source reader can submit data only to the private Sheet inbox.
+// The worker uses the normal saveEvent path, never a public endpoint, bypass or force.
+const EVENTBOOK_INBOX_='ImportCinema';
+const EVENTBOOK_SOURCE_='https://eventbook.ro/hall/cinema-florin-piersic-cluj-napoca';
+const EVENTBOOK_HEADERS_=['Run ID','Submitted UTC','Source','Payload JSON','Status','Processed UTC','Result JSON'];
+function eventbookFilmKey_(url) {
+  const m=String(url||'').trim().match(/^https:\/\/(?:www\.)?eventbook\.ro\/film\/(bilete-[a-z0-9._%~-]+)\/?(?:\?[^\s#]*)?(?:#[^\s]*)?$/i);
+  return m?m[1].toLowerCase():'';
+}
+function eventbookTitleKey_(v) {return String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
+function eventbookSameFilm_(e,s) {
+  const a=eventbookFilmKey_(e.bilLink), b=eventbookFilmKey_(s.bilLink);
+  // A conflicting, explicit film identifier must not be collapsed by a similar title.
+  const title=eventbookTitleKey_(s.titlu);
+  return a&&b?a===b:!!title&&eventbookTitleKey_(e.titlu)===title;
+}
+function eventbookSameShowing_(e,s) {return e.data===s.data&&e.start===s.start&&eventbookSameFilm_(e,s);}
+function eventbookNormalize_(x,today) {
+  if(!x||typeof x!=='object'||Array.isArray(x))throw Error('Înregistrare invalidă.');
+  const title=typeof x.title==='string'?x.title.trim():'', data=x.date, start=x.start, duration=x.durationMinutes;
+  const slug=eventbookFilmKey_(x.ticketUrl);
+  if(!title||title.length>250||!slug||!validDate_(data)||data<today||data>addDays_(today,366)||!validTime_(start)||typeof duration!=='number'||!Number.isInteger(duration)||duration<1||duration>600)
+    throw Error('Titlu, dată viitoare, oră, durată documentată sau link de film invalid.');
+  const minute=(toMin_(start)+duration)%1440;
+  const sfarsit=String(Math.floor(minute/60)).padStart(2,'0')+':'+String(minute%60).padStart(2,'0');
+  // Only short, typed metadata is retained; no input is evaluated as instructions.
+  const meta=[['format','Format'],['language','Limbă'],['ageRating','Clasificare']].filter(([k])=>typeof x[k]==='string'&&x[k].trim()).map(([k,label])=>label+': '+x[k].trim().replace(/[\r\n]/g,' ').slice(0,120));
+  if(typeof x.priceLei==='number'&&Number.isFinite(x.priceLei)&&x.priceLei>=0&&x.priceLei<=10000)meta.push('Tarif de referință: '+x.priceLei+' lei');
+  return {titlu:title,tip:CINEMA_TYPE,spatiu:'Sala mare',data,start,sfarsit,status:'Confirmat',responsabil:'Ioana',module:'cinema',vizibil:'Public',bilPlatforma:'Eventbook',bilLink:'https://eventbook.ro/film/'+slug+'?hall=cinema-florin-piersic-cluj-napoca',note:'Sursa: Eventbook · '+today+'. Durată film: '+duration+' min; final calculat fără reclame. '+meta.join(' · ')};
+}
+function eventbookPlan_(raw,events,today) {
+  if(!raw||raw.schema!==1||typeof raw.complete!=='boolean'||!validDate_(raw.windowStart)||!validDate_(raw.windowEnd)||raw.windowEnd<raw.windowStart||!Array.isArray(raw.screenings)||!raw.screenings.length||raw.screenings.length>150)
+    throw Error('Format incomplet sau program gol; nu se modifică calendarul.');
+  const issues=[],showings=[],duplicates=new Set();
+  for(let i=0;i<raw.screenings.length;i++){
+    try {
+      const s=eventbookNormalize_(raw.screenings[i],today);
+      const key=[s.data,s.start,eventbookFilmKey_(s.bilLink)].join('|');
+      if(duplicates.has(key))throw Error('Proiecție duplicată în sursă.');
+      duplicates.add(key);showings.push(s);
+    }catch(err){issues.push('Rând '+(i+1)+': '+String(err.message||err));}
+  }
+  showings.sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start));
+  const films=events.filter(e=>e.tip===CINEMA_TYPE&&e.spatiu==='Sala mare'), creates=[],existing=[];
+  const message=(s,detail)=>s.data+' '+s.start+' · '+s.titlu+' — '+detail;
+  for(const s of showings){
+    const same=films.filter(e=>eventbookSameShowing_(e,s));
+    if(same.length){
+      if(same.length===1&&same[0].status==='Confirmat'&&same[0].arhivat!=='DA'&&same[0].sfarsit===s.sfarsit)existing.push(same[0].id);
+      else issues.push(message(s,'Fișă existentă cu status, durată sau asociere diferită; verifică. Nu a fost modificată.'));
+      continue;
+    }
+    // A changed start time on the same day is not an authoritative new performance
+    // unless the old performance is also listed. Unlisted shows are never cancelled.
+    const shifted=films.some(e=>e.data===s.data&&eventbookSameFilm_(e,s)&&e.arhivat!=='DA'&&e.status!==STATUS_ANULAT&&!showings.some(p=>eventbookSameShowing_(e,p)));
+    if(shifted){issues.push(message(s,'Posibilă schimbare de oră. Păstrez fișa existentă, fără dublare.'));continue;}
+    creates.push(s);
+  }
+  if(raw.complete&&!issues.some(x=>x.startsWith('Rând '))){
+    films.filter(e=>e.data>=today&&e.data>=raw.windowStart&&e.data<=raw.windowEnd&&e.arhivat!=='DA'&&e.status!==STATUS_ANULAT&&eventbookFilmKey_(e.bilLink)&&!showings.some(s=>eventbookSameShowing_(e,s)))
+      .forEach(e=>issues.push(message(e,'Nu apare în programul citit; nu a fost anulat.')));
+  }
+  return {creates,existing:[...new Set(existing)],issues};
+}
+function eventbookInbox_() {
+  const sh=ss_().getSheetByName(EVENTBOOK_INBOX_);
+  if(!sh)throw Error('Lipsește coada ImportCinema.');
+  if(sh.getRange(1,1,1,EVENTBOOK_HEADERS_.length).getDisplayValues()[0].join('|')!==EVENTBOOK_HEADERS_.join('|'))throw Error('Antet ImportCinema incompatibil.');
+  return sh;
+}
+function eventbookFinish_(sh,row,state,summary) {
+  const safeSummary={...summary};
+  if(Array.isArray(summary.issues)){safeSummary.issueCount=summary.issues.length;safeSummary.issues=summary.issues.slice(0,60).map(x=>String(x).slice(0,480));}
+  const result=JSON.stringify(safeSummary);
+  sh.getRange(row,5,1,3).setNumberFormat('@').setValues([[state,new Date().toISOString(),result]]);
+}
+function eventbookClaim_(sh) {
+  const lock=LockService.getScriptLock();if(!lock.tryLock(1000))return null;
+  try {
+    const n=sh.getLastRow()-1;if(n<1)return null;
+    const rows=sh.getRange(2,1,n,7).getDisplayValues(),now=Date.now();
+    // A schedule can overlap an editor run; one claim per execution and a stale lease.
+    if(rows.some(r=>r[4]==='RUNNING'&&now-Date.parse(r[5])<20*60000))return null;
+    const i=rows.findIndex(r=>r[0]&&(!r[4]||r[4]==='PENDING'||r[4]==='RUNNING'));
+    if(i<0)return null;
+    const r=rows[i],row=i+2;
+    const prior=rows.slice(0,i).find(x=>x[0]===r[0]&&['DONE','EXCEPTIONS'].includes(x[4]));
+    if(prior){eventbookFinish_(sh,row,'DUPLICATE',{duplicatedRun:r[0]});return null;}
+    sh.getRange(row,5,1,2).setNumberFormat('@').setValues([['RUNNING',new Date().toISOString()]]);
+    SpreadsheetApp.flush();return {row,values:r};
+  }finally{lock.releaseLock();}
+}
+/** Editor only: install once on the same owner account; no new OAuth scopes. */
+function setupEventbookQueue() {
+  eventbookInbox_();
+  if(!ScriptApp.getProjectTriggers().some(t=>t.getHandlerFunction()==='processEventbookQueue'))ScriptApp.newTrigger('processEventbookQueue').timeBased().everyMinutes(15).create();
+  Logger.log('ImportCinema: worker intern activ. Citirea Eventbook rămâne doar marți și miercuri la 18:00.');
+}
+/** Trigger/owner only. No doPost route. */
+function processEventbookQueue() {
+  const began=Date.now(),sh=eventbookInbox_(),claim=eventbookClaim_(sh);
+  if(!claim)return;
+  const r=claim.values,previous=USER_,summary={created:[],existing:0,issues:[],tasks:0};
+  try{
+    if(!/^eventbook-[0-9A-Za-z-]{6,80}$/.test(r[0])||r[2]!==EVENTBOOK_SOURCE_||!r[3]||r[3].length>45000||!Number.isFinite(Date.parse(r[1]))||Date.parse(r[1])>began+5*60000||began-Date.parse(r[1])>72*3600000)
+      throw Error('Identificator, sursă, vechime sau payload invalid.');
+    const today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd'),batch=JSON.parse(r[3]);
+    const plan=eventbookPlan_(batch,readAll_(false),today);
+    if(r[6]&&['PENDING','RUNNING'].includes(r[4])){try{const prior=JSON.parse(r[6]);summary.created=Array.isArray(prior.created)?prior.created.filter(id=>plan.existing.includes(id)):[];summary.tasks=Number(prior.tasks)||0;}catch(_){}}
+    summary.existing=plan.existing.length-summary.created.length;summary.issues=plan.issues.slice();
+    const tasks=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM);
+    for(const id of plan.existing){const codes=new Set(tasks.filter(t=>t.eventId===id).map(t=>t.sablon));if(!['CIN01','CIN02','CIN03','CIN04','CIN05'].every(code=>codes.has(code)))summary.issues.push(id+' — fișa există, dar lipsesc sarcini din Cinema. Verifică șabloanele; nu s-au creat duplicate.');}
+    USER_={name:'Sincronizare Eventbook',email:'automat',manager:false,finance:false,publish:false,readonly:false};
+    for(const ev of plan.creates){
+      // Stay within the Apps Script execution quota; the next tick is idempotent.
+      if(Date.now()-began>210000){eventbookFinish_(sh,claim.row,'PENDING',summary);return;}
+      try{
+        const result=saveEvent(ev,{});
+        if(result.ok){summary.created.push(result.events[0].id);summary.tasks+=(result.tasks||[]).length;}
+        else if(result.needsConfirm)summary.issues.push(ev.data+' '+ev.start+' · '+ev.titlu+' — Conflict: '+result.conflicts.map(c=>c.titlu+' '+c.data+' '+c.start+(c.pauza?' ('+c.pauza+')':'')+(c.motiv?' ('+c.motiv+')':'')).join('; '));
+        else summary.issues.push(ev.data+' '+ev.start+' · '+ev.titlu+' — '+String(result.error||'Salvare nereușită.'));
+      }catch(err){summary.issues.push(ev.data+' '+ev.start+' · '+ev.titlu+' — Eroare la salvare; verifică fișa și sarcinile.');console.error(String(err));}
+    }
+    eventbookFinish_(sh,claim.row,summary.issues.length?'EXCEPTIONS':'DONE',summary);
+    Logger.log(JSON.stringify({run:r[0],...summary}));
+  }catch(err){summary.issues.push(String(err.message||err));eventbookFinish_(sh,claim.row,'ERROR',summary);console.error(String(err));}
+  finally{USER_=previous;}
+}
+function eventbookSyncSummary_() {
+  try{
+    const sh=eventbookInbox_(),last=sh.getLastRow();
+    if(last<2)return {status:'WAITING'};
+    const r=sh.getRange(last,1,1,7).getDisplayValues()[0];
+    let result={};try{result=JSON.parse(r[6]||'{}');}catch(_){}
+    return {status:r[4]||'PENDING',submittedAt:r[1],processedAt:r[5],created:Array.isArray(result.created)?result.created.length:0,existing:Number(result.existing)||0,tasks:Number(result.tasks)||0,issues:Array.isArray(result.issues)?result.issues.slice(0,30):[],issueCount:Number(result.issueCount)||0};
+  }catch(_){return null;}
+}

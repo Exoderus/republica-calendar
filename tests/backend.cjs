@@ -473,4 +473,36 @@ test('single show, common multi-show, and Sunday series retain explicit financia
  assert.equal(ev("solo.changes.length"),1);assert.equal(ev("solo.changes[0].valoare"),1000);
  assert.equal(ev("multi.changes.length"),2);assert.equal(ev("multi.changes[1].sharedContractId"),'sun1');assert.equal(ev("multi.changes[1].valoare"),undefined);assert.equal(ev("sundays[2].sharedContractId"),undefined);
 });
+test('Eventbook queue accepts only future films with documented duration and canonical HTTPS links',()=>{
+ ev(`var eb={title:'Film nou',date:'2026-12-05',start:'23:30',durationMinutes:105,ticketUrl:'https://eventbook.ro/film/bilete-film-nou?hall=cinema-florin-piersic-cluj-napoca',format:'2D',priceLei:28};var ebBatch={schema:1,complete:true,windowStart:'2026-12-04',windowEnd:'2026-12-10',screenings:[eb]};var ebEvent=eventbookNormalize_(eb,'2026-12-02');`);
+ assert.equal(ev("ebEvent.sfarsit"),'01:15');
+ assert.equal(ev("ebEvent.responsabil"),'Ioana');
+ assert.equal(ev("ebEvent.module"),'cinema');
+ assert.equal(ev("ebEvent.valoare"),undefined);
+ assert.equal(ev("ebEvent.aprobatPublicare"),undefined);
+ assert.equal(ev("eventbookFilmKey_('https://eventbook.ro.evil.test/film/bilete-film-nou')"),'');
+ assert.throws(()=>ev("eventbookNormalize_({...eb,durationMinutes:'105'},'2026-12-02')"));
+ assert.throws(()=>ev("eventbookNormalize_({...eb,date:'2026-12-01'},'2026-12-02')"));
+ assert.throws(()=>ev("eventbookPlan_({...ebBatch,screenings:[]},[],'2026-12-02')"));
+});
+test('Eventbook duplicate/repeat import is idempotent and only reports a disappeared show',()=>{
+ ev("var ebr=eventbookPlan_(ebBatch,[{...ebEvent,id:'eb1'}],'2026-12-02')");
+ assert.equal(ev("ebr.creates.length"),0);
+ assert.equal(ev("ebr.existing[0]"),'eb1');
+ assert.equal(ev("ebr.issues.length"),0);
+ assert.equal(ev("eventbookPlan_({...ebBatch,screenings:[eb,eb]},[],'2026-12-02').creates.length"),1);
+ assert.equal(ev("eventbookPlan_({...ebBatch,screenings:[eb,eb]},[],'2026-12-02').issues.length"),1);
+ assert.equal(ev("eventbookPlan_(ebBatch,[{...ebEvent,id:'eb2',status:'Anulat'}],'2026-12-02').creates.length"),0);
+ assert.equal(ev("eventbookPlan_(ebBatch,[{...ebEvent,id:'eb2',sfarsit:'01:30'}],'2026-12-02').issues.length"),1);
+ assert.equal(ev("eventbookPlan_(ebBatch,[{...ebEvent,id:'eb3',data:'2026-12-06'}],'2026-12-02').issues.length"),1);
+ assert.equal(ev("eventbookPlan_({...ebBatch,complete:false},[{...ebEvent,id:'eb3',data:'2026-12-06'}],'2026-12-02').issues.length"),0);
+});
+test('Eventbook detects an ambiguous changed showtime, but accepts explicit second shows',()=>{
+ ev("var ebShift={...eb,start:'20:00'};var oldEb={...ebEvent,id:'eb1'};");
+ assert.equal(ev("eventbookPlan_({...ebBatch,screenings:[ebShift]},[oldEb],'2026-12-02').creates.length"),0);
+ assert.match(ev("eventbookPlan_({...ebBatch,screenings:[ebShift]},[oldEb],'2026-12-02').issues[0]"),/schimbare de oră/);
+ assert.equal(ev("eventbookPlan_({...ebBatch,screenings:[eb,ebShift]},[oldEb],'2026-12-02').creates[0].start"),'20:00');
+ assert.equal(ev("eventbookPlan_(ebBatch,[{...oldEb,bilLink:'',titlu:'Film nou'}],'2026-12-02').existing.length"),1);
+ assert.equal(ev("eventbookPlan_(ebBatch,[{...oldEb,bilLink:'https://eventbook.ro/film/bilete-film-diferit'}],'2026-12-02').creates.length"),1);
+});
 console.log(checks.length+' backend checks passed');
