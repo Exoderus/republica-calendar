@@ -152,7 +152,7 @@ function getData() {
     const events = all.filter(e => e.arhivat !== 'DA');
     events.forEach(e => delete e._row);
     return redactData_({
-      version: 2, user: USER_, aiReady: contractAiReady_(),
+      version: 2, user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
       ...(USER_.finance ? {financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       taskWritableOwners: team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name),

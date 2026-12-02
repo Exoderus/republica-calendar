@@ -18,10 +18,21 @@ function cinemaTemplateWarning_(templates,ev) {
   if(!cinemaOperator_(ev,templates,[]))return 'Cinema: configurează responsabilul de proiecție în CIN02 (Șabloane).';
   return '';
 }
+// Do not grant the AI cost ledger to the Manager role as a whole.
+function aiCostOwner_(user){
+  if(!user?.manager||user.readonly||!user.email)return false;
+  const email=String(user.email).trim().toLowerCase();
+  const configured=String(PropertiesService.getScriptProperties().getProperty('OPERATIONS_AI_OWNER_EMAIL')||'').trim().toLowerCase();
+  if(configured)return email===configured;
+  // Resolve the original owner through the authenticated team directory; fail closed on ambiguity.
+  if(user.name!=='Mihai')return false;
+  const owners=team_().filter(p=>p.name==='Mihai'&&p.role==='Manager');
+  return owners.length===1&&String(owners[0].email).trim().toLowerCase()===email;
+}
 function actionAllowed_(user,action){
   if(!user)return false;
   if(['bootstrap','downloads_list','downloads_get'].includes(action))return true;
-  if(['ai_usage','ai_budget'].includes(action))return !!user.manager&&!user.readonly;
+  if(['ai_usage','ai_budget'].includes(action))return aiCostOwner_(user);
   if(action==='ai_assist')return !user.accounting;
   if(action==='contract_get')return !!user.finance&&!user.taskOnly;
   if(['contract_upload','contract_analyze'].includes(action))return contractWritable_(user);
@@ -598,11 +609,12 @@ function aiBudgetMicros_(p){const raw=p.getProperty('OPERATIONS_AI_MONTHLY_BUDGE
 function aiLedger_(p,month){const raw=p.getProperty(AI_USAGE_PREFIX+month);return raw?JSON.parse(raw):{requests:0,input:0,output:0,micros:0,reserved:0,cacheHits:0,failed:0,uncertain:0,byKind:{}};}
 function aiKindLedger_(l,kind){return l.byKind[kind]||(l.byKind[kind]={requests:0,micros:0,cacheHits:0,failed:0});}
 function aiUsage_(){
- if(!USER_.manager||USER_.readonly)return {error:'Acces manager necesar.'};
+ if(!aiCostOwner_(USER_))return {error:'Acces rezervat proprietarului.'};
  return aiLocked_(p=>{const month=aiMonth_();return {ok:true,month,budgetMicros:aiBudgetMicros_(p),...aiLedger_(p,month),history:Object.keys(p.getProperties()).filter(k=>k.startsWith(AI_USAGE_PREFIX)).map(k=>k.slice(AI_USAGE_PREFIX.length)).filter(k=>k!==month&&/^\d{4}-\d{2}$/.test(k)).sort().reverse().slice(0,12).map(m=>{const x=aiLedger_(p,m);return {month:m,micros:x.micros,requests:x.requests,cacheHits:x.cacheHits,reserved:x.reserved};}),model:p.getProperty('OPERATIONS_OPENAI_MODEL')||'',fallback:p.getProperty('OPERATIONS_AI_FALLBACK_MODEL')||''};});
 }
 function aiBudget_(amount){
- if(!USER_.manager||USER_.readonly||typeof amount!=='number'||!Number.isFinite(amount)||amount<0||amount>1000)return {error:'Buget invalid (0–1000 USD).'};
+ if(!aiCostOwner_(USER_))return {error:'Acces rezervat proprietarului.'};
+ if(typeof amount!=='number'||!Number.isFinite(amount)||amount<0||amount>1000)return {error:'Buget invalid (0–1000 USD).'};
  aiLocked_(p=>p.setProperty('OPERATIONS_AI_MONTHLY_BUDGET_USD',String(Math.round(amount*100)/100)));return aiUsage_();
 }
 function aiCacheRead_(p,k){const v=p.getProperty(k);if(!v)return null;try{const entry=JSON.parse(v);if(entry.until<=Date.now()){p.deleteProperty(k);return null;}return entry;}catch(_){p.deleteProperty(k);return null;}}
@@ -633,7 +645,7 @@ function aiExecute_(kind,payload,identity,validate){
    const hit=aiCacheRead_(p,key);if(hit){let result;try{result=aiCacheUnpack_(hit);}catch(_){p.deleteProperty(key);return {error:'Cache deteriorat. Reîncearcă.'};}const l=aiLedger_(p,month);l.cacheHits++;aiKindLedger_(l,kind).cacheHits++;p.setProperty(AI_USAGE_PREFIX+month,JSON.stringify(l));return {ok:true,result,cached:true,model:hit.model};}
    const l=aiLedger_(p,month);const busy=p.getProperty(pending);
    if(busy&&Number(busy)>Date.now())return {error:'Această analiză este deja în curs. Reîncearcă în câteva momente.'};
-   if(l.micros+l.reserved+ceiling>aiBudgetMicros_(p))return {error:'Buget AI lunar insuficient pentru această analiză. Contactează managerul.'};
+   if(l.micros+l.reserved+ceiling>aiBudgetMicros_(p))return {error:'Buget AI lunar insuficient pentru această analiză. Contactează administratorul.'};
    l.reserved+=ceiling;l.requests++;aiKindLedger_(l,kind).requests++;
    p.setProperty(AI_USAGE_PREFIX+month,JSON.stringify(l));p.setProperty(pending,String(Date.now()+10*60000));return {reserved:true};
   });
