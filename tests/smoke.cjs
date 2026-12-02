@@ -7,7 +7,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.route('**/config.js',r=>r.fulfill({contentType:'application/javascript',body:"window.OPERATIONS_CONFIG=Object.freeze({demo:true, CLIENT_ID:'', SERVICE_URL:''});"}));
  await page.goto('http://127.0.0.1:8765');await page.locator('h1').filter({hasText:'Panou de comandă'}).waitFor();
  console.log('dashboard',await page.locator('.ops-card').count());await page.screenshot({path:'/tmp/republica-dashboard.png',fullPage:true});
- for(const view of ['agenda','sapt','luna','sarcini','productii','resurse','publicare','management']){
+ for(const view of ['agenda','sapt','luna','cinema','sarcini','productii','resurse','publicare','management']){
   await page.locator('button[data-view="'+view+'"]').click(); console.log('view',view,await page.locator('#view').innerText().then(s=>s.slice(0,100)));
  }
  assert(!/comision/i.test(await page.locator('#view').innerText()));
@@ -18,7 +18,13 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  for(const t of ['Sarcini','Tehnic','Documente','Resurse','Comunicare','Activitate'])await page.locator('#sheet .section-tabs button').filter({hasText:t}).click();
  await page.locator('#dEdit').click();await page.locator('#sheet .section-tabs').waitFor();console.log('edit tabs',await page.locator('#sheet .section-tabs').innerText());await page.locator('#sheet .section-tabs button').filter({hasText:'Tehnic'}).click();assert(await page.locator('#configurareBox').isHidden());await page.locator('#sheet .section-tabs button').filter({hasText:'Rezervare'}).click();await page.locator('#f_spatiu').selectOption('Republica Culture Hub');await page.locator('#sheet .section-tabs button').filter({hasText:'Tehnic'}).click();assert(await page.locator('#configurareBox').isVisible());await page.locator('#fCancel').click();await page.locator('#dClose').click();
  await page.locator('#btnNew').click();await page.locator('#qTitle').fill('Test concert');await page.locator('#qType').selectOption('Concert');await page.locator('#qDate').fill('2026-12-24');await page.locator('#qSpace').selectOption('Sala mare');await page.locator('#qCreate').click();await page.locator('#dClose').waitFor();assert(await page.evaluate(()=>S.data.events.some(e=>e.titlu==='Test concert')));await page.locator('#dClose').click();
+ await page.locator('[data-view="cinema"]').click(); await page.locator('#newFilm').click();await page.locator('#filmTitle').fill('Test film');await page.locator('#filmDate').fill('2026-12-24');await page.locator('#filmStart').fill('21:00');await page.locator('#filmEnd').fill('23:00');await page.locator('#filmSave').click();await page.locator('.cinema-title').filter({hasText:'Test film'}).waitFor();assert(await page.evaluate(()=>S.data.tasks.filter(t=>t.eventId===S.data.events.find(e=>e.titlu==='Test film').id).length===5));
+ await page.screenshot({path:'/tmp/republica-cinema.png',fullPage:true});
  await page.locator('[data-view="sapt"]').click();await page.getByText('Planificare orară',{exact:true}).click();await page.locator('[data-tlday="2026-12-03"]').click();assert(await page.locator('.timeline-bar').count()>0);
  await page.setViewportSize({width:390,height:844});await page.locator('[data-view="acasa"]').click();await page.screenshot({path:'/tmp/republica-mobile.png',fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile horizontal overflow');
+ await page.evaluate(()=>{S.data.user={name:'Liviu',role:'Proiecție',taskOnly:true,finance:false,publish:false,manager:false,readonly:false};S.view='cinema';render();});
+ assert(await page.locator('#btnNew').isHidden());assert(await page.locator('[data-view="management"]').isHidden());assert(await page.locator('#newFilm').count()===0);
+ await page.locator('.cinema-title').filter({hasText:'Test film'}).click();assert(await page.locator('#dEdit').isHidden());assert(await page.locator('#dDup').isHidden());await page.locator('#dClose').click();
+ await page.locator('[data-view="sarcini"]').click();assert(await page.locator('#newTask').count()===0);await page.locator('.ops-task').first().click();assert(await page.locator('#tkSave').isVisible());await page.locator('#tkClose').click();
  assert.deepEqual(errors,[]);await browser.close();console.log('PASS');
 })().catch(e=>{console.error(e);process.exit(1)});

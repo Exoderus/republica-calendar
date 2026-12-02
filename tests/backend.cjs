@@ -47,4 +47,37 @@ test('archive cancellation independent of broken templates',()=>{
   assert.equal(ev("fixtureTasks[1].stare"),'Anulată');
   assert.equal(ev("fixtureTasks[2].stare"),'Gata');
 });
+test('projection role can read and update own tasks but cannot change events or other tasks',()=>{
+ ev("ss_=()=>({getSheetByName:()=>({getLastRow:()=>2,getMaxColumns:()=>6,getRange:()=>({getDisplayValues:()=>[['Liviu','projection@example.test','Activ','','Proiecție','Cinema']]})})})");
+ assert.equal(ev("member_('projection@example.test').taskOnly"),true);
+ assert.equal(ev("member_('projection@example.test').finance"),false);
+ assert.equal(ev("member_('projection@example.test').readonly"),false);
+ ev("USER_=member_('projection@example.test')");
+ for(const a of ['bootstrap','task'])assert.equal(ev("actionAllowed_(USER_,'"+a+"')"),true);
+ for(const a of ['save','archive','task_add','rider_save','reservation_save','document_save','history','folder_create','production_save','resource_save'])assert.equal(ev("actionAllowed_(USER_,'"+a+"')"),false);
+ assert.equal(ev("canUpdateTask_({responsabil:'Liviu'},USER_,[])"),true);
+ for(const a of ['Ioana','Bogdan','Omul de tură',''])assert.equal(ev("canUpdateTask_({responsabil:'"+a+"'},USER_,[])"),false);
+ assert.equal(ev("redactData_({events:[{valoare:200}],rider:[{cost:20}],documents:[{tip:'Contract'}],productions:[{note:'finance'}],tasks:[],lists:{}}).documents.length"),0);
+});
+test('cinema requires exact auditorium and interval and blocks overlapping events',()=>{
+ ev("USER_={name:'Ioana',manager:false,finance:true};readLists_=()=>({spatii:[{name:'Sala mare'},{name:'Republica Culture Hub'}],statusuri:['Confirmat'],responsabili:['Ioana','Liviu'],pauza:30}); PAUZA_=30");
+ assert.match(ev("validate_({titlu:'Film',tip:CINEMA_TYPE,data:'2026-12-03',start:'18:00',spatiu:'Sala mare',status:'Confirmat'})"),/final/);
+ assert.match(ev("validate_({titlu:'Film',tip:CINEMA_TYPE,data:'2026-12-03',start:'18:00',sfarsit:'20:00',spatiu:'Republica Culture Hub',status:'Confirmat'})"),/Sala mare/);
+ ev("var film={id:'film',titlu:'Film',tip:CINEMA_TYPE,data:'2026-12-03',start:'18:00',sfarsit:'20:00',acces:'17:45',spatiu:'Sala mare',status:'Confirmat',responsabil:'Ioana',module:'cinema'}");
+ assert.equal(ev("validate_(film)"),'');
+ assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Sala mare',status:'Confirmat'}],[]).length"),1);
+ assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Republica Culture Hub',status:'Confirmat'}],[]).length"),0);
+ assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Toată locația',status:'Confirmat'}],[]).length"),1);
+ assert.equal(ev("staffWindows_(film)[0].who"),'Liviu');
+ assert.equal(ev("modsOf_({...film,module:''}).includes('cinema')"),true);
+});
+test('cinema generates five tasks once, with projection and concession responsibilities and dependencies',()=>{
+ ev("fixtureEvents=[film];readAll_=()=>fixtureEvents;fixtureTasks=[];fixtureTemplates=cinemaTemplates_();");
+ assert.equal(ev("validateOperationsTemplates().templates"),5);
+ ev("syncOperationsTasks_([{ev:film,prev:null}]);syncOperationsTasks_([{ev:film,prev:film}])");
+ assert.equal(ev("fixtureTasks.length"),5);
+ assert.equal(ev("fixtureTasks.filter(t=>t.responsabil==='Liviu').length"),3);
+ assert.equal(ev("fixtureTasks.find(t=>t.sablon==='CIN02').dependsOn===fixtureTasks.find(t=>t.sablon==='CIN01').id"),true);
+ assert.equal(ev("fixtureTasks.filter(t=>t.critica==='DA').length"),4);
+});
 console.log(checks.length+' backend checks passed');

@@ -73,7 +73,7 @@ function doPost(e) {
     if (!me) return json_({ error: 'not_member', email: who.email });
     USER_ = me;
     if (req.action === 'bootstrap') return json_(getData());
-    if (me.readonly) return json_({ error: 'readonly', message: 'Ai acces doar pentru citire.' });
+    if (!actionAllowed_(me,req.action)) return json_({ error: 'forbidden', message: 'Nu ai dreptul de a efectua această operațiune.' });
     if (req.action === 'save') return json_(saveEvent(req.event || {}, req.opts || {}));
     if (req.action === 'production_save') return json_(saveEntity_('Productii', PRODUCTION_COLS, [], req.row));
     if (req.action === 'resource_save') return json_(saveEntity_('Resurse', RESOURCE_COLS, ['cantitate'], req.row));
@@ -122,8 +122,8 @@ function member_(email) {
   const ok = ['activ', 'doar citire'];
   const r = rows.find(x => String(x[1]).trim().toLowerCase() === email && ok.indexOf(String(x[2]).trim().toLowerCase()) >= 0);
   if (!r) return null;
-  const role = ['Manager','Comercial','Operațional','Comunicare'].includes(r[4]) ? r[4] : 'Operațional';
-  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, department: r[5] || '', finance: role === 'Manager' || role === 'Comercial', publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
+  const role = ['Manager','Comercial','Operațional','Comunicare','Proiecție'].includes(r[4]) ? r[4] : 'Operațional';
+  return { email: email, name: String(r[0]).trim() || email, readonly: String(r[2]).trim().toLowerCase() === 'doar citire', role: role, taskOnly: role === 'Proiecție', department: r[5] || '', finance: role === 'Manager' || role === 'Comercial', publish: role === 'Manager' || role === 'Comunicare', manager: role === 'Manager' };
 }
 
 /* ---------- API ---------- */
@@ -373,7 +373,7 @@ function readLists_() {
       .forEach(r => { if (String(r[0]).trim()) set[String(r[0]).trim()] = String(r[1]).trim(); });
   }
   return {
-    spatii: spatii, tipuri: col(3), responsabili: col(5), statusuri: col(7),
+    spatii: spatii, tipuri: [...new Set(col(3).concat(CINEMA_TYPE))], responsabili: col(5), statusuri: col(7),
     pragConcession: Number(set['Prag concession (spectatori)']) || 150,
     spatiuConcession: set['Spațiu concession'] || 'Sala mare',
     pauza: set['Pauză între evenimente (min)'] === '' || set['Pauză între evenimente (min)'] == null ? 30 : (Number(set['Pauză între evenimente (min)']) || 0)
@@ -400,18 +400,18 @@ function strip_(o) { delete o._row; return o; }
 
 function readModules_() {
   const sh = ss_().getSheetByName(SHEET_MODULES);
-  if (sh.getLastRow() < 2) return [];
+  if (sh.getLastRow() < 2) return [CINEMA_MODULE];
   return sh.getRange(2, 1, sh.getLastRow() - 1, 3).getDisplayValues()
     .filter(r => String(r[0]).trim())
     .map(r => ({
       cod: String(r[0]).trim(), nume: String(r[1]).trim() || String(r[0]).trim(),
       tipuri: String(r[2]).split(',').map(x => x.trim()).filter(Boolean)
-    }));
+    })).concat(CINEMA_MODULE);
 }
 
 function readTemplates_() {
   const sh = ss_().getSheetByName(SHEET_TEMPLATES);
-  if (sh.getLastRow() < 2) return [];
+  if (sh.getLastRow() < 2) return cinemaTemplates_();
   const nc = Math.min(Math.max(sh.getLastColumn(), 5), 11);
   return sh.getRange(2, 1, sh.getLastRow() - 1, nc).getDisplayValues()
     .filter(r => String(r[0]).trim() && String(r[1]).trim() && String(r[2]).trim())
@@ -423,7 +423,7 @@ function readTemplates_() {
       zile: Number(String(r[4]).trim().replace(/^R\+?/i, '').replace(',', '.')) || 0,
       critica: /^(da|x|1|true)$/i.test(String(r[5] || '').trim()),
       prelungire: Number(r[6]) || 0, dependsOn: String(r[7] || ''), scope: String(r[8] || '') === 'producție' ? 'producție' : 'eveniment', prioritate: String(r[9] || 'Normală'), anchor: String(r[10] || 'eveniment')
-    }));
+    })).concat(cinemaTemplates_());
 }
 
 function readTable_(name, cols, numeric) {
@@ -479,6 +479,7 @@ function newSimpleId_(prefix, existing) {
 
 function modsOf_(ev) {
   const m = String(ev.module || '').split(',').map(x => x.trim()).filter(Boolean);
+  if(ev.tip===CINEMA_TYPE && !m.includes('cinema')) m.push('cinema');
   // dacă au oră de montaj sau demontaj, cineva trebuie să deschidă și să închidă
   if ((ev.montaj || ev.demontaj) && m.indexOf('montaj') < 0) m.push('montaj');
   // dacă închiriază echipamente de la noi, cineva trebuie să le pregătească; altfel modulul dispare
@@ -617,6 +618,7 @@ function validate_(ev) {
   if (!validDate_(ev.data)) return 'Data nu e validă.';
   if (!ev.spatiu) return 'Alege spațiul.';
   if (!ev.start) return 'Lipsește ora de început.';
+  if(ev.tip===CINEMA_TYPE && (ev.spatiu!=='Sala mare'||!ev.sfarsit||ev.sfarsit===ev.start)) return 'Proiecția necesită Sala mare și o oră de final diferită de început.';
   const dateFields=['optiunePana','montajData'];
   if (dateFields.some(k => ev[k] && !validDate_(ev[k]))) return 'Dată invalidă.';
   if (['start','sfarsit','montaj','demontaj','proba','acces'].some(k => ev[k] && !validTime_(ev[k]))) return 'Oră invalidă.';
@@ -718,6 +720,7 @@ function staffWindows_(e) {
   const base = dayNum_(e.data) * 1440, st = toMin_(e.start);
   if (st === null) return [];
   const out = [];
+  if(e.tip===CINEMA_TYPE){const [s,f]=interval_(e);out.push({who:'Liviu',rol:'proiecție',s,f});}
   if (e.deschide && e.deschide !== DE_TURA && toMin_(e.montaj) !== null) {
     const s0 = (e.montajData ? dayNum_(e.montajData) * 1440 : base) + toMin_(e.montaj);
     out.push({ who: e.deschide, rol: 'montaj', s: s0, f: base + st });
