@@ -12,6 +12,15 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  }
  await page.locator('[data-view="financiar"]').click();
  await page.locator('[data-fin-event="DE1"]').click();
+ await page.locator('#uploadContract').click();await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile upload horizontal overflow');await page.locator('#contractFile').setInputFiles({name:'Contract-test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')});await page.locator('#contractSave').click();
+ await page.locator('[data-contract-download]').waitFor();await page.screenshot({path:'/tmp/republica-contracts.png',fullPage:true});await page.setViewportSize({width:1440,height:1000});assert.equal(await page.locator('[data-contract-download]').count(),1);
+ const contractDownload=page.waitForEvent('download');await page.locator('[data-contract-download]').click();assert.equal((await contractDownload).suggestedFilename(),'Contract-test.pdf');
+ await page.locator('[data-contract-ai]').click();await page.locator('#contractAnalyze').click();try{await page.locator('#contractApply').waitFor({timeout:5000});}catch(err){console.error('AI review state:',await page.locator('#sheet').innerText(), 'toast:',await page.locator('#toast').innerText());throw err;}
+ assert.equal(await page.locator('[data-contract-select]:checked').count(),0);
+ await page.locator('[data-contract-select]').first().check();await page.locator('#contractApply').click();assert.equal(await page.locator('#f_valoare').inputValue(),'10200');
+ assert.equal(await page.evaluate(()=>S.data.events.find(x=>x.id==='DE1').valoare),10000);
+ await page.locator('#fCancel').click();await page.locator('#dClose').click();await page.locator('[data-fin-event="DE1"]').click();
+
  await page.locator('#newReceipt').click();await page.locator('#finEntryAmount').fill('4000');await page.locator('#finEntryRef').fill('Factura test / extras');await page.locator('#finEntrySave').click();await page.locator('#newReceipt').waitFor();
  assert(await page.evaluate(()=>financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger).due===0));
  await page.locator('#finClose').click();
@@ -44,6 +53,6 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile Downloads horizontal overflow');
  const downloadPromise=page.waitForEvent('download');await page.locator('.download-row.mine button').click();const downloaded=await downloadPromise;assert.equal(downloaded.suggestedFilename(),'Oferta demonstrativa.pdf');await page.screenshot({path:'/tmp/republica-downloads.png',fullPage:true});
  await page.setViewportSize({width:1440,height:1000});await page.locator('[data-view="acasa"]').click();
- await page.locator('#btnNew').click();assert(await page.locator('#qAttribution').isVisible());await page.locator('#qFull').click();assert(await page.locator('#f_adusDe').count()===1);assert(await page.locator('.section-tabs button').filter({hasText:'Financiar'}).count()===0);await page.locator('#fCancel').click();
+ await page.locator('#btnNew').click();assert(await page.locator('#qAttribution').isVisible());await page.locator('#qFull').click();assert(await page.locator('#f_adusDe').count()===1);assert(await page.locator('.section-tabs button').filter({hasText:'Financiar'}).count()===0);await page.locator('#fCancel').click();await page.locator('.ops-card').first().click();assert.equal(await page.locator('#quickContract').count(),0);await page.locator('#dClose').click();
  assert.deepEqual(errors,[]);await browser.close();console.log('PASS');
 })().catch(e=>{console.error(e);process.exit(1)});

@@ -82,6 +82,9 @@ function doPost(e) {
     if (req.action === 'production_save') return json_(saveEntity_('Productii', PRODUCTION_COLS, [], req.row));
     if (req.action === 'resource_save') return json_(saveEntity_('Resurse', RESOURCE_COLS, ['cantitate'], req.row));
     if (req.action === 'reservation_save') return json_(saveReservation_(req.row));
+    if (req.action === 'contract_upload') return json_(contractUpload_(req.eventId,req.filename,req.base64));
+    if (req.action === 'contract_get') return json_(contractGet_(req.eventId,req.id));
+    if (req.action === 'contract_analyze') return json_(contractAnalyze_(req.eventId,req.id,req.consent));
     if (req.action === 'document_save') return json_(saveDocument_(req.row));
     if (req.action === 'folder_create') return json_(createEventFolder_(req.eventId));
     if (req.action === 'history') return json_(eventHistory_(req.eventId));
@@ -147,7 +150,7 @@ function getData() {
     events.forEach(e => delete e._row);
     return redactData_({
       version: 2, user: USER_,
-      ...(USER_.finance ? {financeReady: !!ss_().getSheetByName(FIN_LEDGER), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
+      ...(USER_.finance ? {financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       taskWritableOwners: team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name),
       templateWarning: templateWarning_(),
