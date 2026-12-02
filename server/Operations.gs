@@ -608,13 +608,13 @@ function aiBudget_(amount){
 function aiCacheRead_(p,k){const v=p.getProperty(k);if(!v)return null;try{const entry=JSON.parse(v);if(entry.until<=Date.now()){p.deleteProperty(k);return null;}return entry;}catch(_){p.deleteProperty(k);return null;}}
 function aiCacheWrite_(p,k,result,model){
  // Script properties are server-only. Keep at most 32 entries (<256 KB), never store prompts/PDFs.
- const packed=Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(result))).getBytes());
+ const packed=Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(result),'application/json','result.json')).getBytes());
  const value=JSON.stringify({until:Date.now()+30*86400000,model,packed});if(value.length>8000)return false;
  const entries=Object.entries(p.getProperties()).filter(([key])=>key.startsWith(AI_CACHE_PREFIX)&&key!==k).map(([key,v])=>{let until=0;try{until=JSON.parse(v).until;}catch(_){}return {key,until};}).sort((a,b)=>a.until-b.until);
  while(entries.length>=32||entries[0]?.until<=Date.now())p.deleteProperty(entries.shift().key);
  p.setProperty(k,value);return true;
 }
-function aiCacheUnpack_(entry){return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(entry.packed))).getDataAsString());}
+function aiCacheUnpack_(entry){return JSON.parse(Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(entry.packed),'application/x-gzip','result.json.gz')).getDataAsString());}
 function aiExecute_(kind,payload,identity,validate){
  const props=PropertiesService.getScriptProperties(),model=payload.model,month=aiMonth_();
  const models=[model,props.getProperty('OPERATIONS_AI_FALLBACK_MODEL')].filter((m,i,a)=>m&&a.indexOf(m)===i);
