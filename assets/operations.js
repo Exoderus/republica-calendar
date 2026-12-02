@@ -318,7 +318,7 @@ function contractPanel(e){
  const docs=(S.data.documents||[]).filter(x=>x.eventId===e.id&&isUploadedContract(x)).sort((a,b)=>String(b.modificatLa).localeCompare(String(a.modificatLa)));
  const write=contractCanWrite()&&e.arhivat!=='DA';
  return '<div class="contract-panel"><div class="panel-top"><div><h4>Contracte PDF</h4><p>Documente originale, salvate privat în Drive. Versiunile anterioare se păstrează.</p></div>'+cap(docs.length+' PDF','neutral')+'</div>'+
-  (docs.length?docs.map(x=>'<div class="contract-doc"><div><b>'+esc(x.titlu.slice('Contract PDF — '.length))+'</b><small>'+esc(x.modificatLa||'')+'</small></div><div class="contract-actions"><button class="btn sec" data-contract-download="'+esc(x.id)+'">↓ PDF</button>'+(write&&S.data.contractAiReady?'<button class="btn sec" data-contract-ai="'+esc(x.id)+'">Analizează cu AI</button>':'')+'</div></div>').join(''):blank('Niciun contract PDF încărcat.'))+
+  (docs.length?docs.map(x=>'<div class="contract-doc"><div><b>'+esc(x.titlu.slice('Contract PDF — '.length))+'</b><small>'+esc(x.modificatLa||'')+'</small></div><div class="contract-actions"><button class="btn sec" data-contract-download="'+esc(x.id)+'">↓ PDF</button>'+(write&&S.data.contractAiReady?'<button class="btn pri contract-ai-action" data-contract-ai="'+esc(x.id)+'">✦ Analizează cu AI</button>':'')+'</div></div>').join(''):blank('Niciun contract PDF încărcat.'))+
   (write?action('uploadContract','+ Încarcă contract PDF','pri'):'')+
   (write&&!S.data.contractAiReady?'<p class="hint">Analiza AI va fi disponibilă după configurarea serviciului. Până atunci, încarcă PDF-ul și completează manual valorile.</p>':'')+'</div>';
 }
@@ -360,7 +360,7 @@ async function contractDownload(e,b){
 }
 function openContractConsent(e,id){
  if(!contractCanWrite()||!S.data.contractAiReady)return;
- openSheet('<h3>Analiză contract cu AI</h3><p>Documentul PDF și contextul minim al evenimentului vor fi trimise către serviciul OpenAI API pentru a extrage propuneri. Pot conține date confidențiale; folosește funcția numai pentru documente autorizate. Analiza poate genera costuri API.</p><div class="suggested">Datele rămân neatinse până când selectezi propunerile și salvezi formularul. Nu se confirmă plăți și nu se calculează comision în această etapă.</div><div class="actions">'+action('contractAnalyze','Confirm și analizez','pri')+action('contractBack','Renunță')+'</div>');
+ openSheet('<h3>Analiză contract cu AI</h3><p>Asistentul analizează documentul prin serviciul AI configurat și îți propune informațiile relevante pentru eveniment.</p><div class="suggested">Datele rămân neatinse până când selectezi propunerile și salvezi formularul. Nu se confirmă plăți și nu se calculează comision în această etapă.</div><div class="actions">'+action('contractAnalyze','Confirm și analizez','pri')+action('contractBack','Renunță')+'</div>');
  $('contractBack').onclick=()=>{v2.detailTab='Documente';openDetail(e.id);};
  $('contractAnalyze').onclick=()=>{const b=$('contractAnalyze');b.disabled=true;perform('contract_analyze',{eventId:e.id,id,consent:true},r=>{if(b.isConnected)openContractReview(e,id,r);}).finally(()=>{b.disabled=false;});};
 }
@@ -411,7 +411,7 @@ function renderAi(){
  if(aiUi.busy)h+='<div class="ai-message assistant"><div class="ai-avatar">✦</div><div class="ai-reply"><div class="ai-thinking">Analizez datele…</div></div></div>';
  h+='</div><div class="ai-composer">';
  if(e&&contractCanWrite()){const docs=(d.documents||[]).filter(x=>x.eventId===e.id&&isUploadedContract(x));if(docs.length)h+='<div class="ai-attachments"><small>PDF opțional:</small>'+docs.map(x=>'<button class="mini '+(aiUi.docId===x.id?'chosen':'')+'" data-ai-doc="'+esc(x.id)+'">📎 '+esc(x.titlu)+'</button>').join('')+'</div>';}
- h+='<form id="aiForm"><textarea id="aiQuestion" aria-label="Mesaj pentru Republica AI" rows="2" maxlength="1200" placeholder="Scrie un mesaj…">'+esc(aiUi.question)+'</textarea><button type="submit" id="aiRun" class="btn pri" '+(!ready||aiUi.busy?'disabled':'')+' aria-label="Trimite mesaj">Trimite ↑</button></form><p class="hint">Mesajele și datele relevante sunt procesate de OpenAI la trimitere. Verifică rezultatele; nimic nu este modificat automat.</p></div></section>';
+ h+='<form id="aiForm"><textarea id="aiQuestion" aria-label="Mesaj pentru Republica AI" rows="2" maxlength="1200" placeholder="Scrie un mesaj…">'+esc(aiUi.question)+'</textarea><button type="submit" id="aiRun" class="btn pri" '+(!ready||aiUi.busy?'disabled':'')+' aria-label="Trimite mesaj">Trimite ↑</button></form><p class="hint">Verifică rezultatele asistentului; nimic nu este modificat automat.</p></div></section>';
  if(canManageAiCost())h+='<section class="ops-panel ai-usage"><div class="panel-top"><div><h2>Consum și buget AI</h2><p>Toate funcțiile AI, inclusiv PDF</p></div>'+action('aiUsage','Actualizează contorul')+'</div><div id="aiUsageBody">'+aiUsageHtml(aiUi.usage)+'</div></section>';
  $('view').innerHTML=h;
  const input=$('aiQuestion');input.oninput=()=>aiUi.question=input.value;
