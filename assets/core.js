@@ -7,6 +7,31 @@ function isOpenTask(t){return !['Gata','Anulată','Nu se aplică'].includes(t.st
 function splitIds(s){return String(s||'').split(',').map(x=>x.trim()).filter(Boolean);}
 function blockers(t,all){return splitIds(t.dependsOn).filter(id=>!all.some(x=>x.id===id&&['Gata','Nu se aplică'].includes(x.stare)));}
 function taskState(t,all){return isOpenTask(t)&&blockers(t,all).length?'Blocat':t.stare;}
+// Task deadlines (not event dates); historical/undated tasks stay accessible in all periods.
+function taskMatchesPeriod(t,period,today){
+ if(!period||period==='all')return true;
+ if(period==='undated')return !t.termen;
+ if(!t.termen)return false;
+ if(period==='today')return t.termen===today;
+ if(period==='7'||period==='30')return t.termen>=today&&t.termen<=addDaysIso(today,Number(period)-1);
+ return true;
+}
+function taskCategory(t,event){return !t.eventId?'general':event?isFilmEvent(event)?'film':'event':'unavailable';}
+function taskPriority(t){return t.critica==='DA'?'Critică':t.prioritate||'Normală';}
+function taskUrgent(t){return isOpenTask(t)&&['Critică','Ridicată'].includes(taskPriority(t));}
+function taskStats(tasks,all,today){
+ const active=tasks.filter(isOpenTask),done=tasks.filter(t=>t.stare==='Gata').length;
+ return {open:active.length,done,late:active.filter(t=>t.termen&&t.termen<today).length,today:active.filter(t=>t.termen===today).length,urgent:active.filter(taskUrgent).length,blocked:active.filter(t=>taskState(t,all)==='Blocat').length,excluded:tasks.length-active.length-done,total:active.length+done};
+}
+function taskMatchesState(t,filter,today){
+ if(filter==='all')return true;
+ if(filter==='late')return isOpenTask(t)&&!!t.termen&&t.termen<today;
+ if(filter==='urgent')return taskUrgent(t);
+ if(filter==='open')return isOpenTask(t);
+ if(filter==='done')return t.stare==='Gata';
+ return isOpenTask(t)||t.stare==='Gata';
+}
+
 function isPublishable(e){return e.status==='Confirmat'&&e.vizibil==='Public'&&e.aprobatPublicare==='DA'&&!!e.descrierePublic&&safeHttps(e.afis)&&(!splitIds(e.module).includes('bilete')||safeHttps(e.bilLink));}
 function actualDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s||''))return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
 function actualTime(s){return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s||'');}

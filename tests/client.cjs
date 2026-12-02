@@ -12,6 +12,22 @@ const e=s=>vm.runInContext(s,ctx);
  assert(!e("isFilmEvent({tip:'Concert',spatiu:'Sala mare'})"));
  assert(!e("isFilmEvent({tip:'Proiecție film',_montaj:'2026-12-03'})"));
 
+ // Calendar-day deadline boundaries, not event dates; cancelled/exempt work is not progress.
+ assert(e("taskMatchesPeriod({termen:'2026-12-02'},'7','2026-12-02')"));
+ assert(e("taskMatchesPeriod({termen:'2026-12-08'},'7','2026-12-02')"));
+ assert(!e("taskMatchesPeriod({termen:'2026-12-09'},'7','2026-12-02')"));
+ assert(!e("taskMatchesPeriod({termen:'2026-12-01'},'7','2026-12-02')"));
+ assert(e("taskMatchesPeriod({},'undated','2026-12-02')"));
+ assert(e("taskCategory({eventId:'A'},{tip:'Proiecție film'})==='film'"));
+ assert(e("taskCategory({eventId:'A'},undefined)==='unavailable'"));
+ assert(e("taskCategory({},undefined)==='general'"));
+ assert(e("taskUrgent({stare:'De făcut',critica:'DA'})"));
+ assert(e("taskUrgent({stare:'În lucru',prioritate:'Ridicată'})"));
+ assert(!e("taskUrgent({stare:'Gata',prioritate:'Critică'})"));
+ assert.equal(e("taskStats([{stare:'De făcut',termen:'2026-12-01'},{stare:'Gata'},{stare:'Anulată'},{stare:'Nu se aplică'}],[],'2026-12-02').total"),2);
+ assert.equal(e("taskStats([{stare:'De făcut',termen:'2026-12-01'},{stare:'Gata'}],[],'2026-12-02').late"),1);
+ assert(e("taskMatchesState({stare:'Anulată'},'all','2026-12-02')"));
+ assert(!e("taskMatchesState({stare:'Anulată'},'active','2026-12-02')"));
  assert(e("demoData.tasks.filter(t=>t.productionId==='DP1'&&t.sablon==='T1').length===1"));
  assert(e("taskState(demoData.tasks.find(t=>t.productionId==='DP1'&&t.sablon==='T2'),demoData.tasks)==='Blocat'"));
  assert(!e("safeHttps('javascript:alert(1)')"));

@@ -3,7 +3,7 @@
 const OLD = {render,openForm,openDetail,renderWeek,bindDossier,renderHome,renderTasks,readiness,cardHtml};
 const STATES=['De făcut','În lucru','Așteaptă','Blocat','Gata','Nu se aplică','Anulată'];
 const PRIORITIES=['Critică','Ridicată','Normală','Scăzută'];
-const v2={scope:'mine',taskView:'board',taskSearch:'',taskOwner:'',taskModule:'',taskFilter:'active',resourceDay:null,detailTab:'Rezumat',formTab:'Rezervare',timeline:false};
+const v2={scope:'mine',taskView:'list',taskSearch:'',taskOwner:'',taskModule:'',taskFilter:'active',taskPeriod:'all',taskKind:'all',taskGroup:'event',resourceDay:null,detailTab:'Rezumat',formTab:'Rezervare',timeline:false};
 const activeEvents=()=>S.data.events.filter(e=>e.status!=='Anulat'&&!isBlock(e));
 const liveTasks=()=>S.data.tasks.filter(t=>!t.eventId||S.data.events.some(e=>e.id===t.eventId&&e.status!=='Anulat'));
 const cap=(s,cl='')=>`<span class="v2badge ${cl}">${esc(s)}</span>`;
@@ -76,9 +76,9 @@ function taskSort(a,b){return (a.termen||'9999').localeCompare(b.termen||'9999')
 taskHtml=function(t,withEvent){
  const state=taskState(t,S.data.tasks),e=withEvent&&S.data.events.find(x=>x.id===t.eventId);
  const deps=blockers(t,S.data.tasks).map(id=>S.data.tasks.find(x=>x.id===id)?.sarcina||id.replace('missing:','Șablon lipsă: '));
- return `<div class="task ops-task ${taskLate(t)?'late':''}" data-task-edit="${esc(t.id)}" role="button" tabindex="0"><div class="task-top">${cap(state,stateClass(state))}${t.prioritate==='Critică'||t.critica==='DA'?cap('Critică','red'):''}${sharedTask(t)?cap('Echipă','amber'):''}</div><b>${esc(shown(t.sarcina))}</b><div class="tm">${esc(t.responsabil||'Neatribuit')} · ${esc(due(t))}${taskLate(t)?' · Întârziată':''}</div>${e?'<div class="task-event">'+esc(e.titlu)+'</div>':withEvent?'<div class="task-event">Sarcină generală</div>':''}${deps.length&&isOpenTask(t)?'<div class="dependency">↳ Așteaptă: '+esc(deps.join(', '))+'</div>':''}</div>`;
+ return `<div class="task ops-task ${taskLate(t)?'late':''} ${e&&isFilmEvent(e)?'film-event':''}" data-task-edit="${esc(t.id)}" role="button" tabindex="0"><div class="task-top">${cap(state,stateClass(state))}${taskPriority(t)==='Critică'?cap('Critică','red'):taskPriority(t)==='Ridicată'?cap('Ridicată','amber'):''}${sharedTask(t)?cap('Echipă','amber'):''}</div><b>${esc(shown(t.sarcina))}</b><div class="tm">${esc(t.responsabil||'Neatribuit')} · ${esc(due(t))}${taskLate(t)?' · Întârziată':''}</div>${e?'<div class="task-event">'+(isFilmEvent(e)?'Film · ':'')+esc(e.titlu)+'</div>':withEvent?'<div class="task-event">Sarcină generală</div>':''}${deps.length&&isOpenTask(t)?'<div class="dependency">↳ Așteaptă: '+esc(deps.join(', '))+'</div>':''}</div>`;
 };
-bindTaskChecks=function(root,after){root.querySelectorAll('[data-task-edit]').forEach(el=>{el.onclick=()=>openTask(el.dataset.taskEdit,after);el.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();openTask(el.dataset.taskEdit,after);}}});root.querySelectorAll('[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();openDetail(a.dataset.open);});};
+bindTaskChecks=function(root,after){root.querySelectorAll('[data-task-edit]').forEach(el=>{el.onclick=()=>openTask(el.dataset.taskEdit,after);el.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openTask(el.dataset.taskEdit,after);}}});root.querySelectorAll('[data-open]').forEach(a=>a.onclick=e=>{e.preventDefault();openDetail(a.dataset.open);});};
 async function perform(action,args,onSuccess){loading(true);try{const r=await api(action,args);if(!r||r.error){toast(r?.message||r?.error||'Eroare',6000);return false;}await onSuccess(r);return true;}catch(e){toast(e.message||'Eroare',4000);return false;}finally{loading(false);}}
 function openTask(id,after){
  const t=S.data.tasks.find(x=>x.id===id);if(!t)return;
@@ -99,17 +99,75 @@ function newTask(eventId='',draft=null){
  $('ntCancel').onclick=()=>draft?closeSheet():eventId?openDetail(eventId):closeSheet();
  $('ntSave').onclick=()=>perform('task_add',{task:{sarcina:$('ntTitle').value,eventId:$('ntEvent').value,responsabil:$('ntWho').value,termen:$('ntDue').value,prioritate:$('ntPriority').value,note:$('ntNote').value,critica:$('ntPriority').value==='Critică'?'DA':'',aiDraft:!!draft}},r=>{mergeById(S.data.tasks,[r.task]);if(draft)aiUi.messages.forEach(m=>{if(m.tasks)m.tasks=m.tasks.filter(t=>t!==draft);});closeSheet();render();if(eventId&&!draft)openDetail(eventId);toast('Sarcină adăugată');});
 }
+// A compact, filterable overview and a full task list share exactly the same scope.
+function taskOverviewHtml(stats,label){
+ const k=(name,value,detail,cls='')=>`<div class="task-kpi ${cls}"><span>${name}</span><strong>${value}</strong><small>${detail}</small></div>`;
+ const pct=stats.total?Math.round(stats.done/stats.total*100):0;
+ return `<section class="task-overview" aria-label="Sinteză sarcini"><div class="task-overview-head"><div><h2>${esc(label)}</h2><p>Indicatori pentru filtrele de responsabil, modul, tip și termen. Istoricul apare la «Toate, inclusiv anulate».</p></div><div class="task-overview-progress"><b>${stats.total?pct+'% finalizate':'Fără sarcini active'}</b>${meter(stats.done,stats.total)}<small>${stats.done} din ${stats.total} · fără anulate și exceptate</small></div></div><div class="task-kpis">${k('De rezolvat',stats.open,'Toate stările deschise')}${k('Întârziate',stats.late,'Termen depășit','risk')}${k('Astăzi',stats.today,'Scadente azi','warn')}${k('Prioritare',stats.urgent,'Critice sau ridicate','warn')}${k('Blocate',stats.blocked,'Dependențe / stare','risk')}${k('Finalizate',stats.done,'Starea Gata','done')}</div></section>`;
+}
+function taskTeamHtml(records,owners,all,today){
+ const byOwner=new Map();for(const t of records){const key=t.responsabil||'';if(!byOwner.has(key))byOwner.set(key,[]);byOwner.get(key).push(t);}
+ const names=[...new Set(owners.concat([...byOwner.keys()]))].filter(n=>n||byOwner.has(''));
+ if(!names.length)return '';
+ const list=names.map(n=>({name:n,stats:taskStats(byOwner.get(n)||[],all,today)})).sort((a,b)=>b.stats.late-a.stats.late||b.stats.open-a.stats.open||a.name.localeCompare(b.name,'ro'));
+ return `<section class="task-team ops-panel"><div class="panel-top"><div><h2>Progresul echipei</h2><p>Selectează un coleg pentru sarcinile sale. Raportat la filtrele de mai sus.</p></div></div><div class="task-team-grid"><div class="task-team-heading"><span>Responsabil</span><span>Deschise</span><span>Întârz.</span><span>Prioritare</span><span>Gata</span><span>Progres</span></div>${list.map(({name,stats:s})=>`<button class="task-member" data-task-member="${esc(name||'__unassigned__')}" aria-label="Vezi sarcinile: ${esc(name||'Neatribuite')}"><b>${esc(name||'Neatribuite')}</b><span><small>Deschise</small>${s.open}</span><span class="${s.late?'task-danger':''}"><small>Întârz.</small>${s.late}</span><span><small>Prioritare</small>${s.urgent}</span><span><small>Gata</small>${s.done}</span><span class="task-member-progress">${meter(s.done,s.total)}<strong>${s.total?Math.round(s.done/s.total*100)+'%':'—'}</strong></span></button>`).join('')}</div></section>`;
+}
+function taskCompactHtml(t,e){
+ const status=taskState(t,S.data.tasks),priority=taskPriority(t),kind=taskCategory(t,e),late=taskLate(t),today=t.termen===S.data.now&&isOpenTask(t);
+ const dep=blockers(t,S.data.tasks),depNames=dep.map(id=>S.data.tasks.find(x=>x.id===id)?.sarcina||id.replace('missing:','Șablon lipsă: '));
+ const kindLabel=kind==='film'?'Film':kind==='event'?'Eveniment':kind==='general'?'Generală':'Eveniment indisponibil';
+ return `<button type="button" class="ops-task task-compact ${late?'late':''} ${kind==='film'?'film-event':''}" data-task-edit="${esc(t.id)}"><span class="task-compact-info"><strong>${esc(shown(t.sarcina))}</strong><span class="task-compact-context">${cap(kindLabel,kind==='film'?'blue':'neutral')} ${esc(e?shown(e.titlu):kind==='general'?'Sarcină independentă':'Eveniment indisponibil')}${e?.status==='Anulat'?' · Anulat':''}${t.productionId?' · Producție comună':''}</span>${dep.length&&isOpenTask(t)?`<span class="dependency">↳ Așteaptă: ${esc(depNames.join(', '))}</span>`:''}</span><span class="task-compact-owner"><small>Responsabil</small><span>${esc(t.responsabil||'Neatribuit')}</span><span class="task-compact-module">${esc(modName(t.modul||'General'))}</span></span><span class="task-compact-due ${late?'task-danger':today?'task-today':''}"><small>Termen</small><span>${esc(t.termen?(due(t)+(t.termen.slice(0,4)!==S.data.now.slice(0,4)?' '+t.termen.slice(0,4):'')):'Fără termen')}</span>${late?'<small>Întârziată</small>':''}</span><span class="task-compact-state"><small>Stare</small>${cap(status,stateClass(status))}</span><span class="task-compact-priority"><small>Prioritate</small>${cap(priority,priority==='Critică'?'red':priority==='Ridicată'?'amber':'neutral')}</span></button>`;
+}
+function taskGroupList(list,events,previous){
+ const mode=v2.taskGroup,groups=new Map(),context=JSON.stringify([v2.scope,v2.taskOwner,mode,v2.taskFilter,v2.taskModule,v2.taskKind,v2.taskPeriod,v2.taskSearch]);
+ for(const t of list){
+  const e=events.get(t.eventId);let key,title,sub='',film=false;
+  if(mode==='event'){key=t.eventId||'general';title=e?shown(e.titlu):t.eventId?'Eveniment indisponibil':'Sarcini generale';sub=e?[shortDay(e.data),e.start,e.spatiu,e.status==='Anulat'?'Anulat':''].filter(Boolean).join(' · '):'';film=!!e&&isFilmEvent(e);}
+  else if(mode==='module'){key=t.modul||'General';title=modName(key);}
+  else if(mode==='owner'){key=t.responsabil||'';title=key||'Neatribuite';}
+  else {key='all';title='Toate sarcinile';}
+  if(!groups.has(key))groups.set(key,{title,sub,film,tasks:[]});groups.get(key).tasks.push(t);
+ }
+ const rows=ts=>`<div class="task-compact-head"><span>Sarcină / eveniment</span><span>Responsabil / modul</span><span>Termen</span><span>Stare</span><span>Prioritate</span></div>${ts.map(t=>taskCompactHtml(t,events.get(t.eventId))).join('')}`;
+ if(mode==='none')return `<section class="task-compact-list">${rows(list)}</section>`;
+ return [...groups.entries()].map(([key,{title,sub,film,tasks:ts}],i)=>{
+  const stat=taskStats(ts,S.data.tasks,S.data.now),id=JSON.stringify([context,key]),expanded=previous.has(id)?previous.get(id):list.length<=30||i===0;
+  return `<details class="task-group ${film?'film-event':''}" data-task-group="${esc(id)}" ${expanded?'open':''}><summary><span class="task-group-name"><strong>${film?'Film · ':''}${esc(title)}</strong>${sub?'<small>'+esc(sub)+'</small>':''}</span><span class="task-group-count">${ts.length} sarcini · ${stat.done} gata${stat.late?'<span class="task-danger"> · '+stat.late+' întârziate</span>':''}</span></summary><div class="task-compact-list">${rows(ts)}</div></details>`;
+ }).join('');
+}
+let taskSearchTimer;
 renderTasks=function(){
- const all=liveTasks(),owners=S.data.lists.responsabili,mods=[...new Set(all.map(t=>t.modul||'General'))].sort();
- const list=all.filter(t=>(v2.scope==='team'||(v2.scope==='shared'?sharedTask(t):t.responsabil===S.data.user.name))&&(!v2.taskOwner||t.responsabil===v2.taskOwner)&&(!v2.taskModule||(t.modul||'General')===v2.taskModule)&&(!v2.taskSearch||[t.sarcina,t.note,S.data.events.find(e=>e.id===t.eventId)?.titlu].join(' ').toLowerCase().includes(v2.taskSearch.toLowerCase()))&&(v2.taskFilter==='all'||v2.taskFilter==='late'?v2.taskFilter==='all'||taskLate(t):isOpenTask(t)||t.stare==='Gata')).sort(taskSort);
+ clearTimeout(taskSearchTimer);
+ const previous=new Map([...$('view').querySelectorAll('[data-task-group]')].map(g=>[g.dataset.taskGroup,g.open]));
+ const all=S.data.tasks,events=new Map(S.data.events.map(e=>[e.id,e])),today=S.data.now;
+ // Explicit "Toate" includes history linked to cancelled or unavailable events.
+ const source=all.filter(t=>v2.taskFilter==='all'||!t.eventId||events.has(t.eventId)&&events.get(t.eventId).status!=='Anulat');
+ const owners=[...new Set(S.data.lists.responsabili.concat(source.map(t=>t.responsabil).filter(Boolean)))].sort((a,b)=>a.localeCompare(b,'ro')),mods=[...new Set(source.map(t=>t.modul||'General'))].sort((a,b)=>modName(a).localeCompare(modName(b),'ro'));
+ const base=source.filter(t=>(v2.scope==='team'||(v2.scope==='shared'?sharedTask(t):t.responsabil===S.data.user.name))&&(!v2.taskModule||(t.modul||'General')===v2.taskModule)&&(v2.taskKind==='all'||taskCategory(t,events.get(t.eventId))===v2.taskKind)&&taskMatchesPeriod(t,v2.taskPeriod,today)&&(!v2.taskSearch||[shown(t.sarcina),shown(t.note),shown(events.get(t.eventId)?.titlu),t.responsabil,modName(t.modul||'General')].join(' ').toLocaleLowerCase('ro').includes(v2.taskSearch.trim().toLocaleLowerCase('ro'))));
+ const selected=base.filter(t=>!v2.taskOwner||(v2.taskOwner==='__unassigned__'?!t.responsabil:t.responsabil===v2.taskOwner));
+ const list=selected.filter(t=>taskMatchesState(t,v2.taskFilter,today)).sort(taskSort),stats=taskStats(selected,all,today);
+ const select=(id,label,pairs,value)=>`<label class="task-filter"><span>${label}</span><select id="${id}" aria-label="${label}">${pairs.map(([v,n])=>`<option value="${esc(v)}" ${v===value?'selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
+ const button=(id,label,active)=>`<button id="${id}" class="${active?'active':''}" aria-pressed="${active}">${label}</button>`;
  let h=panelHeader('Sarcini','Responsabilități, termene și dependențe',canWrite()?action('newTask','+ Sarcină','pri'):'');
- h+=`<div class="toolbar"><div class="seg"><button id="scopeMine" class="${v2.scope==='mine'?'active':''}">Ale mele</button><button id="scopeTeam" class="${v2.scope==='team'?'active':''}">Echipa</button><button id="scopeShared" class="${v2.scope==='shared'?'active':''}">De preluat</button></div><div class="seg"><button id="taskBoard" class="${v2.taskView==='board'?'active':''}">Kanban</button><button id="taskList" class="${v2.taskView==='list'?'active':''}">Listă</button></div><select id="taskOwner" aria-label="Responsabil"><option value="">Toți responsabilii</option>${owners.map(x=>`<option ${v2.taskOwner===x?'selected':''}>${esc(x)}</option>`).join('')}</select><select id="taskMod" aria-label="Modul"><option value="">Toate modulele</option>${mods.map(x=>`<option ${v2.taskModule===x?'selected':''}>${esc(x)}</option>`).join('')}</select><select id="taskFilter" aria-label="Filtru">${[['active','Active + finalizate'],['late','Întârziate'],['all','Toate']].map(([v,n])=>`<option value="${v}" ${v===v2.taskFilter?'selected':''}>${n}</option>`).join('')}</select><input id="taskQuery" placeholder="Caută…" value="${esc(v2.taskSearch)}"></div>`;
- if(v2.taskView==='board'){const groups=['De făcut','În lucru','Așteaptă','Blocat','Gata'].concat(v2.taskFilter==='all'?['Nu se aplică','Anulată']:[]);h+=`<div class="kanban">${groups.map(g=>{const ts=list.filter(t=>taskState(t,S.data.tasks)===g);return `<section class="kanban-col"><div class="kanban-head">${cap(g,stateClass(g))}<b>${ts.length}</b></div>${ts.length?ts.map(t=>taskHtml(t,true)).join(''):blank('Nicio sarcină')}</section>`;}).join('')}</div>`;}
- else h+=`<section class="ops-panel task-list">${list.length?list.map(t=>taskHtml(t,true)).join(''):blank('Nicio sarcină pentru filtrele selectate.')}</section>`;
+ h+=`<section class="task-controls"><div class="task-control-top"><div class="seg">${button('scopeMine','Ale mele',v2.scope==='mine')}${button('scopeTeam','Echipa',v2.scope==='team')}${button('scopeShared','De preluat',v2.scope==='shared')}</div><div class="seg">${button('taskList','Listă',v2.taskView==='list')}${button('taskBoard','Kanban',v2.taskView==='board')}</div><button class="text-btn" id="taskReset">Resetează filtrele</button></div><div class="task-filters">${select('taskOwner','Responsabil',[['','Toți responsabilii'],...owners.map(x=>[x,x]),['__unassigned__','Neatribuite']],v2.taskOwner)}${select('taskMod','Modul',[['','Toate modulele'],...mods.map(x=>[x,modName(x)])],v2.taskModule)}${select('taskKind','Tip',[['all','Toate tipurile'],['event','Evenimente'],['film','Filme'],['general','Sarcini generale'],...(v2.taskFilter==='all'?[['unavailable','Eveniment indisponibil']]:[])],v2.taskKind)}${select('taskPeriod','Termen',[['all','Toate termenele'],['today','Astăzi'],['7','Următoarele 7 zile'],['30','Următoarele 30 de zile'],['undated','Fără termen']],v2.taskPeriod)}${select('taskFilter','Stare',[['active','Active + finalizate'],['open','Deschise'],['late','Întârziate'],['urgent','Prioritare'],['done','Finalizate'],['all','Toate, inclusiv anulate']],v2.taskFilter)}${v2.taskView==='list'?select('taskGroup','Grupează după',[['event','Eveniment'],['module','Modul / responsabilitate'],['owner','Responsabil'],['none','Fără grupare']],v2.taskGroup):''}<label class="task-filter task-search"><span>Caută</span><input id="taskQuery" placeholder="Sarcină, eveniment, coleg…" value="${esc(v2.taskSearch)}"></label></div></section>`;
+ const label=v2.taskOwner?(v2.taskOwner==='__unassigned__'?'Sarcini neatribuite':v2.taskOwner):v2.scope==='mine'?'Sarcinile mele':v2.scope==='shared'?'Sarcini de preluat':'Sinteza echipei';
+ h+=taskOverviewHtml(stats,label);
+ if(isManager()&&v2.scope==='team'&&!v2.taskOwner)h+=taskTeamHtml(base,owners,all,today);
+ h+=`<div class="task-results-head"><span><strong>${list.length}</strong> sarcini afișate din ${selected.length} în selecție</span>${v2.taskView==='list'&&v2.taskGroup!=='none'&&list.length?'<div><button class="text-btn" id="taskExpand">Deschide toate</button><button class="text-btn" id="taskCollapse">Închide toate</button></div>':''}</div>`;
+ if(v2.taskView==='board'){
+  const groups=['De făcut','În lucru','Așteaptă','Blocat','Gata'].concat(v2.taskFilter==='all'?['Nu se aplică','Anulată']:[]);
+  h+=`<div class="kanban">${groups.map(g=>{const ts=list.filter(t=>taskState(t,S.data.tasks)===g);return `<section class="kanban-col"><div class="kanban-head">${cap(g,stateClass(g))}<b>${ts.length}</b></div>${ts.length?ts.map(t=>taskHtml(t,true)).join(''):blank('Nicio sarcină')}</section>`;}).join('')}</div>`;
+ }else h+=list.length?taskGroupList(list,events,previous):blank('Nicio sarcină pentru filtrele selectate.');
  $('view').innerHTML=h;bindTaskChecks($('view'),renderTasks);if($('newTask'))$('newTask').onclick=()=>newTask();
- const bind=(id,k,val)=>{$(id).onclick=()=>{v2[k]=val;if(k==='scope')v2.taskOwner='';renderTasks();};};bind('scopeMine','scope','mine');bind('scopeTeam','scope','team');bind('scopeShared','scope','shared');bind('taskBoard','taskView','board');bind('taskList','taskView','list');
- ['taskOwner','taskMod','taskFilter'].forEach((id,i)=>$(id).onchange=e=>{v2[['taskOwner','taskModule','taskFilter'][i]]=e.target.value;renderTasks();});
- $('taskQuery').onchange=e=>{v2.taskSearch=e.target.value;renderTasks();};
+ const bind=(id,k,val)=>{$(id).onclick=()=>{v2[k]=val;if(k==='scope')v2.taskOwner='';renderTasks();};};
+ bind('scopeMine','scope','mine');bind('scopeTeam','scope','team');bind('scopeShared','scope','shared');bind('taskBoard','taskView','board');bind('taskList','taskView','list');
+ Object.entries({taskOwner:'taskOwner',taskMod:'taskModule',taskKind:'taskKind',taskPeriod:'taskPeriod',taskFilter:'taskFilter',taskGroup:'taskGroup'}).forEach(([id,k])=>{if($(id))$(id).onchange=e=>{v2[k]=e.target.value;if(k==='taskOwner'&&v2.taskOwner&&v2.scope==='mine'&&v2.taskOwner!==S.data.user.name)v2.scope='team';if(k==='taskFilter'&&v2.taskFilter!=='all'&&v2.taskKind==='unavailable')v2.taskKind='all';renderTasks();};});
+ $('taskReset').onclick=()=>{Object.assign(v2,{taskSearch:'',taskOwner:'',taskModule:'',taskFilter:'active',taskPeriod:'all',taskKind:'all',taskGroup:'event'});renderTasks();};
+ const query=$('taskQuery');const applySearch=()=>{if(S.view!=='sarcini')return;const focus=document.activeElement===query,caret=query.selectionStart;renderTasks();if(focus){$('taskQuery').focus();$('taskQuery').setSelectionRange(caret,caret);}};
+ query.oninput=()=>{v2.taskSearch=query.value;clearTimeout(taskSearchTimer);taskSearchTimer=setTimeout(applySearch,250);};query.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();v2.taskSearch=query.value;clearTimeout(taskSearchTimer);applySearch();}};
+ $('view').querySelectorAll('[data-task-member]').forEach(b=>b.onclick=()=>{v2.taskOwner=b.dataset.taskMember;v2.scope='team';renderTasks();});
+ if($('taskExpand'))$('taskExpand').onclick=()=>$('view').querySelectorAll('.task-group').forEach(g=>g.open=true);
+ if($('taskCollapse'))$('taskCollapse').onclick=()=>$('view').querySelectorAll('.task-group').forEach(g=>g.open=false);
 };
 function formTabs(root,steps,selected){
  const nav=document.createElement('div');nav.className='section-tabs';nav.setAttribute('role','tablist');
