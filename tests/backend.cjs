@@ -70,6 +70,14 @@ test('cinema requires exact auditorium and interval and blocks overlapping event
  assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Sala mare',status:'Confirmat'}],[]).length"),1);
  assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Republica Culture Hub',status:'Confirmat'}],[]).length"),0);
  assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',spatiu:'Toată locația',status:'Confirmat'}],[]).length"),1);
+ ev("var nextFilm={...film,id:'nextFilm',acces:'',start:'20:15',sfarsit:'22:00'}");
+ assert.equal(ev("findConflicts_(film,[nextFilm],[]).length"),0);
+ assert.equal(ev("findConflicts_(nextFilm,[film],[]).length"),0);
+ assert.match(ev("findConflicts_(film,[{...nextFilm,start:'20:14'}],[])[0].pauza"),/15 minute/);
+ assert.equal(ev("findConflicts_(film,[{...nextFilm,start:'19:59'}],[]).length>0"),true);
+ assert.match(ev("findConflicts_(film,[{...nextFilm,tip:'Concert'}],[])[0].pauza"),/30 minute/);
+ assert.match(ev("findConflicts_({...nextFilm,tip:'Concert'},[film],[])[0].pauza"),/30 minute/);
+ assert.equal(ev("findConflicts_(film,[{...nextFilm,tip:'Concert',start:'20:30'}],[]).length"),0);
  assert.equal(ev("staffWindows_(film)[0].who"),'Operator test');
  assert.equal(ev("findConflicts_(film,[{id:'show',data:film.data,start:'19:00',sfarsit:'21:00',montaj:'17:00',deschide:'Operator test',spatiu:'Republica Culture Hub',status:'Confirmat'}],[]).some(c=>c.motiv.includes('Operator test'))"),true);
  assert.equal(ev("cinemaTemplateWarning_(fixtureTemplates,film)"),'');

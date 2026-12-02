@@ -40,6 +40,8 @@ Aplicația este PWA; cache-ul include doar shell-ul static, nu datele reale, API
 
 ## Cinema — configurare fără modificări de cod
 
+Între două proiecții consecutive în Sala mare se aplică o pauză de maximum 15 minute din pauza generală configurată (implicit 30 minute). Între o proiecție și orice alt tip de eveniment se păstrează pauza generală. Suprapunerile efective și conflictele de personal rămân verificate.
+
 În foaia **Șabloane**, modulul `cinema` conține codurile stabile CIN01–CIN05. Coloanele D/E stabilesc responsabilul și termenul, H dependențele; CIN02 este proba de proiecție și determină persoana rezervată în verificarea suprapunerilor (pentru proiecții existente se folosește responsabilul sarcinii active CIN02, pentru proiecții noi șablonul). Pentru o proiecție existentă managerul poate schimba responsabilul sarcinii CIN02; modificarea șablonului nu suprascrie atribuirea istorică. Păstrează codurile unice; actualizează rândurile, nu le duplica. Rolul Proiecție primește doar câmpurile de program și sarcini (note interne și contacte organizator excluse).
 
 ### Registru Financiar

@@ -804,6 +804,7 @@ function findConflicts_(ev, all, excludeIds) {
   const sharedWindow=o=>ev.data===o.data&&ev.spatiu===o.spatiu&&((ev.sharedContractId&&ev.sharedContractId===(o.sharedContractId||o.id))||(o.sharedContractId&&o.sharedContractId===ev.id));
   const pair=o=>[interval_(ev,sharedWindow(o)),interval_(o,sharedWindow(o))];
   const B = pauza_();
+  const buffer=o=>ev.tip===CINEMA_TYPE&&o.tip===CINEMA_TYPE&&ev.spatiu==='Sala mare'&&o.spatiu==='Sala mare'?Math.min(B,15):B;
   const hasCinema=ev.tip===CINEMA_TYPE||all.some(o=>o.tip===CINEMA_TYPE&&o.arhivat!=='DA'&&o.status!==STATUS_ANULAT);
   const templates=hasCinema?readTemplates_():[], tasks=hasCinema?readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM):[];
   const mine = staffWindows_(ev,templates,tasks);
@@ -821,14 +822,14 @@ function findConflicts_(ev, all, excludeIds) {
     o.status !== STATUS_ANULAT &&
     Math.abs(daysBetween_(o.data, ev.data)) <= 8 &&
     spacesClash_(o.spatiu, ev.spatiu) &&
-    (() => { const [[s,f],[os,of]]=pair(o); return os < f + B && s < of + B; })()
+    (() => { const [[s,f],[os,of]]=pair(o), b=buffer(o); return os < f + b && s < of + b; })()
   ).map(o => {
     const [[s,f],[os,of]]=pair(o);
     const r = {
       id: o.id, titlu: o.titlu, data: o.data, start: o.start, sfarsit: o.sfarsit,
       spatiu: o.spatiu, status: o.status, responsabil: o.responsabil, optiunePana: o.optiunePana
     };
-    if (!(os < f && s < of)) r.pauza = 'Între ele rămân mai puțin de ' + B + ' minute pentru curățenie și pregătire';
+    if (!(os < f && s < of)) r.pauza = 'Între ele rămân mai puțin de ' + buffer(o) + ' minute pentru curățenie și pregătire';
     return r;
   }).concat(people);
 }
