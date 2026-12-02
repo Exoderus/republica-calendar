@@ -111,7 +111,7 @@ async function api(action, extra) {
   const r = await fetch(CONFIG.SERVICE_URL, { method: 'POST', body: JSON.stringify(Object.assign({ token: TOKEN, action }, extra || {})) });
   const j = await r.json();
   if (j && j.error === 'unauthorized') { store.del(AUTH_KEY); startLogin(true); throw new Error('expired'); }
-  if (j && j.error === 'not_member') { loginScreen('Contul ' + j.email + ' nu are acces la calendar. Cere să fii adăugat în foaia „Echipa”.'); store.del(AUTH_KEY); throw new Error('not_member'); }
+  if (j && j.error === 'not_member') { loginScreen('Contul Google' + (j.email ? ' ' + j.email : '') + ' nu este autorizat. Alege un cont autorizat sau contactează administratorul platformei.'); store.del(AUTH_KEY); throw new Error('not_member'); }
   if (j && j.error && !j.needsConfirm && !j.staleEdit && j.error !== 'server' && typeof j.error === 'string' && j.error.length < 40 && !/ /.test(j.error)) throw new Error(j.error);
   if (j && j.error === 'server') throw new Error(j.message || 'eroare de server');
   return j;
