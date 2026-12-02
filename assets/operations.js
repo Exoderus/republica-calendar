@@ -8,7 +8,9 @@ const activeEvents=()=>S.data.events.filter(e=>e.status!=='Anulat'&&!isBlock(e))
 const liveTasks=()=>S.data.tasks.filter(t=>!t.eventId||S.data.events.some(e=>e.id===t.eventId&&e.status!=='Anulat'));
 const cap=(s,cl='')=>`<span class="v2badge ${cl}">${esc(s)}</span>`;
 const isManager=()=>!!S.data.user.manager&&!S.data.user.readonly;
-const canWrite=()=>!S.data.user.readonly;
+const canWrite=()=>!S.data.user.readonly&&!S.data.user.taskOnly;
+const canTask=()=>!S.data.user.readonly;
+const isCinema=e=>e.spatiu==='Sala mare'&&['Proiecție film','Film tematic','Film multicultural','Cult Nights','Închiriază un film'].includes(e.tip);
 const sharedTask=t=>{const owner=String(t.responsabil||'').trim();return !owner||owner==='Omul de tură'||(Array.isArray(S.data.taskWritableOwners)&&!S.data.taskWritableOwners.includes(owner));};
 const ownerOptions=(v)=>opts(S.data.lists.responsabili,v,'—');
 function productionOptions(v){return '<option value="">Fără producție</option>'+(S.data.productions||[]).map(p=>`<option value="${esc(p.id)}" ${p.id===v?'selected':''}>${esc(p.titlu)}</option>`).join('');}
@@ -35,7 +37,10 @@ cardHtml=function(e){
 bindCards=function(root){root.querySelectorAll('.card[data-id]').forEach(c=>{c.onclick=()=>openDetail(c.dataset.id);c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDetail(c.dataset.id);}};});};
 render=function(){
  if(!S.data||S.data.error)return;
- document.body.classList.toggle('ro',!!S.data.user.readonly);
+ document.body.classList.toggle('ro',!canWrite());
+ document.body.classList.toggle('task-only',!!S.data.user.taskOnly);
+ if(S.data.user.taskOnly&&v2.scope==='shared')v2.scope='mine';
+ if(S.data.user.taskOnly&&['management','publicare','productii','resurse'].includes(S.view))S.view='acasa';
  document.body.classList.toggle('no-finance',!S.data.user.finance);
  document.body.classList.toggle('no-publish',!S.data.user.publish);
  document.body.classList.toggle('manager',!!S.data.user.manager);
@@ -45,7 +50,7 @@ render=function(){
  $('filters').style.display=standard?'':'none';$('q').style.display=S.view==='agenda'?'':'none';
  if(!CONFIG.demo)$('environmentBanner').textContent='OPERATIONS V2 · '+(S.data.templateWarning|| (S.data.version===2?'serviciu configurat':'backend incompatibil'));
  if(standard)renderFilters();
- const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement};
+ const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement};
  (views[S.view]||renderHome)();
 };
 renderHome=function(){
@@ -71,7 +76,7 @@ bindTaskChecks=function(root,after){root.querySelectorAll('[data-task-edit]').fo
 async function perform(action,args,onSuccess){loading(true);try{const r=await api(action,args);if(!r||r.error){toast(r?.message||r?.error||'Eroare',6000);return false;}await onSuccess(r);return true;}catch(e){toast(e.message||'Eroare',4000);return false;}finally{loading(false);}}
 function openTask(id,after){
  const t=S.data.tasks.find(x=>x.id===id);if(!t)return;
- const writable=canWrite()&&(isManager()||((t.responsabil===S.data.user.name||sharedTask(t))&&!['Anulată','Nu se aplică'].includes(t.stare)));
+ const writable=canTask()&&(isManager()||((t.responsabil===S.data.user.name||(!S.data.user.taskOnly&&sharedTask(t)))&&!['Anulată','Nu se aplică'].includes(t.stare)));
  const all=S.data.tasks.filter(x=>x.id!==t.id),deps=splitIds(t.dependsOn);
  openSheet(`<div class="sheet-heading"><div class="eyebrow">SARCINĂ / ${esc(t.modul||'GENERAL')}</div><h3>${esc(shown(t.sarcina))}</h3>${cap(taskState(t,S.data.tasks),stateClass(taskState(t,S.data.tasks)))}</div><div class="kv"><div>Eveniment</div><div>${esc(S.data.events.find(e=>e.id===t.eventId)?.titlu||'General')}</div></div>${sharedTask(t)?'<div class="hint">Poate fi actualizată de un coleg cu acces activ; responsabilul rămâne neschimbat.</div>':''}<label>Stare</label><select id="tkState" ${writable?'':'disabled'}>${dropdown(STATES.filter(x=>x!=='Blocat'&&(isManager()||!['Nu se aplică','Anulată'].includes(x))),t.stare)}</select><div class="row2"><div><label>Responsabil</label><select id="tkOwner" ${isManager()?'':'disabled'}>${ownerOptions(t.responsabil)}</select></div><div><label>Termen</label><input id="tkDue" type="date" value="${esc(t.termen||'')}" ${isManager()?'':'disabled'}></div></div><label>Prioritate</label><select id="tkPriority" ${isManager()?'':'disabled'}>${dropdown(PRIORITIES,t.prioritate||'Normală')}</select><label>Dependențe</label><div class="dependency-list">${all.filter(x=>x.eventId===t.eventId||t.productionId&&x.productionId===t.productionId||deps.includes(x.id)).map(x=>`<label class="dep-choice"><input type="checkbox" value="${esc(x.id)}" ${deps.includes(x.id)?'checked':''} ${isManager()?'':'disabled'}>${esc(x.sarcina)} ${cap(x.stare,stateClass(x.stare))}</label>`).join('')||'Nicio sarcină asociată.'}${deps.filter(x=>!all.some(y=>y.id===x)).map(x=>'<div class="dependency">'+esc(x)+'</div>').join('')}</div><label>Notă / actualizare</label><textarea id="tkNote" ${writable?'':'disabled'}>${esc(shown(t.note||''))}</textarea><label>Motiv (obligatoriu pentru exceptare/anulare)</label><textarea id="tkReason" ${isManager()?'':'disabled'}>${esc(t.motiv||'')}</textarea><div class="actions">${writable?action('tkSave','Salvează','pri'):''}${action('tkClose','Înapoi')}</div>`);
  $('tkClose').onclick=()=>{closeSheet();after?.();};
@@ -119,7 +124,7 @@ function modularForm(e,prefill){
  const orig=$('fSave').onclick;$('fSave').onclick=()=>{const bad=['start','sfarsit','montaj','demontaj','proba','acces'].find(k=>$('f_'+k)?.value&&normTime($('f_'+k).value)===null);if(bad){root.querySelectorAll('.section-tabs button').forEach(b=>{if(b.dataset.section===(['start','sfarsit'].includes(bad)?'Rezervare':'Tehnic'))b.click();});return toast('Oră nevalidă: '+bad);}orig();};
 }
 openForm=function(e,prefill){
- if(!canWrite())return toast('Acces doar pentru citire');
+ if(!canWrite())return toast('Nu ai dreptul de a modifica evenimente.');
  if(e||prefill?.titlu)return modularForm(e,prefill);
  const v={data:S.selDay||S.data.now,status:'Opțiune',...(prefill||{})},L=S.data.lists;
  openSheet(`<div class="sheet-heading"><div class="eyebrow">REZERVARE RAPIDĂ</div><h3>Eveniment nou</h3><p>Rezervă spațiul; completează dosarul pe măsură ce se confirmă detaliile.</p></div><label>Tip de eveniment *</label><select id="qType">${opts(L.tipuri,v.tip,'Alege tipul…')}</select><label>Titlu *</label><input id="qTitle" placeholder="ex. Concert / proiecție"><div class="row2"><div><label>Data *</label><input type="date" id="qDate" lang="ro" value="${esc(v.data)}"></div><div><label>Spațiu *</label><select id="qSpace">${opts(L.spatii.map(x=>x.name),v.spatiu,'Alege…')}</select></div></div><div class="row2"><div><label>Început *</label><input type="time" id="qStart" value="${esc(v.start||'18:00')}"></div><div><label>Final</label><input type="time" id="qEnd"></div></div><div class="row2"><div><label>Responsabil</label><select id="qOwner">${ownerOptions(v.responsabil||S.data.user.name)}</select></div><div><label>Status</label><select id="qStatus">${dropdown(['Opțiune','Confirmat'],v.status)}</select></div></div><label>Producție</label><select id="qProduction">${productionOptions(v.productionId)}</select><label>Participanți estimați</label><input id="qGuests" type="number" min="0"><div id="qModules" class="suggested"></div><div class="actions">${action('qCreate','Rezervă și deschide dosarul','pri')}${action('qFull','Formular complet')}${action('qCancel','Renunță')}</div>`);
@@ -142,7 +147,7 @@ openDetail=function(id){
  formTabs(root,Object.entries(groups).filter(([k])=>k!=='Financiar'||S.data.user.finance),v2.detailTab);
  root.querySelectorAll('.section-tabs button').forEach(b=>b.addEventListener('click',()=>v2.detailTab=b.dataset.section));if(actions){root.appendChild(actions);actions.classList.add('sticky-actions');}
  if(!isManager()&&$('dArch'))$('dArch').hidden=true;
- if(!canWrite())['dEdit','dDup','taskAddBtn','modsEdit','riderAddBtn'].forEach(k=>{if($(k))$(k).hidden=true;});
+ if(!canWrite()){['dEdit','dDup','dArch','taskAddBtn','modsEdit','riderAddBtn'].forEach(k=>{if($(k))$(k).hidden=true;});root.querySelectorAll('[data-rid],#modsView').forEach(el=>{el.onclick=null;});}
  if($('taskAddBtn'))$('taskAddBtn').onclick=()=>newTask(id);
  if($('eventDoc'))$('eventDoc').onclick=()=>openDoc(e);
  if($('eventFolder'))$('eventFolder').onclick=()=>perform('folder_create',{eventId:id},r=>{mergeById(S.data.documents,[r.row]);openDetail(id);toast('Dosar disponibil');});
@@ -165,6 +170,7 @@ function renderResources(){
 }
 function openResource(r={}){openSheet(`<h3>Resursă</h3><label>Nume *</label><input id="rsName" value="${esc(r.nume||'')}"><label>Tip</label><select id="rsType">${dropdown(['Echipament','Personal','Spațiu','Altele'],r.tip||'Echipament')}</select><label>Capacitate / cantitate *</label><input id="rsQty" type="number" min="1" value="${r.cantitate||1}"><label>Note</label><textarea id="rsNote">${esc(r.note||'')}</textarea><div class="actions">${action('rsSave','Salvează','pri')}${action('rsCancel','Renunță')}</div>`);$('rsCancel').onclick=closeSheet;$('rsSave').onclick=()=>perform('resource_save',{row:{id:r.id,expectedModified:r.modificatLa,nume:$('rsName').value,tip:$('rsType').value,cantitate:$('rsQty').value,note:$('rsNote').value}},x=>{mergeById(S.data.resources,[x.row]);closeSheet();renderResources();});}
 function openReservation(r={},eventId=''){
+ if(!canWrite())return toast('Rezervarea poate fi modificată doar de echipa autorizată.');
  r=r||{};const e=S.data.events.find(x=>x.id===(r.eventId||eventId)),dt=e?.data||v2.resourceDay||S.data.now;
  openSheet(`<h3>Rezervare resursă</h3><label>Eveniment *</label><select id="rvEvent">${activeEvents().map(x=>`<option value="${esc(x.id)}" ${x.id===(r.eventId||eventId)?'selected':''}>${esc(x.titlu)}</option>`).join('')}</select><label>Resursă *</label><select id="rvResource">${(S.data.resources||[]).map(x=>`<option value="${esc(x.id)}" ${x.id===r.resourceId?'selected':''}>${esc(x.nume)} (max. ${x.cantitate})</option>`).join('')}</select><label>Început *</label><input id="rvStart" type="datetime-local" value="${esc(r.start||dt+'T'+(e?.montaj||e?.start||'09:00'))}"><label>Final *</label><input id="rvEnd" type="datetime-local" value="${esc(r.end||dt+'T'+(e?.demontaj||e?.sfarsit||'18:00'))}"><div class="row2"><div><label>Cantitate</label><input id="rvQty" type="number" min="1" value="${r.cantitate||1}"></div><div><label>Stare</label><select id="rvState">${dropdown(['Rezervat','Anulat'],r.stare||'Rezervat')}</select></div></div><div id="rvHint" class="suggested"></div><div class="actions">${canWrite()?action('rvSave','Salvează','pri'):''}${action('rvCancel','Înapoi')}</div>`);
  const check=()=>{const res=S.data.resources.find(x=>x.id===$('rvResource').value),used=maxConcurrent(S.data.reservations.filter(x=>x.resourceId===res?.id&&x.id!==r.id&&x.stare==='Rezervat'),$('rvStart').value,$('rvEnd').value);$('rvHint').textContent=res?'Disponibil în interval: '+Math.max(0,res.cantitate-used)+'/'+res.cantitate:'Selectează resursa.';};['rvResource','rvStart','rvEnd'].forEach(id=>$(id).oninput=check);check();$('rvCancel').onclick=()=>eventId?openDetail(eventId):closeSheet();if($('rvSave'))$('rvSave').onclick=()=>perform('reservation_save',{row:{id:r.id,expectedModified:r.modificatLa,eventId:$('rvEvent').value,resourceId:$('rvResource').value,start:$('rvStart').value,end:$('rvEnd').value,cantitate:$('rvQty').value,stare:$('rvState').value}},x=>{mergeById(S.data.reservations,[x.row]);closeSheet();render();if(eventId){v2.detailTab='Resurse';openDetail(eventId);}toast('Rezervare salvată');});
@@ -197,4 +203,27 @@ function renderManagement(){
  h+=`<section class="ops-panel"><h2>Ocupare lunară · rezervări și blocaje</h2>${spaceRows.map(x=>`<div class="entity-row"><b>${esc(x.sp.name)}</b><div style="width:45%">${meter(x.days,(to-from)/1440)}</div><span>${x.days} zile · ${x.h} h</span></div>`).join('')}</section>`;
  if(S.data.user.finance){const names=[...new Set(confirmed.map(e=>e.adusDe).filter(Boolean))];h+=`<section class="ops-panel"><h2>Contracte aduse</h2><div class="report-table"><table><thead><tr><th>Agent</th><th>Confirmate</th><th>Valoare cunoscută</th></tr></thead><tbody>${names.map(n=>{const xs=confirmed.filter(e=>e.adusDe===n),sum=xs.reduce((a,e)=>a+(Number(e.valoare)||0),0);return `<tr><td>${esc(n)}</td><td>${xs.length}</td><td>${lei0(sum)}</td></tr>`;}).join('')}</tbody></table></div>${names.length?'':blank('Nu există contracte cu agent completat.')}</section>`;}
  $('view').innerHTML=h;bindNav($('view'));$('mgMonth').onchange=e=>{v2.mgmtMonth=e.target.value;renderManagement();};
+}
+
+function renderCinema(){
+ const month=v2.cinemaMonth||S.data.now.slice(0,7);
+ const list=S.data.events.filter(e=>isCinema(e)&&e.status!=='Anulat'&&e.data.startsWith(month)).sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start));
+ const count=list.filter(e=>e.data>=S.data.now).length;
+ const check=(e,codes,label)=>{const ts=tasksOf(e.id).filter(t=>codes.includes(t.sablon)&&t.stare!=='Anulată');const done=ts.length===codes.length&&ts.every(t=>['Gata','Nu se aplică'].includes(t.stare));return cap(label+' · '+(done?'Gata':ts.length?'De pregătit':'Neverificat'),done?'green':ts.length?'amber':'neutral');};
+ $('view').innerHTML=panelHeader('Cinema','Programul proiecțiilor · Sala mare · Liviu, bar și concession',canWrite()?action('newFilm','+ Proiecție','pri'):'')+
+ '<div class="toolbar"><label for="cinemaMonth">Luna</label><input id="cinemaMonth" type="month" value="'+esc(month)+'"><span>'+list.length+' proiecții · '+count+' viitoare</span></div>'+
+ '<section class="ops-panel"><div class="panel-top"><div><h2>Programul de film</h2><p>Rezervă direct în calendarul comun, fără suprapuneri.</p></div></div>'+
+ (list.length?list.map(e=>'<article class="cinema-row"><div class="cinema-date"><b>'+esc(shortDay(e.data))+'</b><strong>'+esc(e.start)+' – '+esc(e.sfarsit||'—')+'</strong></div><div class="cinema-info"><button class="text-btn cinema-title" data-event="'+esc(e.id)+'">'+esc(e.titlu)+'</button><div class="hint">'+esc(e.responsabil||'Neatribuit')+' · '+esc(e.tip)+'</div><div class="module-pills">'+check(e,['CIN01','CIN02'],'Proiecție')+check(e,['CIN03','CIN04'],'Concession')+check(e,['CIN04'],'Bar')+'</div></div><div>'+statusBadge(e)+readyBadge(e)+'</div></article>').join(''):blank('Nicio proiecție programată în această lună.'))+'</section>';
+ bindNav($('view'));$('cinemaMonth').onchange=e=>{v2.cinemaMonth=e.target.value;renderCinema();};if($('newFilm'))$('newFilm').onclick=()=>openCinemaForm();
+}
+function openCinemaForm(){
+ if(!canWrite())return toast('Nu ai dreptul de a adăuga proiecții.');
+ const month=v2.cinemaMonth||S.data.now.slice(0,7),day=S.data.now.startsWith(month)?S.data.now:month+'-01';
+ openSheet('<div class="sheet-heading"><div class="eyebrow">CINEMA / SALA MARE</div><h3>Proiecție nouă</h3><p>O reprezentație = o rezervare în calendarul comun. Responsabil proiecție: Liviu.</p></div><label>Titlu film *</label><input id="filmTitle" placeholder="Titlul filmului"><label>Data *</label><input id="filmDate" type="date" value="'+esc(day)+'"><div class="row2"><div><label>Început *</label><input id="filmStart" type="time" value="18:00"></div><div><label>Final *</label><input id="filmEnd" type="time"></div></div><label>Acces public de la (opțional)</label><input id="filmAccess" type="time"><label>Status</label><select id="filmStatus">'+dropdown(['Confirmat','Opțiune'],'Confirmat')+'</select><label>Responsabil program</label><select id="filmOwner">'+ownerOptions('Ioana')+'</select><label>Participanți estimați (opțional)</label><input id="filmGuests" type="number" min="0"><label>Note operaționale (format, versiune, subtitrare)</label><textarea id="filmNote"></textarea><div class="suggested"><b>Sarcini generate automat</b><p>Liviu: material și test proiecție; Alina: stoc și punct concession; Matei Jr: bar pregătit și personal concession confirmat. Intervalul include accesul public, dacă este completat.</p></div><div class="actions">'+action('filmSave','Adaugă proiecția','pri')+action('filmCancel','Renunță')+'</div>');
+ $('filmCancel').onclick=closeSheet;
+ const save=()=>{const event={titlu:$('filmTitle').value.trim(),tip:'Proiecție film',spatiu:'Sala mare',data:$('filmDate').value,start:$('filmStart').value,sfarsit:$('filmEnd').value,acces:$('filmAccess').value,status:$('filmStatus').value,responsabil:$('filmOwner').value,participanti:$('filmGuests').value,note:$('filmNote').value,module:'cinema',vizibil:'Public'};
+ if(!event.titlu||!actualDate(event.data)||!actualTime(event.start)||!actualTime(event.sfarsit)||event.start===event.sfarsit)return toast('Completează titlul, data și intervalul complet al proiecției.');
+ if(event.acces&&event.acces>event.start)return toast('Accesul public trebuie să fie înainte de început.');
+ perform('save',{event,opts:{}},r=>{if(r.needsConfirm)return toast('Suprapunere: '+r.conflicts.map(c=>c.titlu+' · '+c.data+' '+c.start).join('; '),8000);r.events.forEach(replaceEvent);mergeById(S.data.tasks,r.tasks);v2.cinemaMonth=event.data.slice(0,7);closeSheet();renderCinema();toast('Proiecție adăugată în calendar');});};
+ $('filmSave').onclick=save;
 }

@@ -3,6 +3,20 @@ const PRODUCTION_COLS = ['id','titlu','responsabil','note','modificatLa'];
 const RESOURCE_COLS = ['id','nume','tip','cantitate','note','modificatLa'];
 const RESERVATION_COLS = ['id','eventId','resourceId','start','end','cantitate','stare','modificatLa'];
 const DOCUMENT_COLS = ['id','eventId','productionId','tip','titlu','url','modificatLa'];
+const CINEMA_TYPE='Proiecție film';
+const CINEMA_MODULE={cod:'cinema',nume:'Proiecție, bar și concession',tipuri:[CINEMA_TYPE]};
+function cinemaTemplates_(){
+  return [
+    ['CIN01','Material de proiecție primit (DCP / fișier și KDM dacă este necesar)','Liviu',2,true,''],
+    ['CIN02','Imagine, sunet, subtitrare și redare testate înainte de acces','Liviu',0,true,'CIN01'],
+    ['CIN03','Concession: stoc și punct de servire pregătite','Alina',1,true,''],
+    ['CIN04','Bar: stoc, punct de servire și personal pregătite; personal concession confirmat','Matei Jr',1,true,''],
+    ['CIN05','Proiecție executată / incidente consemnate','Liviu',0,false,'CIN02']
+  ].map(([cod,sarcina,responsabil,zile,critica,dependsOn])=>({cod,modul:'cinema',sarcina,responsabil,zile,critica,dependsOn,scope:'eveniment',prioritate:critica?'Critică':'Normală',anchor:'eveniment',prelungire:0,rez:false}));
+}
+function actionAllowed_(user,action){
+  return !!user && (action==='bootstrap'||(!user.readonly&&(!user.taskOnly||action==='task')));
+}
 const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','adusDe','feedback'];
 const TASK_STATES = ['De făcut','În lucru','Așteaptă','Gata','Anulată','Nu se aplică'];
 const P_LEVELS = ['Critică','Ridicată','Normală','Scăzută'];
@@ -38,6 +52,7 @@ function redactData_(d) {
   d.events=d.events.map(redactEvent_); d.rider=d.rider.map(redactRider_);
   delete d.lists.comisioane;
   if (!USER_.finance) { d.documents=d.documents.filter(x=>!['Contract','Financiar','Dosar'].includes(x.tip)); }
+  if(USER_.taskOnly){d.documents=[];d.productions=d.productions.map(p=>{const {note,...rest}=p;return rest;});d.tasks=d.tasks.map(t=>t.responsabil===USER_.name?t:{...t,note:'',motiv:''});}
   return d;
 }
 function redactResponse_(r) {
@@ -165,7 +180,7 @@ function updateOperationsTask_(id,patch) {
     t.modificatDe=currentUser_();t.modificatLa=stamp_();
     writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t);
     log_(t.modificatDe,'Sarcină',t.eventId,t.sarcina,before+' → '+JSON.stringify(t));
-    const event=patch.stare===T_DONE&&tp&&tp.prelungire>0&&t.eventId?extendOption_(t.eventId,tp.prelungire,t.sarcina):null;
+    const event=!USER_.taskOnly&&patch.stare===T_DONE&&tp&&tp.prelungire>0&&t.eventId?extendOption_(t.eventId,tp.prelungire,t.sarcina):null;
     return redactResponse_({ok:true,task:strip_(t),event:event});
   }finally{lock.releaseLock();}
 }
@@ -278,6 +293,7 @@ function validateOperationsTemplates() {
 function canUpdateTask_(t,user,owners) {
   if(!user || user.readonly) return false;
   const owner=String(t.responsabil||'').trim();
+  if(user.taskOnly) return owner===user.name;
   return user.manager || owner===user.name || !owner || owner===DE_TURA || !owners.includes(owner);
 }
 function templateWarning_() {
