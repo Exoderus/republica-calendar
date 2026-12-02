@@ -198,4 +198,39 @@ test('Downloads lists only valid dated offer folders and PDF variants; all membe
   ev('USER_=null');assert.equal(ev("downloadsGet_('j').error"),'forbidden');assert.equal(ev('downloadsList_().error'),'forbidden');
 });
 
+
+test('contract permissions separate PDF reading, upload and AI from accounting and operational rights',()=>{
+ for(const [u,read,write] of [[{finance:true,manager:true},true,true],[{finance:true,role:'Comercial'},true,true],[{finance:true,readonly:true},true,false],[{finance:true,accounting:true},true,false],[{finance:false,role:'Comunicare'},false,false],[{finance:false,taskOnly:true},false,false]]){
+  context.u=u;assert.equal(ev("actionAllowed_(u,'contract_get')"),read);assert.equal(ev("actionAllowed_(u,'contract_upload')"),write);assert.equal(ev("actionAllowed_(u,'contract_analyze')"),write);
+ }
+ ev("USER_={finance:false};var contractPrivate=redactData_({events:[],rider:[],documents:[{tip:'Contract',titlu:'Contract PDF — x.pdf'}],lists:{},contractAiReady:true})");
+ assert.equal(ev('contractPrivate.documents.length'),0);assert.equal(ev("'contractAiReady' in contractPrivate"),false);
+ assert(ev("contractUpload_('e','x.pdf','abc').error"));assert(ev("contractGet_('e','x').error"));
+});
+
+test('contract PDF upload is validated, event scoped, version preserving and duplicate safe',()=>{
+ ev(`var ctrRows=[],ctrFiles=[],ctrEvents=[{id:'e1',titlu:'Eveniment 1',arhivat:'',modificatLa:'1'},{id:'e2',titlu:'Eveniment 2',arhivat:'DA'}];var ctrFolder={getId:()=> 'eventfolder',getFilesByType:()=>iter(ctrFiles),createFile:blob=>{const f={getName:()=>blob.name,getId:()=> 'file'+ctrFiles.length,isTrashed:()=>false,getMimeType:()=> 'application/pdf',getSize:()=>blob.bytes.length,getBlob:()=>({getBytes:()=>blob.bytes}),getParents:()=>iter([{getId:()=> 'eventfolder'}])};ctrFiles.push(f);return {...f,getId:()=> 'file'+(ctrFiles.length-1)};}};contractEventFolder_=(id,create)=>id==='e1'?ctrFolder:null;readAll_=()=>ctrEvents;readTable_=()=>ctrRows.map((x,i)=>({...x,_row:i+2}));appendTableRows_=(name,cols,num,rows)=>ctrRows.push(...rows);persistEntity_=(name,cols,num,row)=>{const r={...row,id:'doc'+ctrRows.length,modificatLa:'1'};ctrRows.push(r);return {ok:true,row:r}};USER_={finance:true,name:'Ioana'};Utilities.base64Decode=s=>s==='JVBERi0='?[37,80,68,70,45]:s==='JVBERi0x'?[37,80,68,70,45,49]:[1,2,3];Utilities.computeDigest=(a,b)=>Array(32).fill(b.length);Utilities.DigestAlgorithm={SHA_256:'sha256'};Utilities.newBlob=(bytes,mime,name)=>({bytes,mime,name});DriveApp.getFileById=id=>ctrFiles[Number(id.slice(4))];`);
+ // Make created Drive IDs stable, independent of later uploads.
+ ev(`ctrFolder.createFile=blob=>{const id='file'+ctrFiles.length,f={getName:()=>blob.name,getId:()=>id,isTrashed:()=>false,getMimeType:()=> 'application/pdf',getSize:()=>blob.bytes.length,getBlob:()=>({getBytes:()=>blob.bytes}),getParents:()=>iter([{getId:()=> 'eventfolder'}])};ctrFiles.push(f);return f};`);
+ assert(ev("contractUpload_('e1','x.docx','JVBERi0=').error"));
+ assert(ev("contractUpload_('e1','x.pdf','AAAA').error"));
+ assert(ev("contractUpload_('e2','x.pdf','JVBERi0=').error"));
+ assert.equal(ev("contractUpload_('e1','Contract.pdf','JVBERi0=').ok"),true);
+ assert.equal(ev("contractUpload_('e1','Copy.pdf','JVBERi0=').duplicate"),true);
+ assert.equal(ev("contractUpload_('e1','Act aditional.pdf','JVBERi0x').ok"),true);
+ assert.equal(ev("ctrRows.length"),2);assert.equal(ev("ctrFiles.length"),2);
+ assert.equal(ev("contractGet_('e1','doc0').ok"),true);
+ assert(ev("contractGet_('e2','doc0').error"));assert(ev("contractGet_('e1','file0').error"));
+ ev("ctrFiles[0].getParents=()=>iter([{getId:()=> 'other-folder'}])");assert(ev("contractGet_('e1','doc0').error"));
+ ev("USER_={finance:true,readonly:true};");assert(ev("contractUpload_('e1','Contract.pdf','JVBERi0=').error"));
+});
+
+test('AI extraction is opt-in and returns only valid review proposals, never payment or commission fields',()=>{
+ ev(`USER_={finance:true,name:'Ioana'};contractAiReady_=()=>false;`);
+ assert(ev("contractAnalyze_('e1','doc1',false).error"));assert(ev("contractAnalyze_('e1','doc1',true).error"));
+ ev(`var proposed=contractSuggestions_({suggestions:[{field:'valoare',value:'10000.25',evidence:'10.000,25 lei',page:2},{field:'valoare',value:'20000',evidence:'duplicate'},{field:'data',value:'2027-02-30',evidence:'bad date'},{field:'start',value:'99:00',evidence:'bad hour'},{field:'avans',value:'100 EUR',evidence:'currency'},{field:'status',value:'Confirmat',evidence:'unsafe'},{field:'adusDe',value:'Ioana',evidence:'unsafe'},{field:'incasat',value:'10000',evidence:'unsafe'},{field:'tehnic',value:'mixer',evidence:'Rider',page:1}],warnings:['Verifică anexele']})`);
+ assert.equal(ev("proposed.suggestions.map(x=>x.field).join(',')"),'valoare,tehnic');assert.equal(ev("proposed.suggestions[0].value"),'10000.25');
+ assert.equal(ev("ctrRows.length"),2);assert.equal(ev("ctrEvents[0].modificatLa"),'1');
+});
+
 console.log(checks.length+' backend checks passed');
