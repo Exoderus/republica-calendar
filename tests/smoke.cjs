@@ -7,6 +7,35 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.route('**/config.js',r=>r.fulfill({contentType:'application/javascript',body:"window.OPERATIONS_CONFIG=Object.freeze({demo:true, CLIENT_ID:'', SERVICE_URL:''});"}));
  await page.goto('http://127.0.0.1:8765');await page.locator('h1').filter({hasText:'Panou de comandă'}).waitFor();
  console.log('dashboard',await page.locator('.ops-card').count());await page.screenshot({path:'/tmp/republica-dashboard.png',fullPage:true});
+
+ // The same space and status must display different backgrounds for films and concerts.
+ await page.evaluate(()=>{S.data.events.push({...S.data.events.find(e=>e.id==='DE3'),id:'VIS_FILM',titlu:'Film vizual',tip:'Proiecție film',start:'11:00',sfarsit:'12:30',montaj:'',acces:'',module:'cinema'});render();});
+ const filmColor='rgb(222, 237, 242)';
+ const bg=locator=>locator.evaluate(el=>getComputedStyle(el).backgroundColor);
+ const verifyPair=async(selector)=>{
+   const film=page.locator(selector+'[data-id="VIS_FILM"]'),concert=page.locator(selector+'[data-id="DE3"]');
+   assert.equal(await bg(film),filmColor);assert.notEqual(await bg(concert),filmColor);
+   assert((await film.getAttribute('class')).includes('film-event'));
+   assert(!(await concert.getAttribute('class')).includes('film-event'));
+ };
+ await verifyPair('.ops-card');
+ await page.locator('[data-view="agenda"]').click();await verifyPair('.ops-card');
+ await page.locator('[data-view="sapt"]').click();await verifyPair('.wb');
+ await page.getByText('Planificare orară',{exact:true}).click();
+ await page.locator('[data-tlday="2026-12-04"]').click();
+ assert.equal(await bg(page.locator('.timeline-bar[data-event="VIS_FILM"]')),filmColor);
+ assert.notEqual(await bg(page.locator('.timeline-bar[data-event="DE3"]')),filmColor);
+ await page.locator('#wGrid').click();
+ await page.setViewportSize({width:393,height:844});await page.evaluate(()=>render());await verifyPair('.ops-card');
+ await page.screenshot({path:'/tmp/republica-film-week-mobile.png',fullPage:true});
+ await page.locator('[data-view="luna"]').click();
+ assert.equal(await page.locator('.cell[data-day="2026-12-04"] .dots i.film-event').count(),1);
+ assert.equal(await page.locator('.cell[data-day="2026-12-04"] .dots i:not(.film-event)').count(),1);
+ await page.locator('.cell[data-day="2026-12-04"]').click();await verifyPair('.ops-card');
+ await page.setViewportSize({width:1440,height:1000});await page.evaluate(()=>render());await verifyPair('.pill');
+ await page.locator('[data-view="cinema"]').click();
+ assert.equal(await bg(page.locator('.cinema-row').filter({hasText:'Film vizual'})),filmColor);
+ await page.evaluate(()=>{S.data.events=S.data.events.filter(e=>e.id!=='VIS_FILM');S.selDay=null;render();});
  for(const view of ['agenda','sapt','luna','cinema','sarcini','productii','resurse','publicare','management']){
   await page.locator('button[data-view="'+view+'"]').click(); console.log('view',view,await page.locator('#view').innerText().then(s=>s.slice(0,100)));
  }

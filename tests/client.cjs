@@ -8,6 +8,10 @@ const minOf=t=>/^\\d{2}:\\d{2}$/.test(t||'')?Number(t.slice(0,2))*60+Number(t.sl
 demoData=buildDemo();`,ctx);
 const e=s=>vm.runInContext(s,ctx);
 (async()=>{
+ for(const tip of ['Proiecție film','Film tematic','Film multicultural','Cult Nights','Închiriază un film'])assert(e(`isFilmEvent({tip:${JSON.stringify(tip)},spatiu:'Republica Culture Hub'})`));
+ assert(!e("isFilmEvent({tip:'Concert',spatiu:'Sala mare'})"));
+ assert(!e("isFilmEvent({tip:'Proiecție film',_montaj:'2026-12-03'})"));
+
  assert(e("demoData.tasks.filter(t=>t.productionId==='DP1'&&t.sablon==='T1').length===1"));
  assert(e("taskState(demoData.tasks.find(t=>t.productionId==='DP1'&&t.sablon==='T2'),demoData.tasks)==='Blocat'"));
  assert(!e("safeHttps('javascript:alert(1)')"));

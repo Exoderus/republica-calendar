@@ -69,3 +69,21 @@ main{max-width:1540px!important;padding:26px 26px 70px!important}.page-head{disp
  .ai-composer form{gap:6px}
  .ai-composer .btn{min-height:48px}
 }
+
+
+/* Films: one distinct, accessible category color across the calendar.
+   Existing venue stripes, status badges, and task/readiness colors stay independent. */
+:root{--film-bg:#deedf2;--film-hover:#d0e5ec;--film-border:#a4c4d0;--film-ink:#214b5c;--film-dot:#387e99}
+.card.film-event{background:var(--film-bg);border-color:var(--film-border)}
+.card.film-event:hover,.rowev.film-event:hover{background:var(--film-hover)}
+.wb.film-event,.timeline-bar.film-event,.rowev.film-event,.brief .evc.film-event,.cinema-row.film-event{background:var(--film-bg)}
+.wb.film-event .tm,.timeline-bar.film-event{color:var(--film-ink)}
+.wb.film-event.opt{border-left-style:dashed;box-shadow:inset 0 0 0 1px #b96c80}
+.timeline-bar.film-event.tentative{background:repeating-linear-gradient(135deg,var(--film-bg),var(--film-bg) 5px,var(--film-hover) 5px,var(--film-hover) 10px);outline:1px dashed #b96c80;outline-offset:-1px}
+.pill.film-event{background:var(--film-bg)!important;color:var(--film-ink);border-left:3px solid}
+.pill.film-event.opt{border-style:dashed;border-left-style:solid;box-shadow:inset 0 0 0 1px #b96c80}
+.pill.film-event.expired{color:var(--red)}
+.dots i.film-event{background:var(--film-dot)!important;border:1px solid;border-radius:2px}
+.dots i.film-event.opt{border-color:#b96c80!important;border-style:dashed}
+.legend i.film-swatch,.wlegend i.film-swatch{background:var(--film-bg);border:1px solid var(--film-border)}
+.cinema-row.film-event{padding:12px;border:1px solid var(--film-border);border-radius:8px;margin:6px 0}

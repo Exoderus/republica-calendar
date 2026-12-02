@@ -1,6 +1,8 @@
 /* Shared client helpers; no external dependencies. */
 function safeHttps(v){try{const u=new URL(String(v||''));return u.protocol==='https:'&&!!u.hostname&&!u.username&&!u.password;}catch{return false;}}
 function csvSafe(v){const s=String(v??'');return /^\s*[=+\-@\t\r]/.test(s)?"'"+s:s;}
+// Category is independent of venue, reservation status and operational readiness.
+function isFilmEvent(e){return !e._montaj&&['Proiecție film','Film tematic','Film multicultural','Cult Nights','Închiriază un film'].includes(e.tip);}
 function isOpenTask(t){return !['Gata','Anulată','Nu se aplică'].includes(t.stare);}
 function splitIds(s){return String(s||'').split(',').map(x=>x.trim()).filter(Boolean);}
 function blockers(t,all){return splitIds(t.dependsOn).filter(id=>!all.some(x=>x.id===id&&['Gata','Nu se aplică'].includes(x.stare)));}
