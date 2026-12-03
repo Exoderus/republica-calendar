@@ -137,6 +137,12 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  assert.match(await page.locator('#sheet').innerText(),/Profit net/);
  await page.locator('#newCommission').click();assert.equal(await page.locator('#finEntryAmount').inputValue(),'1200');
  await page.locator('#finEntryBack').click();
+ assert.equal(await page.locator('#financeRateSave').count(),0);
+ await page.evaluate(()=>{S.data.user={name:'Mihai',role:'Manager',finance:true,financeWrite:true,manager:true,publish:true,readonly:false};demoData.user=S.data.user;openFinanceEvent('DE1');});
+ await page.locator('#financeRate').selectOption('25');await page.locator('#financeRateSave').click();
+ await page.waitForFunction(()=>S.data.events.find(e=>e.id==='DE1').commissionRate==='25');
+ await page.locator('#newCommission').click();assert.equal(await page.locator('#finEntryAmount').inputValue(),'1500');
+ await page.locator('#finEntryBack').click();
  await page.locator('#finClose').click();await page.evaluate(()=>{S.data.user={name:'Mihai',role:'Manager',finance:true,financeWrite:true,manager:true,publish:true,readonly:false};demoData.user=S.data.user;render();});await page.screenshot({path:'/tmp/republica-finance.png',fullPage:true});
  await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile finance horizontal overflow');await page.setViewportSize({width:1440,height:1000});
  await page.evaluate(()=>{S.data.user={name:'Ioana',role:'Comercial',finance:true,manager:false,readonly:false};render();});await page.locator('[data-fin-event="DE1"]').click();assert.equal(await page.locator('#newReceipt').count(),0);await page.locator('#finClose').click();

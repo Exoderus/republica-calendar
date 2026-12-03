@@ -38,12 +38,13 @@ function actionAllowed_(user,action){
   if(action==='ai_assist')return !user.accounting;
   if(action==='contract_get')return !!user.finance&&!user.taskOnly;
   if(['contract_upload','contract_analyze','contract_tasks_create','contract_scope_apply'].includes(action))return contractWritable_(user);
+  if(action==='finance_rate')return !!user.manager&&!user.readonly&&financeCanConfirm_(user);
   if(['finance_add','finance_void','finance_invoice'].includes(action))return financeCanConfirm_(user);
   if(user.readonly)return false;
   if(user.accounting)return false;
   return !user.taskOnly||action==='task';
 }
-const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','feedback','sharedContractId','paymentTerms','invoiceSent','invoiceDueOverride','contractRef','contractDate'];
+const FINANCE_FIELDS = ['valoare','avans','pachetBar','consumBar','feedback','sharedContractId','paymentTerms','invoiceSent','invoiceDueOverride','contractRef','contractDate','commissionRate'];
 const TASK_STATES = ['De făcut','În lucru','Așteaptă','Gata','Anulată','Nu se aplică'];
 const P_LEVELS = ['Critică','Ridicată','Normală','Scăzută'];
 function operationsProperty_(key) {
@@ -361,7 +362,7 @@ const FIN_DEDUCTIONS=['Costuri eveniment','RADEF','Taxe'];
 const FIN_TYPES=['Încasare','Comision decontat',...FIN_DEDUCTIONS];
 function financeCanConfirm_(user){return !!user&&!!user.finance&&!user.taskOnly&&user.financeWrite===true;}
 function financialPermission_(){return financeCanConfirm_(USER_);}
-function financeEvent_(e){return Object.fromEntries(['id','titlu','data','status','valoare','avans','adusDe','arhivat','tip','spatiu','sharedContractId','paymentTerms','invoiceSent','invoiceDueOverride'].map(k=>[k,e[k]]));}
+function financeEvent_(e){return Object.fromEntries(['id','titlu','data','status','valoare','avans','adusDe','arhivat','tip','spatiu','sharedContractId','paymentTerms','invoiceSent','invoiceDueOverride','commissionRate'].map(k=>[k,e[k]]));}
 function migrateFinancialLedger(){
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{
@@ -377,6 +378,23 @@ function migrateFinancialLedger(){
   }finally{lock.releaseLock();}
 }
 function financeRead_(){return ss_().getSheetByName(FIN_LEDGER)?readTable_(FIN_LEDGER,FIN_COLS,['suma']):[];}
+function financeRate_(id,expected,rate){
+ if(!actionAllowed_(USER_,'finance_rate'))return {error:'Acces manager necesar.'};
+ if(![20,25,'20','25'].includes(rate))return {error:'Alege comisionul de 20% sau 25%.'};
+ rate=String(rate);
+ const lock=LockService.getScriptLock();lock.waitLock(20000);
+ try{
+  const e=readAll_(false).find(x=>x.id===id);
+  if(!e||e.sharedContractId||e.arhivat==='DA')return {error:'Actualizează evenimentul financiar principal activ.'};
+  if(String(e.modificatLa||'')!==String(expected||''))return {error:'Eveniment modificat. Reîncarcă.'};
+  if(String(e.commissionRate||'20')===rate)return {ok:true,event:strip_(e)};
+  const sh=ss_().getSheetByName(SHEET_EV);ensureContractScopeColumn_(sh);
+  const old=e.commissionRate||'20';e.commissionRate=rate;e.modificatLa=stamp_();e.modificatDe=currentUser_();
+  for(const k of ['commissionRate','modificatLa','modificatDe'])sh.getRange(e._row,COLS.indexOf(k)+1).setNumberFormat('@').setValue(e[k]);
+  log_(currentUser_(),'Comision procentual',e.id,e.titlu,old+'% → '+rate+'%');
+  return {ok:true,event:strip_(e)};
+ }finally{lock.releaseLock();}
+}
 function financeInvoice_(id,expected,sent,due){
  if(!financeCanConfirm_(USER_))return {error:'Acces contabil necesar.'};
  sent=String(sent||'');due=String(due||'');
@@ -407,7 +425,7 @@ function contractScopeError_(ev,existing,all,ledger){
   const owner=all.find(e=>e.id===ownerId);
   if(!owner||owner.id===ev.id||owner.sharedContractId||owner.arhivat==='DA'||owner.status==='Anulat')return 'Alege un eveniment financiar principal valid (fără alt contract comun).';
   if(hasContractAmounts_(ev)||ev.paymentTerms||ev.invoiceSent||ev.invoiceDueOverride||ev.contractRef||ev.contractDate)return 'Pentru un contract comun, valorile se înscriu exclusiv la evenimentul principal. Golește sumele acestei reprezentații.';
-  if(existing&&existing.sharedContractId!==ownerId&&(hasContractAmounts_(existing)||existing.paymentTerms||existing.invoiceSent||existing.invoiceDueOverride||existing.contractRef||existing.contractDate||ledger.some(r=>r.eventId===existing.id&&!r.anulatLa)))return 'Această reprezentație are deja sume sau încasări. Reconciliază-le înainte de asocierea contractului comun.';
+  if(existing&&existing.sharedContractId!==ownerId&&(hasContractAmounts_(existing)||existing.paymentTerms||existing.invoiceSent||existing.invoiceDueOverride||existing.contractRef||existing.contractDate||existing.commissionRate||ledger.some(r=>r.eventId===existing.id&&!r.anulatLa)))return 'Această reprezentație are deja sume sau încasări. Reconciliază-le înainte de asocierea contractului comun.';
   return '';
 }
 // A common contract is established explicitly, never inferred from production membership.
@@ -516,9 +534,10 @@ function financeTotals_(evt,rows){
  const afterRadef=afterCosts===null||radef===null?null:afterCosts-radef;
  const netProfit=afterRadef===null||taxes===null?null:afterRadef-taxes;
  const attributed=!evt.sharedContractId&&evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana';
- const pending=attributed&&contract!==0&&netProfit===null;
- const eligible=attributed&&contract!==null&&contract>0&&received>=contract&&netProfit!==null?Math.round(Math.max(0,netProfit)*20/100):0;
- return {contract,received,settled,costs,radef,taxes,afterCosts,afterRadef,netProfit,attributed,pending,eligible,due:Math.max(0,eligible-settled),excess:pending?0:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
+ const rate=evt.commissionRate==null||evt.commissionRate===''?20:[20,25,'20','25'].includes(evt.commissionRate)?Number(evt.commissionRate):null;
+ const pending=attributed&&contract!==0&&(netProfit===null||rate===null);
+ const eligible=attributed&&contract!==null&&contract>0&&received>=contract&&netProfit!==null&&rate!==null?Math.round(Math.max(0,netProfit)*rate/100):0;
+ return {rate,contract,received,settled,costs,radef,taxes,afterCosts,afterRadef,netProfit,attributed,pending,eligible,due:Math.max(0,eligible-settled),excess:pending?0:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
 }
 function financeAdd_(input){
   if(!financialPermission_())return {error:'Doar contabilitatea sau managerul poate confirma încasări și comisioane.'};

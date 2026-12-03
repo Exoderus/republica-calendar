@@ -72,9 +72,10 @@ function financeTotals(evt,rows){
  const afterRadef=afterCosts===null||radef===null?null:afterCosts-radef;
  const netProfit=afterRadef===null||taxes===null?null:afterRadef-taxes;
  const attributed=!evt.sharedContractId&&evt.status==='Confirmat'&&String(evt.adusDe||'').trim().toLowerCase()==='ioana';
- const pending=attributed&&contract!==0&&netProfit===null;
- const eligible=attributed&&contract!==null&&contract>0&&received>=contract&&netProfit!==null?Math.round(Math.max(0,netProfit)*20/100):0;
- return {contract,received,settled,costs,radef,taxes,afterCosts,afterRadef,netProfit,attributed,pending,eligible,due:Math.max(0,eligible-settled),excess:pending?0:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
+ const rate=evt.commissionRate==null||evt.commissionRate===''?20:[20,25,'20','25'].includes(evt.commissionRate)?Number(evt.commissionRate):null;
+ const pending=attributed&&contract!==0&&(netProfit===null||rate===null);
+ const eligible=attributed&&contract!==null&&contract>0&&received>=contract&&netProfit!==null&&rate!==null?Math.round(Math.max(0,netProfit)*rate/100):0;
+ return {rate,contract,received,settled,costs,radef,taxes,afterCosts,afterRadef,netProfit,attributed,pending,eligible,due:Math.max(0,eligible-settled),excess:pending?0:Math.max(0,settled-eligible),balance:contract===null?null:Math.max(0,contract-received)};
 }
 
 // Only explicit invoice-transmission terms are automatically calculable. Manual confirmed due date wins.

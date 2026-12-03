@@ -57,6 +57,13 @@ const e=s=>vm.runInContext(s,ctx);
  }
  assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).netProfit"),600000);
  assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).eligible"),120000);
+ const rateChange=await e("demoApi('finance_rate',{eventId:'DE1',expectedModified:demoData.events[0].modificatLa,rate:'25'})");assert(rateChange.ok);
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).eligible"),150000);
+ assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).excess"),50000);
+ assert((await e("demoApi('finance_rate',{eventId:'DE1',expectedModified:demoData.events[0].modificatLa,rate:'30'})")).error);
+ assert((await e("demoApi('finance_rate',{eventId:'DE1',expectedModified:'stale',rate:'20'})")).error);
+ assert((await e("demoApi('finance_rate',{eventId:'DE1',expectedModified:demoData.events[0].modificatLa,rate:'20'})")).ok);
+
  assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).due"),0);
  assert.equal(e("financeTotals(demoData.events[0],demoData.financialLedger).excess"),80000);
  const duplicate=await e("demoApi('finance_add',{row:{eventId:'DE1',tip:'Taxe',data:'2026-12-02',suma:0,referinta:'Duplicat'}})");assert(duplicate.error);
