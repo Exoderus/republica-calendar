@@ -91,6 +91,7 @@ function doPost(e) {
     if (req.action === 'production_save') return json_(saveEntity_('Productii', PRODUCTION_COLS, [], req.row));
     if (req.action === 'resource_save') return json_(saveEntity_('Resurse', RESOURCE_COLS, ['cantitate'], req.row));
     if (req.action === 'reservation_save') return json_(saveReservation_(req.row));
+    if (req.action === 'contract_signature') return json_(signatureSave_(req));
     if (req.action === 'contract_upload') return json_(contractUpload_(req.eventId,req.filename,req.base64));
     if (req.action === 'contract_get') return json_(contractGet_(req.eventId,req.id));
     if (req.action === 'ai_usage') return json_(aiUsage_());
@@ -164,7 +165,7 @@ function getData() {
     events.forEach(e => delete e._row);
     return redactData_({
       version: 2, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
-      ...(USER_.finance ? {commissionRates:true, ...invoiceSnapshot_(), financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
+      ...(USER_.finance ? {commissionRates:true, ...invoiceSnapshot_(), ...signatureSnapshot_(), financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       ...(USER_.manager ? {cinemaSync:eventbookSyncSummary_()} : {}),
       taskWritableOwners: team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name),

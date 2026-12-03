@@ -95,6 +95,13 @@ const e=s=>vm.runInContext(s,ctx);
  assert.equal(e("invoiceDeadline({invoiceSent:'2026-12-02',paymentTerms:'15 zile de la eveniment'})"),null);
  assert.equal(e("invoiceDeadline({invoiceSent:'2026-12-02',invoiceDueOverride:'2026-12-28'}).date"),'2026-12-28');
  assert.equal(e("eventInterval({data:'2026-12-03',start:'18:30',sfarsit:'20:00',rentalStart:'17:00',rentalEnd:'22:00'}).reduce((a,b)=>b-a)"),300);
+ // Separate evidence and program states.
+ assert.equal(e("contractDocumentState([],[],true).label"),'Contract PDF lipsă');
+ assert.equal(e("contractDocumentState([{id:'a',eventId:'e',modificatLa:'1'},{id:'b',eventId:'e',modificatLa:'2'}],[{id:'a',eventId:'e',state:'bilateral'}],true).label"),'Semnături neverificate');
+ assert.equal(e("invoiceDocumentState({invoiceSent:''},[{numar:'123',dataFactura:'2026-12-03'}],true).label"),'Emisă · transmitere neînregistrată');
+ assert.equal(e("paymentDocumentState({contract:10000,received:0},true).label"),'Încasare neconfirmată');
+ assert.equal(e("paymentDocumentState({contract:10000,received:10000},true).label"),'Încasat integral');
+ assert.equal(e("programDocumentState({id:'a',data:'2026-12-13',start:'18:00',sfarsit:'20:00',rentalStart:'10:00',rentalEnd:'22:00',status:'Confirmat',spatiu:'Sala mare'},[{id:'b',data:'2026-12-13',start:'08:00',sfarsit:'12:30',status:'Confirmat',spatiu:'Sala mare'}]).conflicts.length"),1);
  const doc=await e("demoApi('contract_upload',{eventId:'DE1',filename:'Contract.pdf',base64:'JVBERg=='})");assert(doc.ok);
  const auto=await e(`demoApi('contract_analyze',{eventId:'DE1',id:'${doc.row.id}',consent:true})`);assert(auto.automatic.createdCount>0);assert.equal(auto.operationalPlan.length,0);
  const count=e("demoData.tasks.length");const repeat=await e(`demoApi('contract_analyze',{eventId:'DE1',id:'${doc.row.id}',consent:true})`);assert.equal(repeat.automatic.createdCount,0);assert.equal(e("demoData.tasks.length"),count);

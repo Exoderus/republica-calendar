@@ -121,6 +121,14 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  assert.equal(await page.evaluate(()=>S.data.events.find(x=>x.id==='DE1').valoare),10000);
  await page.locator('#dClose').click();await page.locator('[data-fin-event="DE1"]').click();
 
+ // Verify each signature state is stored against the PDF, not the event or bank ledger.
+ const beforeSignature=await page.evaluate(()=>JSON.stringify({events:S.data.events,ledger:S.data.financialLedger}));
+ await page.locator('[data-signature-edit]').click();
+ await page.locator('#signatureStateSelect').selectOption('bilateral');
+ await page.locator('#signatureNote').fill('Verificare vizuală p. 5');
+ await page.locator('#signatureSave').click();await page.locator('[data-signature-edit]').waitFor();
+ assert.match(await page.locator('#sheet').innerText(),/Semnături bilaterale verificate/);
+ assert.equal(await page.evaluate(()=>JSON.stringify({events:S.data.events,ledger:S.data.financialLedger})),beforeSignature);
  const beforeInvoice=await page.evaluate(()=>JSON.stringify({events:S.data.events,ledger:S.data.financialLedger}));
  await page.locator('#uploadInvoice').click();await page.locator('#invoiceFile').setInputFiles({name:'Factura-test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')});await page.locator('#invoiceUploadSave').click();
  await page.locator('#invoiceAi').waitFor();page.once('dialog',d=>d.accept());await page.locator('#invoiceAi').click();await page.locator('#invoiceUseFacts').waitFor();

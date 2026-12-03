@@ -91,3 +91,41 @@ function invoiceDeadline(e){
  while(left){d.setUTCDate(d.getUTCDate()+1);if(unit==='calendaristice'||![0,6].includes(d.getUTCDay()))left--;}
  return {date:d.toISOString().slice(0,10),estimated:unit==='lucratoare'};
 }
+
+
+// Four independent states. Never infer signature, transmission or receipt from a filename or event status.
+const SIGNATURE_LABELS={unverified:'Semnături neverificate',unsigned:'Nesemnat',unilateral:'Semnat unilateral',bilateral:'Semnături bilaterale verificate'};
+function signatureState(doc,rows){return rows.find(x=>x.id===doc.id&&x.eventId===doc.eventId)?.state||'unverified';}
+function contractDocumentState(docs,rows,ready){
+ if(ready===false)return {label:'Registru indisponibil',tone:'amber'};
+ if(!docs.length)return {label:'Contract PDF lipsă',tone:'amber'};
+ const latest=docs.slice().sort((a,b)=>String(b.modificatLa||'').localeCompare(String(a.modificatLa||''))||String(b.id).localeCompare(String(a.id)))[0];
+ const state=signatureState(latest,rows);
+ return {label:SIGNATURE_LABELS[state]||SIGNATURE_LABELS.unverified,tone:state==='bilateral'?'green':'amber',latest};
+}
+function invoiceDocumentState(e,docs,ready){
+ if(ready===false)return {label:'Registru indisponibil',tone:'amber'};
+ if(e.invoiceSent)return {label:docs.length?'Transmisă (contract)':'Transmisă · PDF lipsă',tone:docs.length?'green':'amber'};
+ if(!docs.length)return {label:'Factură PDF lipsă',tone:'amber'};
+ if(docs.every(x=>x.numar&&actualDate(x.dataFactura)))return {label:'Emisă · transmitere neînregistrată',tone:'blue'};
+ return {label:'PDF încărcat · date de verificat',tone:'amber'};
+}
+function paymentDocumentState(r,ready){
+ if(!ready)return {label:'Registru indisponibil',tone:'amber'};
+ if(!r.received)return r.contract===0?{label:'Contract zero · fără încasare',tone:'neutral'}:{label:'Încasare neconfirmată',tone:'amber'};
+ if(r.contract===null)return {label:'Încasare fără valoare contractuală',tone:'amber'};
+ if(r.received>r.contract)return {label:'Încasat peste contract',tone:'amber'};
+ return r.received===r.contract?{label:'Încasat integral',tone:'green'}:{label:'Încasat parțial',tone:'blue'};
+}
+function programDocumentState(e,events){
+ if(e.arhivat==='DA')return {label:'Arhivat',tone:'neutral',conflicts:[]};
+ if(e.status==='Anulat')return {label:'Anulat',tone:'neutral',conflicts:[]};
+ if(holdExpired(e))return {label:'HOLD expirat',tone:'amber',conflicts:[]};
+ const root=x=>x.sharedContractId||x.id;
+ const clashes=events.filter(o=>o.id!==e.id&&o.arhivat!=='DA'&&o.status!=='Anulat'&&!holdExpired(o)&&actualDate(o.data)&&actualDate(e.data)&&actualTime(o.start)&&actualTime(e.start)&&(e.spatiu===o.spatiu||[e.spatiu,o.spatiu].includes('Toată locația'))).filter(o=>{
+  const shared=root(e)===root(o)&&e.data===o.data&&e.spatiu===o.spatiu;
+  const [a,b]=eventInterval(e,shared),[c,d]=eventInterval(o,shared);
+  return a<d&&c<b;
+ });
+ return {label:(e.status||'Stare necompletată')+(clashes.length?' · posibilă suprapunere':''),tone:clashes.length?'red':e.status==='Confirmat'?'green':'amber',conflicts:clashes};
+}
