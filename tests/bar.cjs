@@ -27,6 +27,18 @@ test('only assigned authenticated person can confirm; stale revisions rejected; 
  ev("USER_={name:'Mara',email:'mara@example.test',manager:false}");assert.ok(ev("barChange_({id:fixtureBar[0].id,revision:'old',status:'accepted'},false).error"));assert.equal(ev("barChange_({id:fixtureBar[0].id,revision:fixtureBar[0].revision,status:'declined'},false).ok"),true);assert.equal(ev('fixtureBar[0].status'),'declined');assert.ok(ev("barSave_({row:absence}).error"));assert.equal(ev('actionAllowed_(USER_,"bar_save")'),false);
 });
 test('cancel is soft, and registered rows never expose actor metadata',()=>{ev("USER_={name:'Mihai',manager:true}");assert.equal(ev("barChange_({id:fixtureBar[1].id,revision:fixtureBar[1].revision},true).ok"),true);assert.equal(ev('fixtureBar.length'),2);assert.equal(ev('barSnapshot_().rows.length'),1);assert.equal(ev('"createdBy" in barSnapshot_().rows[0]'),false);});
+test('multiple helpers and Alina saved together with separate revisions and confirmation; conflicts reject entire batch',()=>{
+ ev("var many={kind:'support',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'17:00',end:'19:00',covers:['Mara','Matei Jr','Alina'],confirmed:true}");
+ assert.equal(ev('barSave_({row:many}).ok'),true);
+ assert.equal(ev("fixtureBar.slice(-3).map(r=>r.cover).join(',')"),'Mara,Matei Jr,Alina');
+ assert.equal(ev("fixtureBar.slice(-3).every(r=>r.status==='accepted')"),true);
+ assert.equal(ev("new Set(fixtureBar.slice(-3).map(r=>r.id)).size"),3);
+ const before=ev('fixtureBar.length');
+ assert.ok(ev("barSave_({row:{...many,covers:['Raluca','Mara']}}).error"));assert.equal(ev('fixtureBar.length'),before);
+ assert.ok(ev("barSave_({row:{...many,covers:['Alina','Alina']}}).error"));assert.equal(ev('fixtureBar.length'),before);
+ assert.ok(ev("barSave_({row:{...many,covers:['Veronica','Raluca']}}).error"));assert.equal(ev('fixtureBar.length'),before);
+ assert.equal(ev('modifiedSheets.every(s=>s===BAR_SHEET)'),true);
+});
 test('uninstalled registry fails closed without breaking existing API',()=>{ev('barReady_=()=>false');assert.equal(ev('barSnapshot_().ready'),false);assert.equal(ev('barSnapshot_().rows.length'),0);});
 const ui=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,renderHome(){},renderTasks(){},openDetail(){}});
 vm.runInContext(fs.readFileSync('assets/bar.js','utf8'),ui);
