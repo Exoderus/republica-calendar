@@ -85,6 +85,18 @@ const e=s=>vm.runInContext(s,ctx);
  assert(e("contractPreselect({field:'contractDate',value:'2026-11-19',evidence:'19.11.2026'},{},false)"));
  assert(!e("contractPreselect({field:'contractDate',value:'2026-11-19',evidence:'19.11.2026'},{contractDate:'2026-11-20'},false)"));
  assert(!e("contractPreselect({field:'valoare',value:'10000',evidence:'10 000 lei'},{},true)"));
+ assert(e("contractPreselect({field:'valoare',value:'10000',evidence:'Prețul Contractului este de 10 000 RON'},{},true)"));
+ assert(!e("contractPreselect({field:'valoare',value:'10000',evidence:'Prețul Contractului este de 100 000 RON'},{},true)"));
+ assert(!e("contractPreselect({field:'valoare',value:'10000',evidence:'Prețul Contractului este de 10 000 RON plus TVA'},{},true)"));
+ assert(!e("contractPreselect({field:'valoare',value:'10000',evidence:'Prețul Contractului este de 10 000 RON'},{valoare:8000},true)"));
+ const finHelpers=fs.readFileSync('assets/operations.js','utf8').split('function financeSum(')[1].split('function financeStatus(')[0];
+ vm.runInContext('function financeSum('+finHelpers,ctx);
+ assert.equal(e("financeSum([{e:{},contract:null,balance:null,received:1000000}]).contract"),null);
+ assert.equal(e("financeSum([{e:{},contract:null,balance:null,received:1000000}]).balance"),null);
+ assert.equal(e("financeSum([{e:{},contract:null,balance:null,received:1000000}]).unknownReceived"),1);
+ assert.equal(e("financeSum([{e:{},contract:0,balance:0,received:0}]).contract"),0);
+ assert.equal(e("financeSum([{e:{},contract:1000000,balance:0,received:1000000},{e:{},contract:null,balance:null,received:0}]).missing"),1);
+
  assert(!e("contractPreselect({field:'start',value:'18:30',evidence:'18:30'},{},true)"));
  assert(e("contractPreselect({field:'rentalStart',value:'17:00',evidence:'Închiriere'},{},true)"));
  assert(!e("contractPreselect({field:'rentalStart',value:'17:00',evidence:'Închiriere'},{},false)"));
