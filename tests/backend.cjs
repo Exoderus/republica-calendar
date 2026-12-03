@@ -187,6 +187,16 @@ test('commission on net profit requires three explicit valid deductions, full re
  ev("var netRows=[{eventId:'f',tip:'Încasare',suma:10000},{eventId:'f',tip:'Costuri eveniment',suma:2000},{eventId:'f',tip:'RADEF',suma:1000},{eventId:'f',tip:'Taxe',suma:0}]");
  assert.equal(ev("financeTotals_(finEvent,netRows).netProfit"),700000);
  assert.equal(ev("financeTotals_(finEvent,netRows).eligible"),140000);
+ assert.equal(ev("financeTotals_({...finEvent,commissionRate:'25'},netRows).eligible"),175000);
+ assert.equal(ev("financeTotals_({...finEvent,commissionRate:'20'},netRows).eligible"),140000);
+ assert.equal(ev("financeTotals_({...finEvent,commissionRate:'30'},netRows).pending"),true);
+ assert.equal(ev("financeTotals_({...finEvent,commissionRate:'30'},netRows).eligible"),0);
+ assert.equal(ev("financeTotals_({...finEvent,commissionRate:'25'},netRows.concat({eventId:'f',tip:'Comision decontat',suma:1400})).due"),35000);
+ assert.equal(ev("financeTotals_({...finEvent,commissionRate:'25',sharedContractId:'parent'},netRows).eligible"),0);
+ assert.equal(ev("actionAllowed_({manager:true,finance:true,financeWrite:true},'finance_rate')"),true);
+ assert.equal(ev("actionAllowed_({accounting:true,finance:true,financeWrite:true},'finance_rate')"),false);
+ assert.equal(ev("clean_({commissionRate:'25'}).commissionRate"),undefined);
+
  assert.equal(ev("financeTotals_({...finEvent,adusDe:' IOANA '},netRows).eligible"),140000);
  assert.equal(ev("financeTotals_({...finEvent,adusDe:'Ioana / Mara'},netRows).eligible"),0);
  assert.equal(ev("financeTotals_({...finEvent,sharedContractId:'parent'},netRows).eligible"),0);

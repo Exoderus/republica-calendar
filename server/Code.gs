@@ -33,7 +33,7 @@ const COLS = ['id', 'titlu', 'tip', 'spatiu', 'data', 'start', 'sfarsit', 'monta
   'tehnic', 'bar', 'note', 'creatDe', 'creatLa', 'modificatDe', 'modificatLa', 'arhivat', 'optiunePana',
   'module', 'barInterval', 'pachetBar', 'bilPlatforma', 'bilLink', 'capacitate', 'bilVandute', 'spectatoriReali', 'consumBar', 'feedback',
   'deschide', 'inchide', 'echipOrg', 'configurare', 'contactTehnic', 'acces', 'proba', 'montajData',
-  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride', 'contractRef', 'contractDate'];
+  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride', 'contractRef', 'contractDate', 'commissionRate'];
 
 const LABELS = {
   titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
@@ -80,6 +80,7 @@ function doPost(e) {
     if (req.action === 'downloads_list') return json_(downloadsList_());
     if (req.action === 'downloads_get') return json_(downloadsGet_(req.id));
     if (req.action === 'finance_add') return json_(financeAdd_(req.row));
+    if (req.action === 'finance_rate') return json_(financeRate_(req.eventId,req.expectedModified,req.rate));
     if (req.action === 'finance_invoice') return json_(financeInvoice_(req.eventId,req.expectedModified,req.sent,req.due));
     if (req.action === 'finance_void') return json_(financeVoid_(req.id,req.reason));
     if (req.action === 'save') return json_(saveEvent(req.event || {}, req.opts || {}));
@@ -159,7 +160,7 @@ function getData() {
     events.forEach(e => delete e._row);
     return redactData_({
       version: 2, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
-      ...(USER_.finance ? {financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
+      ...(USER_.finance ? {commissionRates:true, financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       ...(USER_.manager ? {cinemaSync:eventbookSyncSummary_()} : {}),
       taskWritableOwners: team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name),
