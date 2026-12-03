@@ -82,6 +82,10 @@ function doPost(e) {
     if (req.action === 'finance_add') return json_(financeAdd_(req.row));
     if (req.action === 'finance_rate') return json_(financeRate_(req.eventId,req.expectedModified,req.rate));
     if (req.action === 'finance_invoice') return json_(financeInvoice_(req.eventId,req.expectedModified,req.sent,req.due));
+    if (req.action === 'invoice_upload') return json_(invoiceUpload_(req.eventId,req.filename,req.base64));
+    if (req.action === 'invoice_get') return json_(invoiceGet_(req.eventId,req.id));
+    if (req.action === 'invoice_save') return json_(invoiceSave_(req.eventId,req.id,req.expectedModified,req.fields));
+    if (req.action === 'invoice_analyze') return json_(invoiceAnalyze_(req.eventId,req.id,req.consent));
     if (req.action === 'finance_void') return json_(financeVoid_(req.id,req.reason));
     if (req.action === 'save') return json_(saveEvent(req.event || {}, req.opts || {}));
     if (req.action === 'production_save') return json_(saveEntity_('Productii', PRODUCTION_COLS, [], req.row));
@@ -160,7 +164,7 @@ function getData() {
     events.forEach(e => delete e._row);
     return redactData_({
       version: 2, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
-      ...(USER_.finance ? {commissionRates:true, financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
+      ...(USER_.finance ? {commissionRates:true, ...invoiceSnapshot_(), financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       ...(USER_.manager ? {cinemaSync:eventbookSyncSummary_()} : {}),
       taskWritableOwners: team_().filter(p=>p.role!=='Contabilitate').map(p=>p.name),
