@@ -54,7 +54,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('#agendaProductions').click();
  assert.match(await page.locator('#view h1').innerText(),/Reprezentații grupate/);
  assert.equal(await page.locator('.tab[data-view="agenda"]').getAttribute('aria-current'),'page');
- await page.locator('[data-event="DE1"]').click();
+ await page.locator('#view [data-event="DE1"]').click();
  await page.locator('.production-detail [data-event="DE2"]').click();
  assert.match(await page.locator('#sheet').innerText(),/show 2/);
  await page.locator('#groupTasks').click();
