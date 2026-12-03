@@ -47,6 +47,24 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  };
  await verifyPair('.ops-card');
  await page.locator('[data-view="agenda"]').click();await verifyPair('.ops-card');
+ // Grouping lives in Agenda, not the primary nav; navigating does not edit data.
+ const beforeGrouping=await page.evaluate(()=>JSON.stringify([S.data.events,S.data.tasks,S.data.productions,S.data.documents,S.data.financialLedger]));
+ assert.equal(await page.locator('.tabs [data-view="productii"]').count(),0);
+ assert.match(await page.locator('.ops-card[data-id="DE1"]').innerText(),/2 reprezentații/);
+ await page.locator('#agendaProductions').click();
+ assert.match(await page.locator('#view h1').innerText(),/Reprezentații grupate/);
+ assert.equal(await page.locator('.tab[data-view="agenda"]').getAttribute('aria-current'),'page');
+ await page.locator('#view [data-event="DE1"]').click();
+ await page.locator('.production-detail [data-event="DE2"]').click();
+ assert.match(await page.locator('#sheet').innerText(),/show 2/);
+ await page.locator('#groupTasks').click();
+ assert.equal(await page.locator('.section-tabs [data-section="Sarcini"]').getAttribute('aria-selected'),'true');
+ await page.locator('.section-tabs [data-section="Rezumat"]').click();
+ await page.locator('#dClose').click();
+ await page.locator('#backAgenda').click();
+ assert(await page.locator('#agendaProductions').isVisible());
+ assert.equal(await page.evaluate(()=>JSON.stringify([S.data.events,S.data.tasks,S.data.productions,S.data.documents,S.data.financialLedger])),beforeGrouping);
+
  await page.locator('[data-view="sapt"]').click();await verifyPair('.wb');
  await page.getByText('Planificare orară',{exact:true}).click();
  await page.locator('[data-tlday="2026-12-04"]').click();
@@ -63,7 +81,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('[data-view="cinema"]').click();
  assert.equal(await bg(page.locator('.cinema-row').filter({hasText:'Film vizual'})),filmColor);
  await page.evaluate(()=>{S.data.events=S.data.events.filter(e=>e.id!=='VIS_FILM');S.selDay=null;render();});
- for(const view of ['agenda','sapt','luna','cinema','sarcini','productii','resurse','publicare','management']){
+ for(const view of ['agenda','sapt','luna','cinema','sarcini','resurse','publicare','management']){
   await page.locator('button[data-view="'+view+'"]').click(); console.log('view',view,await page.locator('#view').innerText().then(s=>s.slice(0,100)));
  }
  await page.locator('[data-view="ai"]').click();

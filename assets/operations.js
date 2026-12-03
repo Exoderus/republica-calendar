@@ -1,6 +1,6 @@
 /* Republica Operations V2 — views and interactions.
    Legacy calendar, brief and event model retained; V2 controls are additive. */
-const OLD = {render,openForm,openDetail,renderWeek,bindDossier,renderHome,renderTasks,readiness,cardHtml};
+const OLD = {render,openForm,openDetail,renderWeek,bindDossier,renderHome,renderTasks,renderAgenda,readiness,cardHtml};
 const STATES=['De făcut','În lucru','Așteaptă','Blocat','Gata','Nu se aplică','Anulată'];
 const PRIORITIES=['Critică','Ridicată','Normală','Scăzută'];
 const v2={scope:'mine',taskView:'list',taskSearch:'',taskOwner:'',taskModule:'',taskFilter:'active',taskPeriod:'all',taskKind:'all',taskGroup:'event',resourceDay:null,detailTab:'Rezumat',formTab:'Rezervare',timeline:false};
@@ -13,6 +13,18 @@ const canTask=()=>!S.data.user.readonly&&!S.data.user.accounting;
 const isCinema=e=>e.spatiu==='Sala mare'&&isFilmEvent(e);
 const sharedTask=t=>{const owner=String(t.responsabil||'').trim();return !owner||owner==='Omul de tură'||(Array.isArray(S.data.taskWritableOwners)&&!S.data.taskWritableOwners.includes(owner));};
 const ownerOptions=(v)=>opts(S.data.lists.responsabili,v,'—');
+const canSeeProductions=()=>!S.data.user.taskOnly&&!S.data.user.accounting;
+function productionShows(id){return id?activeEvents().filter(e=>e.productionId===id).sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start)):[];}
+function productionCountLabel(e){const n=productionShows(e.productionId).length;return n>1?n+' reprezentații':n===1?'Producție comună':'';}
+renderAgenda=function(){
+ OLD.renderAgenda();
+ if(!canSeeProductions())return;
+ const root=$('view').querySelector('.narrow');
+ if(!root)return;
+ const count=(S.data.productions||[]).length;
+ root.insertAdjacentHTML('afterbegin','<div class="agenda-secondary"><button class="btn sec" id="agendaProductions">Reprezentații grupate'+(count?' · '+count:'')+'</button></div>');
+ $('agendaProductions').onclick=()=>setView('productii');
+};
 function productionOptions(v){return '<option value="">Fără producție</option>'+(S.data.productions||[]).map(p=>`<option value="${esc(p.id)}" ${p.id===v?'selected':''}>${esc(p.titlu)}</option>`).join('');}
 const dropdown=(list,val)=>opts(list,val);
 const action=(id,label,style='sec')=>`<button class="btn ${style}" id="${id}">${label}</button>`;
@@ -32,7 +44,7 @@ cardHtml=function(e){
  if(e._montaj)return OLD.cardHtml(e);
  const p=progress(e),r=readiness(e),open=r.list.filter(t=>t.stare!=='Gata');
  const next=open.find(t=>!t.dependsOn||!blockers(t,S.data.tasks).length)||open[0];
- return `<article tabindex="0" role="button" class="card ops-card ${isFilmEvent(e)?'film-event':''} ${e.status==='Anulat'?'cancel':''}" data-id="${esc(e.id)}"><div class="bar" style="background:${esc(colorOf(e.spatiu))}"></div><div class="ops-time"><b>${esc(e.start||'—')}</b><span>${esc(e.sfarsit||'')}</span></div><div class="body"><div class="event-top"><span class="event-space">${esc(e.spatiu)}</span>${statusBadge(e)}</div><div class="title">${esc(shown(e.titlu))}</div><div class="meta">${esc([e.tip,e.responsabil||'Fără responsabil',e.productionId?'Producție comună':''].filter(Boolean).join(' · '))}</div>${next?'<div class="next-action"><b>Următorul pas:</b> '+esc(shown(next.sarcina))+'</div>':''}</div><div class="event-progress">${readyBadge(e)}${p.total?'<div class="progress-label">'+p.done+'/'+p.total+' sarcini'+(p.late?' · '+p.late+' întârziate':'')+'</div>'+meter(p.done,p.total):'<span class="hint">Fără sarcini</span>'}</div></article>`;
+ return `<article tabindex="0" role="button" class="card ops-card ${isFilmEvent(e)?'film-event':''} ${e.status==='Anulat'?'cancel':''}" data-id="${esc(e.id)}"><div class="bar" style="background:${esc(colorOf(e.spatiu))}"></div><div class="ops-time"><b>${esc(e.start||'—')}</b><span>${esc(e.sfarsit||'')}</span></div><div class="body"><div class="event-top"><span class="event-space">${esc(e.spatiu)}</span>${statusBadge(e)}</div><div class="title">${esc(shown(e.titlu))}</div><div class="meta">${esc([e.tip,e.responsabil||'Fără responsabil',productionCountLabel(e)].filter(Boolean).join(' · '))}</div>${next?'<div class="next-action"><b>Următorul pas:</b> '+esc(shown(next.sarcina))+'</div>':''}</div><div class="event-progress">${readyBadge(e)}${p.total?'<div class="progress-label">'+p.done+'/'+p.total+' sarcini'+(p.late?' · '+p.late+' întârziate':'')+'</div>'+meter(p.done,p.total):'<span class="hint">Fără sarcini</span>'}</div></article>`;
 };
 bindCards=function(root){root.querySelectorAll('.card[data-id]').forEach(c=>{c.onclick=()=>openDetail(c.dataset.id);c.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openDetail(c.dataset.id);}};});};
 render=function(){
@@ -50,7 +62,8 @@ render=function(){
  document.body.classList.toggle('manager',!!S.data.user.manager);
  document.body.classList.toggle('view-ai',S.view==='ai');
  $('aiQuick').hidden=S.view==='ai'||!!S.data.user.accounting;$('aiQuick').onclick=()=>setView('ai');
- document.querySelectorAll('.tab').forEach(t=>{t.classList.toggle('on',t.dataset.view===S.view);t.setAttribute('aria-current',t.dataset.view===S.view?'page':'false');});
+ const navView=S.view==='productii'?'agenda':S.view;
+ document.querySelectorAll('.tab').forEach(t=>{t.classList.toggle('on',t.dataset.view===navView);t.setAttribute('aria-current',t.dataset.view===navView?'page':'false');});
  $('who').textContent=S.data.user.name+' · '+(S.data.user.readonly?'Doar citire':S.data.user.role||'Echipă');
  const standard=['agenda','sapt','luna'].includes(S.view);
  $('filters').style.display=standard?'':'none';$('q').style.display=S.view==='agenda'?'':'none';
@@ -230,8 +243,18 @@ openDetail=function(id){
  }
  OLD.openDetail(id);const root=$('sheet'),nodes=[...root.children],title=nodes[0],actions=root.querySelector(':scope > .actions');
  const groups={Rezumat:[],Sarcini:[],Tehnic:[],Documente:[],Resurse:[],Comunicare:[],Financiar:[],Activitate:[]};
- const header=document.createElement('div');header.className='detail-overview';const p=progress(e);header.innerHTML=`<div class="detail-chips">${statusBadge(e)}${readyBadge(e)}${e.productionId?cap('Producție comună','blue'):''}</div><div class="progress-label">${p.done}/${p.total} sarcini · ${p.late} întârziate · ${p.blocked} blocate</div>${meter(p.done,p.total)}`;title.after(header);header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('eventAi','✦ Discută cu AI')+'</div>');$('eventAi').onclick=()=>{closeSheet();openAi('risk',id);};if(contractCanWrite())header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('quickContract','📎 Încarcă contract PDF','sec')+'</div>');
+ const header=document.createElement('div');header.className='detail-overview';const p=progress(e);header.innerHTML=`<div class="detail-chips">${statusBadge(e)}${readyBadge(e)}${e.productionId?cap(productionCountLabel(e)||'Producție comună','blue'):''}</div><div class="progress-label">${p.done}/${p.total} sarcini · ${p.late} întârziate · ${p.blocked} blocate</div>${meter(p.done,p.total)}`;title.after(header);header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('eventAi','✦ Discută cu AI')+'</div>');$('eventAi').onclick=()=>{closeSheet();openAi('risk',id);};if(contractCanWrite())header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('quickContract','📎 Încarcă contract PDF','sec')+'</div>');
  nodes.forEach(n=>{if(n===title||n===actions)return;const text=n.querySelector('h4')?.textContent||'';const tab=/^Sarcini|Necesar logistic/.test(text)?'Sarcini':/^Montaj|Rider/.test(text)?'Tehnic':/^Program public/.test(text)?'Comunicare':/^Rezultat/.test(text)?'Financiar':n.classList.contains('stamp')?'Activitate':'Rezumat';groups[tab].push(n);});
+ if(e.productionId&&canSeeProductions()){
+  const production=(S.data.productions||[]).find(p=>p.id===e.productionId);
+  const related=productionShows(e.productionId),shared=S.data.tasks.filter(t=>t.productionId===e.productionId&&t.stare!=='Anulată');
+  const group=document.createElement('div');group.className='suggested production-detail';
+  group.innerHTML='<h4>Reprezentații grupate</h4><b>'+esc(production?.titlu||'Producție comună')+'</b><p>'+esc(related.length+' reprezentații · '+shared.filter(t=>['Gata','Nu se aplică'].includes(t.stare)).length+'/'+shared.length+' sarcini comune rezolvate')+'</p>'+
+    related.map(other=>other.id===e.id?'<div class="entity-row"><span><b>'+esc(shortDay(other.data)+' · '+other.start)+'</b><small>Reprezentația curentă</small></span>'+readyBadge(other)+'</div>':'<button class="entity-row" data-event="'+esc(other.id)+'"><span><b>'+esc(shortDay(other.data)+' · '+other.start)+'</b><small>'+esc(other.titlu)+'</small></span>'+readyBadge(other)+'</button>').join('')+
+    (shared.length?'<details><summary>Sarcini comune · '+shared.length+'</summary>'+shared.map(t=>'<div class="entity-row"><span><b>'+esc(shown(t.sarcina))+'</b><small>'+esc((t.responsabil||'Neatribuit')+' · '+due(t))+'</small></span>'+cap(taskState(t,S.data.tasks),stateClass(taskState(t,S.data.tasks)))+'</div>').join('')+'</details>':'')+
+    '<div class="actions">'+action('groupTasks','Deschide sarcinile')+action('groupDocs','Documente')+(S.data.user.finance?action('groupFinance','Contract / încasări'):'')+action('groupAll','Gestionează grupările')+'</div>';
+  groups.Rezumat.unshift(group);
+ }
  const docs=document.createElement('div');docs.innerHTML=documentHtml(e);groups.Documente.push(docs);
  const reserves=document.createElement('div');const ownReservations=(S.data.reservations||[]).filter(r=>r.eventId===id);reserves.innerHTML=(ownReservations.some(r=>r.stare==='Rezervat'&&(r.start.slice(0,10)>e.data||r.end.slice(0,10)<e.data))?'<div class="dependency">Verifică rezervările: unele intervale nu mai includ ziua evenimentului.</div>':'')+reservationHtml(ownReservations)+(canWrite()?action('eventReserve','+ Rezervă resursă','pri'):'');groups.Resurse.push(reserves);
  const hist=document.createElement('div');hist.innerHTML=isManager()?action('eventHistory','Încarcă jurnalul')+'<div id="historyRows"></div>':'';groups.Activitate.push(hist);
@@ -240,6 +263,14 @@ openDetail=function(id){
  if(e.rentalStart&&e.rentalEnd){const window=document.createElement('div');window.className='suggested';window.innerHTML='<b>Ocupare contractuală:</b> '+esc(e.rentalStart+'–'+e.rentalEnd)+' · distinctă de orarul spectacolului';groups.Rezumat.unshift(window);}
  if(S.data.user.finance){const section=document.createElement('div');section.innerHTML=action('eventFinance',e.sharedContractId?'Deschide contractul comun / încasări':'Registru încasări și comision','pri');groups.Financiar.unshift(section);}
  formTabs(root,Object.entries(groups).filter(([k])=>k!=='Financiar'||S.data.user.finance),v2.detailTab);
+ if($('groupAll')){
+  const selectTab=tab=>root.querySelector('.section-tabs button[data-section="'+tab+'"]')?.click();
+  $('groupTasks').onclick=()=>selectTab('Sarcini');
+  $('groupDocs').onclick=()=>selectTab('Documente');
+  if($('groupFinance'))$('groupFinance').onclick=()=>openFinanceEvent(e.id);
+  $('groupAll').onclick=()=>{closeSheet();setView('productii');};
+  bindNav(root.querySelector('.production-detail'));
+ }
  root.querySelectorAll('.section-tabs button').forEach(b=>b.addEventListener('click',()=>v2.detailTab=b.dataset.section));if(actions){root.appendChild(actions);actions.classList.add('sticky-actions');}
  if(!isManager()&&$('dArch'))$('dArch').hidden=true;
  if(!canWrite()){['dEdit','dDup','dArch','taskAddBtn','modsEdit','riderAddBtn'].forEach(k=>{if($(k))$(k).hidden=true;});root.querySelectorAll('[data-rid],#modsView').forEach(el=>{el.onclick=null;});}
@@ -259,7 +290,7 @@ function documentHtml(e){
 }
 function openDoc(e){openSheet(`<h3>Asociază document</h3><label>Tip</label><select id="docType">${dropdown(S.data.user.finance?['Contract','Financiar','Rider','Comunicare','Raport','Altele']:['Rider','Comunicare','Raport','Altele'],'Rider')}</select><label>Denumire *</label><input id="docTitle"><label>Link HTTPS Google Drive / document *</label><input id="docUrl" type="url"><label class="dep-choice"><input id="docShared" type="checkbox" ${e.productionId?'':'disabled'}>Comun pentru producție</label><div class="actions">${action('docSave','Salvează','pri')}${action('docCancel','Renunță')}</div>`);$('docCancel').onclick=()=>openDetail(e.id);$('docSave').onclick=()=>perform('document_save',{row:{eventId:e.id,productionId:$('docShared').checked?e.productionId:'',tip:$('docType').value,titlu:$('docTitle').value,url:$('docUrl').value}},r=>{mergeById(S.data.documents,[r.row]);v2.detailTab='Documente';openDetail(e.id);});}
 function renderProductions(){
- const ps=S.data.productions||[];$('view').innerHTML=panelHeader('Producții','Contracte, rider și promovare comune pentru mai multe reprezentații.',isManager()?action('newProduction','+ Producție','pri'):'')+`<div class="production-grid">${ps.length?ps.map(p=>{const ev=activeEvents().filter(e=>e.productionId===p.id),tasks=S.data.tasks.filter(t=>t.productionId===p.id&&t.stare!=='Anulată');return `<section class="ops-panel"><div class="panel-top"><div><div class="eyebrow">PRODUCȚIE</div><h2>${esc(p.titlu)}</h2><p>${esc(p.responsabil||'Neatribuit')} · ${ev.length} reprezentații</p></div>${isManager()?'<button class="mini" data-prod-edit="'+esc(p.id)+'">Editează</button>':''}</div><p>${esc(p.note||'')}</p><div class="progress-label">${tasks.filter(t=>t.stare==='Gata').length}/${tasks.length} sarcini comune</div>${meter(tasks.filter(t=>t.stare==='Gata').length,tasks.length)}<div class="show-list">${ev.map(e=>`<button class="entity-row" data-event="${esc(e.id)}"><span><b>${esc(shortDay(e.data))} · ${esc(e.start)}</b><small>${esc(e.titlu)}</small></span>${readyBadge(e)}</button>`).join('')||blank('Adaugă o reprezentație.')}</div>${canWrite()?'<button class="btn sec" data-prod-add="'+esc(p.id)+'">+ Reprezentație</button>':''}</section>`;}).join(''):blank('Nicio producție.')}</div>`;bindNav($('view'));if($('newProduction'))$('newProduction').onclick=()=>openProduction();$('view').querySelectorAll('[data-prod-edit]').forEach(b=>b.onclick=()=>openProduction(ps.find(p=>p.id===b.dataset.prodEdit)));$('view').querySelectorAll('[data-prod-add]').forEach(b=>b.onclick=()=>openForm(null,{productionId:b.dataset.prodAdd}));
+ const ps=S.data.productions||[];$('view').innerHTML=panelHeader('Reprezentații grupate','Contracte, rider și promovare comune pentru mai multe reprezentații.',action('backAgenda','Înapoi la agendă')+(isManager()?action('newProduction','+ Producție','pri'):''))+`<div class="production-grid">${ps.length?ps.map(p=>{const ev=productionShows(p.id),tasks=S.data.tasks.filter(t=>t.productionId===p.id&&t.stare!=='Anulată');return `<section class="ops-panel"><div class="panel-top"><div><div class="eyebrow">PRODUCȚIE</div><h2>${esc(p.titlu)}</h2><p>${esc(p.responsabil||'Neatribuit')} · ${ev.length} reprezentații</p></div>${isManager()?'<button class="mini" data-prod-edit="'+esc(p.id)+'">Editează</button>':''}</div><div class="progress-label">${tasks.filter(t=>t.stare==='Gata').length}/${tasks.length} sarcini comune</div>${meter(tasks.filter(t=>t.stare==='Gata').length,tasks.length)}<div class="show-list">${ev.map(e=>`<button class="entity-row" data-event="${esc(e.id)}"><span><b>${esc(shortDay(e.data))} · ${esc(e.start)}</b><small>${esc(e.titlu)}</small></span>${readyBadge(e)}</button>`).join('')||blank('Adaugă o reprezentație.')}</div>${canWrite()?'<button class="btn sec" data-prod-add="'+esc(p.id)+'">+ Reprezentație</button>':''}</section>`;}).join(''):blank('Nicio producție.')}</div>`;bindNav($('view'));$('backAgenda').onclick=()=>setView('agenda');if($('newProduction'))$('newProduction').onclick=()=>openProduction();$('view').querySelectorAll('[data-prod-edit]').forEach(b=>b.onclick=()=>openProduction(ps.find(p=>p.id===b.dataset.prodEdit)));$('view').querySelectorAll('[data-prod-add]').forEach(b=>b.onclick=()=>openForm(null,{productionId:b.dataset.prodAdd}));
 }
 function openProduction(p={}){openSheet(`<h3>${p.id?'Editează':'Producție nouă'}</h3><label>Titlu *</label><input id="prTitle" value="${esc(p.titlu||'')}"><label>Responsabil</label><select id="prOwner">${ownerOptions(p.responsabil)}</select><label>Note</label><textarea id="prNote">${esc(p.note||'')}</textarea><div class="actions">${action('prSave','Salvează','pri')}${action('prCancel','Renunță')}</div>`);$('prCancel').onclick=closeSheet;$('prSave').onclick=()=>perform('production_save',{row:{id:p.id,expectedModified:p.modificatLa,titlu:$('prTitle').value,responsabil:$('prOwner').value,note:$('prNote').value}},r=>{mergeById(S.data.productions,[r.row]);closeSheet();renderProductions();});}
 function reservationHtml(rows){return rows.length?rows.map(r=>`<button class="entity-row" data-reservation="${esc(r.id)}"><span><b>${esc(S.data.resources.find(x=>x.id===r.resourceId)?.nume||'Resursă')} × ${esc(r.cantitate)}</b><small>${esc(r.start.replace('T',' '))} → ${esc(r.end.replace('T',' '))}</small></span>${cap(r.stare,r.stare==='Rezervat'?'green':'neutral')}</button>`).join(''):blank('Nicio rezervare de resurse.');}
