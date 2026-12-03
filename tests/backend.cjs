@@ -687,4 +687,24 @@ test('invoice PDF archive is scoped, duplicate-safe and writes only the invoice 
  assert(ev("invoiceUpload_('parent','x.pdf','JVBERi0=').error"));
  assert.equal(ev("invStored.length"),2);
 });
+test('contract signature review binds to a specific PDF, locks stale updates and changes no event or ledger',()=>{
+ ev(`var sigRows=[],sigWrites=[],sigDoc={id:'doc',eventId:'parent'},sigEvent={id:'parent',titlu:'Parent',status:'Confirmat'};
+ contractFile_=(event,id)=>event==='parent'&&id==='doc'?{event:sigEvent,row:sigDoc}:null;
+ signatureRead_=()=>sigRows;signatureSheet_=()=>({});
+ appendTableRows_=(name,cols,num,rows)=>{sigWrites.push(name);sigRows.push(...rows.map((x,i)=>({...x,_row:i+2})));};
+ writeTableRow_=(name,cols,num,row,o)=>{sigWrites.push(name);sigRows[row-2]={...o,_row:row};};
+ USER_={name:'Alina',finance:true,financeWrite:true,accounting:true};`);
+ assert(ev("signatureSave_({eventId:'other',id:'doc',state:'bilateral',note:'p.5'}).error"));
+ assert(ev("signatureSave_({eventId:'parent',id:'doc',state:'bilateral',note:''}).error"));
+ assert(ev("signatureSave_({eventId:'parent',id:'doc',state:'bilateral',note:'p.5'}).ok"));
+ assert.equal(ev("sigRows[0].state"),'bilateral');
+ assert(ev("signatureSave_({eventId:'parent',id:'doc',state:'unsigned',note:'p.5',expectedModified:'stale'}).error"));
+ assert.equal(ev("sigWrites.join(',')"),'SemnaturiContracte');
+ assert.equal(ev("sigEvent.status"),'Confirmat');
+ ev("USER_={name:'Projection',finance:false,taskOnly:true}");
+ assert(!ev("actionAllowed_(USER_,'contract_signature')"));
+ assert(ev("signatureSave_({eventId:'parent',id:'doc',state:'bilateral',note:'p.5'}).error"));
+ ev("USER_={name:'Read only',finance:true,financeWrite:true,readonly:true}");
+ assert(!ev("actionAllowed_(USER_,'contract_signature')"));
+});
 console.log(checks.length+' backend checks passed');
