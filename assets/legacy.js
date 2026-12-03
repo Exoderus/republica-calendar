@@ -19,11 +19,13 @@ function shortDate(s) { const d = parseIso(s); return RO_ZILE[d.getDay()].slice(
 function optState(e) {
   if (e.status !== 'Opțiune' || !e.optiunePana) return null;
   const t = S.data.now;
+  if (isHold(e)) return holdExpired(e)?'expired':Date.parse(e.optiunePana)-Date.now()<=86400000?'today':'ok';
   if (e.optiunePana < t) return 'expired';
   if (e.optiunePana === t) return 'today';
   return 'ok';
 }
 function statusBadge(e) {
+  if(isHold(e))return '<span class="badge '+(e.status==='Anulat'||holdExpired(e)?'b-exp':'b-Opțiune')+'">'+esc(e.status==='Anulat'?(Date.parse(e.optiunePana)<=Date.now()?'HOLD expirat':'HOLD anulat'):holdExpired(e)?'HOLD expirat':'HOLD până '+holdLabel(e))+'</span>';
   const st = optState(e);
   if (st === 'expired') return '<span class="badge b-exp">Opțiune expirată</span>';
   if (st === 'today') return '<span class="badge b-exp">Opțiune · expiră azi</span>';
@@ -713,7 +715,7 @@ function openDetail(id) {
   const e = S.data.events.find(x => x.id === id);
   if (!e) return;
   const rows = FIELDS.filter(([k]) => !MONTAJ_KEYS.includes(k) && !PUBLIC_KEYS.includes(k) && !(k === 'tehnic' && inchiriaza(e.echipOrg)) && e[k] !== '' && e[k] != null).map(([k, l]) => {
-    let v = (k === 'data' || k === 'optiunePana') ? longDate(e[k]) : shown(e[k]);
+    let v = k==='optiunePana'&&isHold(e)?holdLabel(e):(k === 'data' || k === 'optiunePana') ? longDate(e[k]) : shown(e[k]);
     if (MONEY.includes(k)) v = lei(e[k]);
     return `<div>${esc(l)}</div><div>${esc(v)}</div>`;
   }).join('');

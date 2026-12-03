@@ -192,6 +192,21 @@ function saveEvent(input, opts) {
     const existing = input.id ? all.find(e => e.id === input.id) : null;
     if (input.id && (!existing || existing.arhivat === 'DA')) return {error:'Evenimentul nu există.'};
     const proposed = Object.assign({}, existing || {}, input);
+    const holdRequest = opts.holdHours !== undefined;
+    if (holdRequest) {
+      if (![24,48,72].includes(opts.holdHours) || existing && !holdStamp_(existing.optiunePana) || opts.repeat) return {error:'Durată HOLD invalidă.'};
+      if (!validDate_(proposed.data) || !validTime_(proposed.start)) return {error:'Alege data și ora de început.'};
+      const until = holdDeadline_(proposed.data, proposed.start, opts.holdHours);
+      if (!until) return {error:'HOLD-ul trebuie să fie pentru o programare viitoare.'};
+      Object.assign(proposed,{titlu:String(proposed.titlu||'').trim()||'HOLD – ofertă transmisă',tip:'Închiriere sală',status:STATUS_OPTIUNE,optiunePana:until,vizibil:'Privat',aprobatPublicare:'',module:'',productionId:'',sfarsit:proposed.sfarsit||holdEnd_(proposed.start)});
+      if(proposed.sfarsit===proposed.start) return {error:'Ora finală trebuie să difere de început.'};
+    } else if (existing && holdStamp_(existing.optiunePana)) {
+      // A regular edit cannot silently change the expiry or reactivate an expired hold.
+      if (proposed.status===STATUS_OPTIUNE) {
+        if(existing.status!==STATUS_OPTIUNE) return {error:'HOLD expirat. Creează o nouă rezervare sau confirmă după verificarea disponibilității.'};
+        return {error:'Pentru modificarea HOLD-ului alege durata de 24, 48 sau 72 de ore.'};
+      } else if(proposed.status===STATUS_ANULAT) proposed.optiunePana=existing.optiunePana;
+    } else if (holdStamp_(proposed.optiunePana)) return {error:'Folosește durata HOLD de 24, 48 sau 72 de ore.'};
     if (!USER_.finance) FINANCE_FIELDS.forEach(k => proposed[k] = existing ? existing[k] : '');
     if(!financeCanConfirm_(USER_)) ['invoiceSent','invoiceDueOverride'].forEach(k=>proposed[k]=existing?existing[k]:'');
     if (!USER_.publish) proposed.aprobatPublicare = existing ? existing.aprobatPublicare : '';
@@ -204,7 +219,7 @@ function saveEvent(input, opts) {
     const workflowChanged = !existing || workflowChanged_(existing, ev);
     const cancelling = !!existing && ev.status===STATUS_ANULAT;
     if(ev.tip===CINEMA_TYPE && workflowChanged && !cancelling) { const cinemaIssue=cinemaTemplateWarning_(readTemplates_(),ev); if(cinemaIssue)return {error:cinemaIssue}; }
-    if(templateIssue && workflowChanged && !cancelling) return {error:templateIssue+' — schimbarea afectează sarcinile. Remediază șablonul înainte de salvare.'};
+    if(templateIssue && workflowChanged && !cancelling && !holdRequest) return {error:templateIssue+' — schimbarea afectează sarcinile. Remediază șablonul înainte de salvare.'};
     if(existing && ev.status!=='Anulat' && !USER_.manager && modsOf_(existing).some(m=>!modsOf_(ev).includes(m)&&readTemplates_().some(t=>t.modul===m&&t.critica))) return {error:'Doar managerul poate elimina un modul critic.'};
     if (ev.productionId && !readTable_('Productii', PRODUCTION_COLS, []).some(p => p.id === ev.productionId)) return {error:'Producție necunoscută.'};
     if (ev.aprobatPublicare === 'DA' && (!existing || existing.aprobatPublicare !== 'DA') && (ev.status !== 'Confirmat' || !publicComplete_(ev))) return {error:'Pentru publicare: confirmă evenimentul și completează descrierea, afișul și linkul de bilete (dacă se aplică).'};
@@ -219,7 +234,7 @@ function saveEvent(input, opts) {
         const fresh = Object.assign({}, cur); delete fresh._row;
         return redactResponse_({ staleEdit: true, current: fresh });
       }
-      if (ev.status === STATUS_OPTIUNE && cur.status !== STATUS_OPTIUNE) ev.optiunePana = optMin_(ev.optiunePana, ev.data);
+      if (ev.status === STATUS_OPTIUNE && cur.status !== STATUS_OPTIUNE && !holdStamp_(ev.optiunePana)) ev.optiunePana = optMin_(ev.optiunePana, ev.data);
       const conflicts = findConflicts_(ev, all, [ev.id]);
       if (conflicts.length && !(opts.force && USER_.manager && String(opts.reason || '').trim())) return { needsConfirm: true, conflicts: conflicts };
 
@@ -241,7 +256,7 @@ function saveEvent(input, opts) {
       }
       writeRow_(sh, cur._row, merged);
       log_(user, 'Modificat', merged.id, merged.titlu, changes.join('; ') + (conflicts.length ? ' | Derogare: ' + safeText_(opts.reason) : ''));
-      const tasks = cancelling ? cancelExistingTasks_(merged) : workflowChanged ? syncTasks_([{ ev: merged, prev: cur }]) : [];
+      const tasks = cancelling ? cancelExistingTasks_(merged) : holdRequest ? [] : workflowChanged ? syncTasks_([{ ev: merged, prev: cur }]) : [];
       if(merged.status===STATUS_ANULAT) cancelResourceBookings_(merged.id);
       notifyChange_(cur, merged);
       delete merged._row;
@@ -249,7 +264,7 @@ function saveEvent(input, opts) {
     }
 
     // Eveniment nou (eventual repetat)
-    if (ev.status === STATUS_OPTIUNE) ev.optiunePana = optMin_(ev.optiunePana, ev.data);
+    if (ev.status === STATUS_OPTIUNE && !holdStamp_(ev.optiunePana)) ev.optiunePana = optMin_(ev.optiunePana, ev.data);
     const dates = repeatDates_(ev.data, opts.repeat);
     const repeatScope=USER_.finance?opts.repeat?.financeScope:'';
     if(dates.length>1&&!ev.sharedContractId&&hasContractAmounts_(ev)&&!['series','each'].includes(repeatScope))return {error:'Alege dacă sumele sunt pentru întreaga serie sau pentru fiecare reprezentație.'};
@@ -259,7 +274,7 @@ function saveEvent(input, opts) {
       const copy = Object.assign({}, ev, { data: d, invoiceSent:'', invoiceDueOverride:'' });
       applySeriesContract_(copy,rows,repeatScope);
       if (ev.montajData) copy.montajData = addDays_(d, -daysBetween_(ev.montajData, ev.data));
-      if (copy.optiunePana && copy.optiunePana > d) copy.optiunePana = d;
+      if (copy.optiunePana && !holdStamp_(copy.optiunePana) && copy.optiunePana > d) copy.optiunePana = d;
       conflicts = conflicts.concat(findConflicts_(copy, all.concat(rows), []).map(c => Object.assign(c, { pentru: d })));
       rows.push(Object.assign(copy, {
         id: newId_(all.concat(rows)), creatDe: user, creatLa: now, modificatDe: user, modificatLa: now, arhivat: ''
@@ -274,7 +289,7 @@ function saveEvent(input, opts) {
     sh.getRange(start, 1, rows.length, COLS.length).setValues(rows.map(toRow_));
     const det = rows.length > 1 ? 'Serie de ' + rows.length + ': ' + rows.map(r => r.data).join(', ') : summary_(rows[0]);
     log_(user, rows.length > 1 ? 'Adăugat (serie)' : 'Adăugat', rows.map(r => r.id).join(', '), ev.titlu, det + (conflicts.length ? ' | Derogare: ' + safeText_(opts.reason) : ''));
-    const tasks = syncTasks_(rows.map(r => ({ ev: r, prev: null })));
+    const tasks = holdRequest ? [] : syncTasks_(rows.map(r => ({ ev: r, prev: null })));
     return redactResponse_({ ok: true, events: rows, conflicts: conflicts, tasks: tasks });
   } finally {
     lock.releaseLock();
@@ -339,7 +354,7 @@ function ensureContractScopeColumn_(sh){
   if(max<COLS.length)sh.insertColumnsAfter(max,COLS.length-max);
   for(let i=from;i<COLS.length;i++)sh.getRange(1,i+1).setValue(COLS[i]);
 }
-function readAll_(fillMissingIds) {
+function readAll_(fillMissingIds, rawHolds) {
   const sh = ss_().getSheetByName(SHEET_EV);
   const last = sh.getLastRow();
   if (last < 2) return [];
@@ -352,6 +367,7 @@ function readAll_(fillMissingIds) {
     const e = rowToEv_(r);
     e._row = i + 2;
     if (!e.id) missing.push(e);
+    if (!rawHolds && holdExpired_(e)) e.status = STATUS_ANULAT;
     out.push(e);
   });
   // Rânduri adăugate de mână în Sheet, fără ID: primesc un ID ca să poată fi editate din aplicație
@@ -575,7 +591,7 @@ function taskUpdate(id, patch) { return updateOperationsTask_(id, patch); }
 function extendOption_(eventId, zile, motiv) {
   const all = readAll_(false);
   const cur = all.find(e => e.id === eventId);
-  if (!cur || cur.status !== STATUS_OPTIUNE) return null;
+  if (!cur || cur.status !== STATUS_OPTIUNE || holdStamp_(cur.optiunePana)) return null;
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   const nou = [addDays_(today, zile), cur.data].sort()[0];
   if (cur.optiunePana && cur.optiunePana >= nou) return null;
@@ -651,7 +667,7 @@ function clean_(input) {
   // Opțiunea (rezervarea temporară) are mereu o dată de expirare; celelalte statusuri nu
   if (ev.status === STATUS_OPTIUNE) {
     ev.optiunePana = normDate_(ev.optiunePana) || addDays_(Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), ZILE_OPTIUNE);
-  } else {
+  } else if (!(ev.status===STATUS_ANULAT && holdStamp_(ev.optiunePana))) {
     ev.optiunePana = '';
   }
   ['start', 'sfarsit', 'montaj', 'demontaj', 'acces', 'proba','rentalStart','rentalEnd'].forEach(k => ev[k] = normTime_(ev[k]));
@@ -662,7 +678,7 @@ function clean_(input) {
   ev.module = modsOf_(ev).join(',');
   if (ev.vizibil !== 'Public' && ev.vizibil !== 'Privat') ev.vizibil = defaultVizibil_(ev.tip);
   ev.aprobatPublicare = ev.vizibil === 'Public' && ev.aprobatPublicare === 'DA' && ev.status === 'Confirmat' ? 'DA' : '';
-  if (ev.optiunePana && ev.optiunePana > ev.data) ev.optiunePana = ev.data;
+  if (ev.optiunePana && !holdStamp_(ev.optiunePana) && ev.optiunePana > ev.data) ev.optiunePana = ev.data;
   return ev;
 }
 
@@ -676,7 +692,7 @@ function validate_(ev) {
   if(!!ev.rentalStart!==!!ev.rentalEnd||ev.rentalStart&&ev.rentalStart===ev.rentalEnd)return 'Ocuparea contractuală necesită ambele ore, distincte.';
   if(ev.invoiceSent&&ev.invoiceSent>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd'))return 'Transmiterea facturii nu poate fi în viitor.';
   if(ev.invoiceDueOverride&&(!ev.invoiceSent||ev.invoiceDueOverride<ev.invoiceSent))return 'Scadența precedă transmiterea facturii.';
-  if (dateFields.some(k => ev[k] && !validDate_(ev[k]))) return 'Dată invalidă.';
+  if (dateFields.some(k => ev[k] && !validDate_(ev[k]) && !(k==='optiunePana' && holdStamp_(ev[k])))) return 'Dată invalidă.';
   if (['start','sfarsit','montaj','demontaj','proba','acces','rentalStart','rentalEnd'].some(k => ev[k] && !validTime_(ev[k]))) return 'Oră invalidă.';
   if (ev.montaj && !ev.montajData && ev.montaj > ev.start) return 'Montajul începe după eveniment.';
   if (ev.acces && ev.acces > ev.start) return 'Accesul public este după început.';
@@ -801,7 +817,8 @@ let PAUZA_ = null;
 function pauza_() { if (PAUZA_ === null) { try { PAUZA_ = readLists_().pauza; } catch (e) { PAUZA_ = 0; } } return PAUZA_; }
 
 function findConflicts_(ev, all, excludeIds) {
-  if (ev.status === STATUS_ANULAT || ev.arhivat==='DA') return [];
+  all=all.filter(o=>!holdExpired_(o));
+  if (ev.status === STATUS_ANULAT || ev.arhivat==='DA' || holdExpired_(ev)) return [];
   const sharedWindow=o=>ev.data===o.data&&ev.spatiu===o.spatiu&&((ev.sharedContractId&&ev.sharedContractId===(o.sharedContractId||o.id))||(o.sharedContractId&&o.sharedContractId===ev.id));
   const pair=o=>[interval_(ev,sharedWindow(o)),interval_(o,sharedWindow(o))];
   const B = pauza_();
@@ -908,6 +925,7 @@ function dailyRun(o) {
   o = (o && o.onlyTo !== undefined) ? o : {};
   USER_ = { email: 'automat', name: 'Calendar (automat)' };
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
+  if (!o.dryCancel) expireHolds_();
   let backupError='';
   if (!o.dryCancel && PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BACKUP') === 'yes') {
     try { backup_(today); } catch(e) { backupError=String(e); console.error('Backup eșuat: '+backupError); }
@@ -919,6 +937,26 @@ function dailyRun(o) {
 }
 
 /** Termenul unei opțiuni noi: cel puțin ZILE_OPTIUNE zile de azi, dar nu după ziua evenimentului. */
+function holdStamp_(value) { return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(String(value||'')) && Number.isFinite(Date.parse(value)); }
+function holdExpired_(e, now=Date.now()) { return e.status===STATUS_OPTIUNE && holdStamp_(e.optiunePana) && Date.parse(e.optiunePana)<=now; }
+function holdEnd_(start) { const m=(toMin_(start)+120)%1440;return pad_(Math.floor(m/60))+':'+pad_(m%60); }
+function holdDeadline_(date,start,hours,now=Date.now()) {
+  if (![24,48,72].includes(hours)||!validDate_(date)||!validTime_(start)) return '';
+  const when=Utilities.parseDate(date+' '+start,TZ,'yyyy-MM-dd HH:mm').getTime();
+  if(when<=now)return '';
+  return new Date(Math.min(now+hours*3600000,when)).toISOString();
+}
+// Persist expiry without changing existing date-only options. Reads also enforce it immediately.
+function expireHolds_() {
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try { const all=readAll_(false,true),sh=ss_().getSheetByName(SHEET_EV);
+    all.filter(e=>e.arhivat!=='DA'&&holdExpired_(e)).forEach(cur=>{
+      const merged={...cur,status:STATUS_ANULAT,modificatDe:'Calendar (automat)',modificatLa:stamp_()};
+      writeRow_(sh,cur._row,merged);log_('Calendar (automat)','HOLD expirat',cur.id,cur.titlu,cur.optiunePana);
+      cancelExistingTasks_(merged);cancelResourceBookings_(merged.id);
+    });
+  } finally {lock.releaseLock();}
+}
 function optMin_(dorit, data) {
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   let min = addDays_(today, ZILE_OPTIUNE);
@@ -935,7 +973,7 @@ function cancelExpiredOptions_(today) {
     const sh = ss_().getSheetByName(SHEET_EV);
     const limit = addDays_(today, -2);
     const out = [];
-    all.filter(e => e.arhivat !== 'DA' && e.status === STATUS_OPTIUNE && e.optiunePana && e.optiunePana < limit)
+    all.filter(e => e.arhivat !== 'DA' && e.status === STATUS_OPTIUNE && e.optiunePana && !holdStamp_(e.optiunePana) && e.optiunePana < limit)
       .forEach(cur => {
         const note = (cur.note ? cur.note + '\n' : '') + 'Opțiune expirată pe ' + fmtZi_(cur.optiunePana) + ', anulată automat pe ' + fmtZi_(today) + '.';
         const merged = Object.assign({}, cur, { status: STATUS_ANULAT, optiunePana: '', note: note, modificatDe: USER_.name, modificatLa: stamp_() });
@@ -985,9 +1023,9 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
     const roles = e => [e.responsabil === p.name && 'responsabil', e.deschide === p.name && 'montaj', e.inchide === p.name && 'demontaj'].filter(Boolean);
     const myEv = live.filter(e => (e.data === today || e.data === tomorrow || e.montajData === today || e.montajData === tomorrow) && roles(e).length)
       .sort((a, b) => (a.data + a.start).localeCompare(b.data + b.start));
-    const opts = live.filter(e => e.status === STATUS_OPTIUNE && (e.responsabil ? e.responsabil === p.name : p.name === 'Mihai') && e.optiunePana && e.optiunePana <= addDays_(today, ZILE_AVERTIZARE))
+    const opts = live.filter(e => e.status === STATUS_OPTIUNE && (e.responsabil ? e.responsabil === p.name : p.name === 'Mihai') && e.optiunePana && e.optiunePana.slice(0,10) <= addDays_(today, ZILE_AVERTIZARE))
       .sort((a, b) => a.optiunePana.localeCompare(b.optiunePana));
-    const expTxt = e => e.optiunePana < today ? `<b style="color:#CB2125">expirată de ${daysBetween_(e.optiunePana, today)} ${daysBetween_(e.optiunePana, today) === 1 ? 'zi' : 'zile'}</b> (era până ${fmtZi_(e.optiunePana)})`
+    const expTxt = e => holdStamp_(e.optiunePana) ? 'HOLD până la '+Utilities.formatDate(new Date(e.optiunePana),TZ,'dd.MM.yyyy HH:mm') : e.optiunePana < today ? `<b style="color:#CB2125">expirată de ${daysBetween_(e.optiunePana, today)} ${daysBetween_(e.optiunePana, today) === 1 ? 'zi' : 'zile'}</b> (era până ${fmtZi_(e.optiunePana)})`
       : e.optiunePana === today ? '<b style="color:#CB2125">expiră azi</b>' : 'expiră ' + fmtZi_(e.optiunePana);
     const lipsa = []; // omul de la montaj/demontaj nu mai lipsește: dacă nu e ales, e cel de tură
     const anulate = cancelled.filter(e => e.responsabil === p.name);

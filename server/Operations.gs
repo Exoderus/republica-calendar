@@ -1208,7 +1208,7 @@ function aiCalendarKind_(e){return /^Blocaj/i.test(e.tip||'')?'block':e.tip===CI
 function aiCalendarCounts_(rows,month){
   const events={total:0,confirmed:0,options:0,other:0},screenings={total:0,confirmed:0,options:0,other:0};
   for(const e of rows||[]){
-    if(e.arhivat==='DA'||e.status==='Anulat'||!validDate_(e.data)||month&&e.data.slice(0,7)!==month)continue;
+    if(e.arhivat==='DA'||e.status==='Anulat'||holdStamp_(e.optiunePana)||!validDate_(e.data)||month&&e.data.slice(0,7)!==month)continue;
     const kind=aiCalendarKind_(e);if(kind==='block')continue;
     const bucket=kind==='screening'?screenings:events;
     bucket.total++;bucket[e.status==='Confirmat'?'confirmed':e.status==='Opțiune'?'options':'other']++;
@@ -1236,10 +1236,10 @@ function aiMonthlyCountAnswer_(question,d){
   if(!direct.test(q))return null;
   const c=aiCalendarCounts_(d.events,month),e=c.events;
   const other=e.other?' și '+e.other+' cu alt status':'';
-  const answer='În '+monthName+' '+month.slice(0,4)+': '+e.total+(e.total===1?' eveniment înregistrat':' evenimente înregistrate')+' ('+e.confirmed+' confirmate, '+e.options+' în opțiune'+other+'). Separat: '+c.screenings.total+(c.screenings.total===1?' proiecție cinematografică obișnuită, neinclusă în total.':' proiecții cinematografice obișnuite, neincluse în total.')+' Anulările, arhivările și blocajele nu sunt incluse.';
+  const answer='În '+monthName+' '+month.slice(0,4)+': '+e.total+(e.total===1?' eveniment înregistrat':' evenimente înregistrate')+' ('+e.confirmed+' confirmate, '+e.options+' în opțiune'+other+'). Separat: '+c.screenings.total+(c.screenings.total===1?' proiecție cinematografică obișnuită, neinclusă în total.':' proiecții cinematografice obișnuite, neincluse în total.')+' Anulările, arhivările, blocajele și rezervările HOLD nu sunt incluse.';
   return {ok:true,result:{answer,tasks:[],window:month},cached:false};
 }
-const AI_COUNT_RULE_=' În sens managerial, evenimentele exclud proiecțiile cinematografice obișnuite (tipul Proiecție film) și blocajele. Film tematic sau alte categorii de eveniment distincte rămân evenimente. Numără separat evenimentele și proiecțiile, fără anulări sau arhivări. Nu folosi lungimea listei events pentru totaluri (poate fi trunchiată și include programări de Cinema). Folosește calendarCounts și calendarMonthly, agregate calculate de server, și indică exact luna și anul. Pentru întrebări despre program, păstrează proiecțiile în listă. ';
+const AI_COUNT_RULE_=' În sens managerial, evenimentele exclud proiecțiile cinematografice obișnuite (tipul Proiecție film) și blocajele; rezervările HOLD (optiunePana cu dată și oră ISO) sunt rezervări comerciale neconfirmate, nu evenimente. Film tematic sau alte categorii de eveniment distincte rămân evenimente. Numără separat evenimentele și proiecțiile, fără anulări sau arhivări. Nu folosi lungimea listei events pentru totaluri (poate fi trunchiată și include programări de Cinema). Folosește calendarCounts și calendarMonthly, agregate calculate de server, și indică exact luna și anul. Pentru întrebări despre program, păstrează proiecțiile în listă. ';
 function aiContext_(d,mode,eventId,user){
  const single=['risk','tasks','commercial','communication'].includes(mode);
  const until=addDays_(d.now,mode==='question'?90:mode==='weekly'?14:7);
