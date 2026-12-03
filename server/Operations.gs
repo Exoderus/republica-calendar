@@ -33,6 +33,8 @@ function actionAllowed_(user,action){
   if(!user)return false;
   if(['bootstrap','downloads_list','downloads_get'].includes(action))return true;
   if(['ai_usage','ai_budget'].includes(action))return aiCostOwner_(user);
+  if(['bar_save','bar_cancel'].includes(action))return !!user.manager&&!user.readonly;
+  if(action==='bar_reply')return !user.readonly&&!user.accounting;
   if(action==='ai_assist')return !user.accounting;
   if(action==='contract_get')return !!user.finance&&!user.taskOnly;
   if(['contract_upload','contract_analyze','contract_tasks_create','contract_scope_apply'].includes(action))return contractWritable_(user);
@@ -1454,4 +1456,133 @@ function eventbookSyncSummary_() {
     let result={};try{result=JSON.parse(r[6]||'{}');}catch(_){}
     return {status:r[4]||'PENDING',submittedAt:r[1],processedAt:r[5],created:Array.isArray(result.created)?result.created.length:0,existing:Number(result.existing)||0,tasks:Number(result.tasks)||0,issues:Array.isArray(result.issues)?result.issues.slice(0,30):[],issueCount:Number(result.issueCount)||0};
   }catch(_){return null;}
+}
+
+/* Bar staffing — isolated, opt-in migration; existing calendar tables are read-only here. */
+const BAR_SHEET='TureBar';
+const BAR_COLS=['id','kind','dateFrom','dateTo','start','end','owner','cover','eventId','eventStart','eventEnd','status','revision','createdBy','createdAt','updatedBy','updatedAt'];
+const BAR_PEOPLE=['Veronica','Raluca','Mara','Matei Jr'];
+function barOwner_(date){
+  const n=Math.round((Date.parse(date+'T00:00:00Z')-Date.UTC(2026,11,3))/86400000);
+  return ((n%4)+4)%4<2?'Veronica':'Raluca';
+}
+function barKey_(name){return String(name||'').trim().toLowerCase().replace(/[.]/g,'').replace(/\s+/g,' ');}
+function barPerson_(name){return BAR_PEOPLE.find(p=>barKey_(p)===barKey_(name))||'';}
+function barReady_(){
+  const sh=ss_().getSheetByName(BAR_SHEET);
+  return !!sh&&sh.getLastRow()>=1&&sh.getMaxColumns()>=BAR_COLS.length&&sh.getRange(1,1,1,BAR_COLS.length).getDisplayValues()[0].every((v,i)=>v===BAR_COLS[i]);
+}
+/** Run explicitly against a test copy, then live. Never runs at bootstrap. */
+function migrateBarStaffing(){
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const ss=ss_(),existing=ss.getSheetByName(BAR_SHEET);
+    if(existing){if(!barReady_())throw Error('Foaia TureBar există cu structură incompatibilă. Nu a fost modificată.');return {ok:true,alreadyInstalled:true};}
+    const file=DriveApp.getFileById(operationsProperty_('OPERATIONS_SHEET_ID'));
+    const parents=file.getParents(), parent=parents.hasNext()?parents.next():DriveApp.getRootFolder();
+    const folders=parent.getFoldersByName('Backup calendar'),folder=folders.hasNext()?folders.next():parent.createFolder('Backup calendar');
+    const copy=file.makeCopy('Calendar backup înainte de TureBar '+Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HHmmss'),folder);
+    if(!copy||!copy.getId()||copy.getId()===file.getId())throw Error('Backup nereușit. Migrarea a fost oprită.');
+    const check=SpreadsheetApp.openById(copy.getId());
+    if(ss.getSheets().some(s=>!check.getSheetByName(s.getName())||check.getSheetByName(s.getName()).getLastRow()!==s.getLastRow()||check.getSheetByName(s.getName()).getLastColumn()!==s.getLastColumn()))throw Error('Backup neverificat. Migrarea a fost oprită.');
+    const sh=ss.insertSheet(BAR_SHEET);sh.getRange(1,1,1,BAR_COLS.length).setValues([BAR_COLS]);sh.setFrozenRows(1);
+    console.log('Backup TureBar: '+copy.getId());
+    return {ok:true,backupId:copy.getId(),sheetId:ss.getId()};
+  }finally{lock.releaseLock();}
+}
+function barRows_(){return readTable_(BAR_SHEET,BAR_COLS,[]);}
+function barEvent_(r,events){
+  if(!r.eventId)return 'active';
+  const e=events.find(x=>x.id===r.eventId);
+  if(!e||e.arhivat==='DA'||e.status==='Anulat'||holdExpired_(e)||e.data!==r.dateFrom||r.dateFrom!==r.dateTo||(r.eventStart!==undefined&&r.eventStart!==String(e.start||''))||(r.eventEnd!==undefined&&r.eventEnd!==String(e.sfarsit||'')))return 'review';
+  return e.status==='Confirmat'?'active':'tentative';
+}
+function barSnapshot_(all){
+  try{
+    if(!barReady_())return {ready:false,rows:[]};
+    const events=all||readAll_(false);
+    const rows=barRows_().filter(r=>r.status!=='cancelled').map(r=>({...strip_(r),eventState:barEvent_(r,events)}));
+    // All operational users see the schedule; no medical reason, email or actor metadata exposed.
+    const safe=rows.map(({createdBy,createdAt,updatedBy,updatedAt,...r})=>r);
+    const team=team_();
+    const available=BAR_PEOPLE.filter(p=>team.filter(t=>barPerson_(t.name)===p).length===1);
+    const own=barPerson_(USER_.name);
+    return {ready:true,rows:safe,available,own:available.includes(own)?own:''};
+  }catch(err){console.error('TureBar: '+err);return {ready:false,rows:[],error:'Registrul de ture nu poate fi citit.'};}
+}
+function barOverlap_(a,b){return a.start<b.end&&b.start<a.end;}
+function barDays_(from,to){const out=[];for(let d=from;d<=to;d=addDays_(d,1))out.push(d);return out;}
+function barApplies_(r,d){return r.dateFrom<=d&&d<=r.dateTo&&(r.kind!=='absence'||barOwner_(d)===r.owner);}
+function barActive_(r){return !['cancelled','declined'].includes(r.status);}
+function barSave_(req){
+  if(!USER_.manager||USER_.readonly)return {error:'forbidden'};
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    if(!barReady_())return {error:'Registrul TureBar nu este instalat.'};
+    const input=req.row||{},all=barRows_(),old=input.id?all.find(r=>r.id===input.id):null;
+    if(input.id&&(!old||old.revision!==input.revision||old.status==='cancelled'))return {error:'Alocarea a fost modificată. Reîncarcă.'};
+    const r={kind:String(input.kind||''),dateFrom:String(input.dateFrom||''),dateTo:String(input.dateTo||''),start:String(input.start||''),end:String(input.end||''),owner:barPerson_(input.owner),cover:barPerson_(input.cover),eventId:String(input.eventId||'')};
+    if(input.cover&&!r.cover)return {error:'Înlocuitor invalid.'};
+    if(!['absence','support','closed'].includes(r.kind)||!validDate_(r.dateFrom)||!validDate_(r.dateTo)||r.dateFrom<'2026-12-03'||r.dateTo<'2026-12-03'||r.dateTo> '2027-12-31'||r.dateTo<r.dateFrom||!validTime_(r.start)||!validTime_(r.end)||r.start<'08:00'||r.end>'22:00'||r.start>=r.end)return {error:'Verifică datele și intervalul 08:00–22:00.'};
+    const days=barDays_(r.dateFrom,r.dateTo);
+    if(r.kind==='closed'){r.owner=r.cover=r.eventId='';r.start='08:00';r.end='22:00';}
+    if(r.kind==='absence'){
+      if(!['Veronica','Raluca'].includes(r.owner)||r.cover===r.owner||!days.some(d=>barOwner_(d)===r.owner))return {error:'Selectează barmanul aflat în tură în cel puțin una dintre zile.'};
+      r.eventId='';
+    }
+    if(r.kind==='support'){r.owner='';if(!r.cover)return {error:'Selectează persoana de suport.'};}
+    const events=readAll_(false);
+    if(r.eventId&&barEvent_(r,events)==='review')return {error:'Evenimentul nu este activ la data selectată.'};
+    if(r.eventId){const e=events.find(x=>x.id===r.eventId);r.eventStart=String(e.start||'');r.eventEnd=String(e.sfarsit||'');}
+    const relevant=all.filter(x=>x.id!==input.id&&x.status!=='cancelled'&&barEvent_(x,events)!=='review');
+    for(const d of days.filter(d=>barApplies_(r,d))){
+      const other=relevant.filter(x=>barApplies_(x,d)&&barOverlap_(x,r));
+      if(other.some(x=>x.kind==='closed'||r.kind==='closed'))return {error:'Există deja o alocare sau o închidere în '+d+'. Anulează conflictul întâi.'};
+      if(r.kind==='absence'&&other.some(x=>x.kind==='absence'&&x.owner===r.owner))return {error:'Absență suprapusă în '+d+'.'};
+      if(r.cover&&(r.cover===barOwner_(d)||other.some(x=>barActive_(x)&&x.cover===r.cover)))return {error:'Persoana selectată este deja alocată în '+d+'.'};
+    }
+    const now=stamp_(),who=USER_.name;
+    Object.assign(r,{id:old?old.id:newSimpleId_('BAR-',all),status:r.cover?'pending':r.kind==='closed'?'accepted':'unassigned',revision:Utilities.getUuid(),createdBy:old?old.createdBy:who,createdAt:old?old.createdAt:now,updatedBy:who,updatedAt:now});
+    if(old)writeTableRow_(BAR_SHEET,BAR_COLS,[],old._row,r);else appendTableRows_(BAR_SHEET,BAR_COLS,[],[r]);
+    if(old&&old.cover&&old.cover!==r.cover)barNotify_(old,'Alocare retrasă');
+    if(r.cover)barNotify_(r,'Alocare de confirmat');
+    return {ok:true,bar:barSnapshot_()};
+  }finally{lock.releaseLock();}
+}
+function barChange_(req,cancel){
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    if(!barReady_())return {error:'Registrul TureBar nu este instalat.'};
+    const rows=barRows_(),r=rows.find(x=>x.id===req.id);
+    if(!r||r.status==='cancelled'||r.revision!==req.revision)return {error:'Alocarea a fost modificată. Reîncarcă.'};
+    if(cancel){if(!USER_.manager||USER_.readonly)return {error:'forbidden'};r.status='cancelled';}
+    else{
+      const own=barPerson_(USER_.name),members=team_().filter(t=>barPerson_(t.name)===own);
+      if(!own||members.length!==1||barKey_(members[0].email)!==barKey_(USER_.email)||USER_.readonly||r.cover!==own||!['accepted','declined'].includes(req.status))return {error:'forbidden'};
+      const events=readAll_(false);
+      if(barEvent_(r,events)==='review')return {error:'Evenimentul s-a modificat. Solicită realocarea.'};
+      if(req.status==='accepted'&&rows.some(x=>x.id!==r.id&&barActive_(x)&&x.cover===own&&barOverlap_(x,r)&&barEvent_(x,events)!=='review'&&barDays_(r.dateFrom,r.dateTo).some(d=>barApplies_(r,d)&&barApplies_(x,d))))return {error:'Ai deja o alocare care se suprapune.'};
+      r.status=req.status;
+    }
+    r.revision=Utilities.getUuid();r.updatedBy=USER_.name;r.updatedAt=stamp_();writeTableRow_(BAR_SHEET,BAR_COLS,[],r._row,r);
+    if(cancel&&r.cover)barNotify_(r,'Alocare anulată');
+    return {ok:true,bar:barSnapshot_()};
+  }finally{lock.releaseLock();}
+}
+
+function barNotifyEnabled_(){return PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BAR_NOTIFICATIONS')==='yes'&&PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_NOTIFICATIONS')==='yes';}
+function barNotify_(r,title){
+  try{
+    if(!barNotifyEnabled_())return;
+    const matches=team_().filter(p=>barPerson_(p.name)===r.cover);
+    if(matches.length!==1)return;
+    MailApp.sendEmail({to:matches[0].email,subject:'Republica · Bar · '+title,htmlBody:'<p>'+h_(title)+' · '+h_(r.dateFrom)+(r.dateTo!==r.dateFrom?' – '+h_(r.dateTo):'')+' · '+h_(r.start)+'–'+h_(r.end)+'</p><p>Verifică programul și răspunde în <a href="'+APP_URL+'">Echipă &amp; Ture</a>.</p>',name:'Republica | 1963'});
+  }catch(err){console.error('Notificare TureBar: '+err);}
+}
+function barDigestRows_(){
+  try{return barNotifyEnabled_()&&barReady_()?barRows_():[];}catch(err){console.error('Rezumat TureBar: '+err);return [];}
+}
+function barDigestLines_(rows,events,person,today,tomorrow){
+  const name=barPerson_(person.name);if(!name)return [];
+  return rows.filter(r=>r.cover===name&&['pending','accepted'].includes(r.status)&&barEvent_(r,events)!=='review'&&[today,tomorrow].some(d=>barApplies_(r,d))).map(r=>h_(r.kind==='absence'?'Înlocuire bar':'Suport bar')+' · '+h_(r.dateFrom)+(r.dateFrom!==r.dateTo?' – '+h_(r.dateTo):'')+' · '+h_(r.start)+'–'+h_(r.end)+' · '+(barEvent_(r,events)==='tentative'?'eveniment provizoriu · ':'')+(r.status==='pending'?'confirmă disponibilitatea':'confirmat'));
 }

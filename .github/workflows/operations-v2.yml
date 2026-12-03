@@ -19,6 +19,7 @@ jobs:
           cat server/Code.gs server/Operations.gs | node --check
           node tests/backend.cjs
           node tests/client.cjs
+          node tests/bar.cjs
       - run: npm install --no-save playwright@1.62.1
       - run: npx playwright install --with-deps chromium
       - run: |

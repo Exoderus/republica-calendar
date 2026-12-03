@@ -56,7 +56,7 @@ render=function(){
  $('filters').style.display=standard?'':'none';$('q').style.display=S.view==='agenda'?'':'none';
  if(!CONFIG.demo)$('environmentBanner').textContent='OPERATIONS V2 · '+(S.data.templateWarning|| (S.data.version===2?'serviciu configurat':'backend incompatibil'));
  if(standard)renderFilters();
- const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance,downloads:renderDownloads,ai:renderAi};
+ const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance,downloads:renderDownloads,ai:renderAi,ture:renderBar};
  (views[S.view]||renderHome)();
 };
 renderHome=function(){

@@ -29,6 +29,7 @@ let demoData;
 const demoContractBytes=new Map();
 function bootDemo(){
  try{demoData=JSON.parse(localStorage.getItem(DEMO_KEY))||buildDemo();}catch{demoData=buildDemo();}
+ demoData.bar=demoData.bar||{ready:true,rows:[],available:['Veronica','Raluca','Mara','Matei Jr'],own:''};
  S.data=structuredClone(demoData); S.month=new Date(2026,11,1); document.body.classList.add('demo');
  $('environmentBanner').innerHTML='<span>MEDIU DEMO · date fictive, izolate de Google Drive</span><button id="resetDemo">Resetează datele demo</button>'; $('resetDemo').onclick=()=>{if(confirm('Resetezi numai datele demonstrative?')){localStorage.removeItem(DEMO_KEY);location.reload();}};
  $('btnOut').style.display='none';render();openPending();
@@ -37,9 +38,22 @@ async function demoApi(action,args){
  const d=demoData,err=error=>({error}),now=new Date().toISOString(),id=p=>p+crypto.randomUUID().slice(0,8);
  const persist=()=>{try{localStorage.setItem(DEMO_KEY,JSON.stringify(d));}catch{}};
  const save=(arr,row,p)=>{const cur=arr.find(x=>x.id===row.id);if(cur&&String(cur.modificatLa||'')!==String(row.expectedModified||''))return err('Modificat între timp. Reîncarcă.');const v={...cur,...row,id:cur?.id||id(p),modificatLa:now};delete v.expectedModified;if(cur)Object.assign(cur,v);else arr.push(v);persist();return {ok:true,row:structuredClone(v)};};
+ if(['bar_save','bar_reply','bar_cancel'].includes(action)){
+  d.bar=d.bar||{ready:true,rows:[],available:['Veronica','Raluca','Mara','Matei Jr'],own:''};
+  const rows=d.bar.rows,old=rows.find(r=>r.id===(args.row?.id||args.id));
+  if(action!=='bar_reply'&&(!d.user.manager||d.user.readonly))return err('Acces manager necesar.');
+  if((args.row?.id||args.id)&&(!old||old.revision!==(args.row?.revision||args.revision)))return err('Alocare modificată.');
+  if(action==='bar_save'){
+   const r=args.row;if(!r.dateFrom||!r.dateTo||r.dateFrom>r.dateTo||r.start>=r.end)return err('Interval invalid.');
+   const x={...r,id:old?.id||id('BAR-'),revision:id('R-'),status:r.cover?'pending':r.kind==='closed'?'accepted':'unassigned',eventState:r.eventId&&d.events.find(e=>e.id===r.eventId)?.status!=='Confirmat'?'tentative':'active'};
+   if(old)Object.assign(old,x);else rows.push(x);
+  }else if(action==='bar_cancel'){d.bar.rows=rows.filter(r=>r.id!==old.id);}
+  else{if(d.bar.own!==old.cover||d.user.readonly)return err('Acces refuzat.');old.status=args.status;old.revision=id('R-');}
+  persist();return {ok:true,bar:structuredClone(d.bar)};
+ }
  if(action==='ai_usage'||action==='ai_budget'){if(d.user.aiCostAdmin!==true)return err('Acces rezervat proprietarului.');if(action==='ai_budget'){d.aiBudget=Number(args.amount);persist();}return {ok:true,month:d.now.slice(0,7),budgetMicros:(d.aiBudget??5)*1e6,requests:0,input:0,output:0,micros:0,reserved:0,cacheHits:0,failed:0,uncertain:0,byKind:{},model:'Demo — fără API'};}
  if(action==='ai_assist'){if(args.mode!=='chat'&&!args.consent)return err('Confirmare necesară.');return {ok:true,cached:true,model:'Demo',result:{answer:'Exemplu demonstrativ, fără cerere API. Verifică sarcinile critice și confirmă echipamentele.',window:'Date fictive',tasks:(args.mode==='tasks'||args.mode==='chat'&&/sarcini/i.test(args.question||''))?[{eventId:args.eventId||'DE1',title:'Verifică alimentarea echipamentului',owner:d.user.name,due:d.now,priority:'Normală',reason:'Propunere de test'}]:[]}};}
- if(action==='bootstrap'){d.events.forEach(e=>{if(holdExpired(e))e.status='Anulat';});return structuredClone(d);}
+ if(action==='bootstrap'){d.bar=d.bar||{ready:true,rows:[],available:['Veronica','Raluca','Mara','Matei Jr'],own:''};d.events.forEach(e=>{if(holdExpired(e))e.status='Anulat';});return structuredClone(d);}
  if(['contract_upload','contract_get','contract_analyze','contract_tasks_create','contract_scope_apply'].includes(action)){
   if(!d.user.finance||d.user.taskOnly)return err('Acces financiar necesar.');
   if(action!=='contract_get'&&(d.user.readonly||d.user.accounting))return err('Acces de editare necesar.');
