@@ -113,7 +113,7 @@ function invoiceDocumentState(e,docs,ready){
 function paymentDocumentState(r,ready){
  if(!ready)return {label:'Registru indisponibil',tone:'amber'};
  if(!r.received)return r.contract===0?{label:'Contract zero · fără încasare',tone:'neutral'}:{label:'Încasare neconfirmată',tone:'amber'};
- if(r.contract===null)return {label:'Încasat · valoare contract lipsă',tone:'amber'};
+ if(r.contract===null)return {label:'Încasare fără valoare contractuală',tone:'amber'};
  if(r.received>r.contract)return {label:'Încasat peste contract',tone:'amber'};
  return r.received===r.contract?{label:'Încasat integral',tone:'green'}:{label:'Încasat parțial',tone:'blue'};
 }
