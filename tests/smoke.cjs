@@ -8,6 +8,24 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.goto('http://127.0.0.1:8765');await page.locator('h1').filter({hasText:'Panou de comandă'}).waitFor();
  console.log('dashboard',await page.locator('.ops-card').count());await page.screenshot({path:'/tmp/republica-dashboard.png',fullPage:true});
 
+ // New staffing module is isolated: editing/cancelling a bar allocation cannot change the event list.
+ const beforeBar=await page.evaluate(()=>JSON.stringify(S.data.events));
+ await page.locator('[data-view="ture"]').click();
+ await page.locator('[data-bar-day="2026-12-03"]').click();
+ assert.match(await page.locator('[data-bar-day="2026-12-03"]').innerText(),/Veronica/);
+ assert.match(await page.locator('[data-bar-day="2026-12-05"]').innerText(),/Raluca/);
+ await page.locator('#barNew').click();
+ await page.locator('#barStart').fill('11:00');await page.locator('#barEnd').fill('13:00');
+ await page.locator('#barCover').selectOption('Mara');await page.locator('#barSave').click();
+ await page.getByText('Confirmare în așteptare · 120 min',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>JSON.stringify(S.data.events)),beforeBar);
+ await page.screenshot({path:'/tmp/republica-bar.png',fullPage:true});
+ page.once('dialog',d=>d.accept());await page.locator('[data-bar-cancel]').click();
+ await page.getByText('Acoperire de bază confirmată',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(()=>JSON.stringify(S.data.events)),beforeBar);
+ await page.locator('#barMonth').selectOption('2027-01');
+ assert.match(await page.locator('[data-bar-day="2027-01-01"]').innerText(),/Veronica/);
+ await page.locator('[data-view="acasa"]').click();
  // The same space and status must display different backgrounds for films and concerts.
  await page.evaluate(()=>{S.data.events.push({...S.data.events.find(e=>e.id==='DE3'),id:'VIS_FILM',titlu:'Film vizual',tip:'Proiecție film',start:'11:00',sfarsit:'12:30',montaj:'',acces:'',module:'cinema'});render();});
  const filmColor='rgb(222, 237, 242)';

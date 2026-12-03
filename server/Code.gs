@@ -74,6 +74,9 @@ function doPost(e) {
     USER_ = me;
     if (req.action === 'bootstrap') return json_(getData());
     if (!actionAllowed_(me,req.action)) return json_({ error: 'forbidden', message: 'Nu ai dreptul de a efectua această operațiune.' });
+    if (req.action === 'bar_save') return json_(barSave_(req));
+    if (req.action === 'bar_reply') return json_(barChange_(req,false));
+    if (req.action === 'bar_cancel') return json_(barChange_(req,true));
     if (req.action === 'downloads_list') return json_(downloadsList_());
     if (req.action === 'downloads_get') return json_(downloadsGet_(req.id));
     if (req.action === 'finance_add') return json_(financeAdd_(req.row));
@@ -155,7 +158,7 @@ function getData() {
     const events = all.filter(e => e.arhivat !== 'DA');
     events.forEach(e => delete e._row);
     return redactData_({
-      version: 2, user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
+      version: 2, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
       ...(USER_.finance ? {financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       ...(USER_.manager ? {cinemaSync:eventbookSyncSummary_()} : {}),
@@ -1013,6 +1016,7 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
   const tasks = allTasks.filter(t => taskOpen_(t) && (!t.eventId || (byId[t.eventId] && byId[t.eventId].status !== STATUS_ANULAT)));
   const tomorrow = addDays_(today, 1);
   const live = events.filter(e => e.status !== STATUS_ANULAT);
+  const barDigestRows=barDigestRows_();
   let sent = 0;
   team_().forEach(p => {
     if (onlyName && p.name !== onlyName) return;
@@ -1027,11 +1031,12 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
       .sort((a, b) => a.optiunePana.localeCompare(b.optiunePana));
     const expTxt = e => holdStamp_(e.optiunePana) ? 'HOLD până la '+Utilities.formatDate(new Date(e.optiunePana),TZ,'dd.MM.yyyy HH:mm') : e.optiunePana < today ? `<b style="color:#CB2125">expirată de ${daysBetween_(e.optiunePana, today)} ${daysBetween_(e.optiunePana, today) === 1 ? 'zi' : 'zile'}</b> (era până ${fmtZi_(e.optiunePana)})`
       : e.optiunePana === today ? '<b style="color:#CB2125">expiră azi</b>' : 'expiră ' + fmtZi_(e.optiunePana);
+    const barLines=barDigestLines_(barDigestRows,all,p,today,tomorrow);
     const lipsa = []; // omul de la montaj/demontaj nu mai lipsește: dacă nu e ales, e cel de tură
     const anulate = cancelled.filter(e => e.responsabil === p.name);
     const nepreg = live.filter(e => (e.responsabil === p.name || p.role==='Manager') && e.data >= today && e.data <= addDays_(today, 3))
       .map(e => ({ e: e, r: readiness_(e, allTasks, templates) })).filter(x => x.r.total && x.r.gata < x.r.total);
-    if (!escalated.length && !late.length && !now.length && !myEv.length && !opts.length && !lipsa.length && !anulate.length && !nepreg.length) return;
+    if (!escalated.length && !late.length && !now.length && !myEv.length && !opts.length && !lipsa.length && !anulate.length && !nepreg.length && !barLines.length) return;
 
     const evLine = e => `<a href="${APP_URL}#e=${encodeURIComponent(e.id)}" style="color:#24382E"><b>${h_(e.titlu)}</b></a> · ${fmtZi_(e.data)}, ${h_(e.start)}${e.sfarsit ? '–' + h_(e.sfarsit) : ''} · ${h_(e.spatiu)}`;
     const taskLine = t => `${h_(t.sarcina)}<br><span style="color:#6B706C">${byId[t.eventId] ? evLine(byId[t.eventId]) : ''} · termen ${fmtZi_(t.termen)}</span>`;
@@ -1042,6 +1047,7 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
     html += sec('Escaladări echipă', escalated.slice(0,20).map(t=>taskLine(t)+' · '+h_(t.responsabil||'Neatribuit')), '#CB2125');
     html += sec('Întârziate' + (late.length > 15 ? ' (primele 15 din ' + late.length + ')' : ''), late.slice(0, 15).map(taskLine), '#CB2125');
     html += sec('De făcut azi și mâine', now.map(taskLine));
+    html += sec('Alocări bar · azi și mâine',barLines);
     html += sec('Evenimentele tale, azi și mâine', myEv.map(e => {
       const r = roles(e), extra = [];
       if (r.indexOf('montaj') >= 0 && e.montaj) extra.push('montaj de la ' + (e.montajData ? fmtZi_(e.montajData) + ' ' : '') + h_(e.montaj));

@@ -1,0 +1,57 @@
+const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
+const context=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,Utilities:{formatDate:()=> '2026-12-03',getUuid:()=>Math.random().toString(36)},PropertiesService:{getScriptProperties:()=>({getProperty:()=>null})},LockService:{getScriptLock:()=>({waitLock(){},releaseLock(){}})}});
+vm.runInContext(fs.readFileSync('server/Code.gs','utf8')+'\n'+fs.readFileSync('server/Operations.gs','utf8'),context);
+const ev=x=>vm.runInContext(x,context);
+const test=(name,fn)=>{fn();console.log('PASS',name);};
+test('real rotation and complete 394-day period, including year transition',()=>{
+ assert.equal(ev("barOwner_('2026-12-03')"),'Veronica');assert.equal(ev("barOwner_('2026-12-04')"),'Veronica');assert.equal(ev("barOwner_('2026-12-05')"),'Raluca');assert.equal(ev("barOwner_('2027-01-01')"),'Veronica');
+ assert.equal(ev("barDays_('2026-12-03','2027-12-31').length"),394);
+ assert.equal(ev("barDays_('2027-01-01','2027-12-31').filter(d=>barOwner_(d)==='Veronica').length"),183);
+});
+ev(`var fixtureBar=[],fixtureEvents=[{id:'live',data:'2026-12-03',status:'Confirmat'},{id:'hold',data:'2026-12-04',status:'Opțiune'},{id:'other',data:'2026-12-03',status:'Anulat'}];var modifiedSheets=[];
+barReady_=()=>true;barRows_=()=>fixtureBar.map((r,i)=>({...r,_row:i+2}));readAll_=()=>fixtureEvents;team_=()=>[{name:'Mara',email:'mara@example.test'},{name:'Matei Jr.',email:'matei@example.test'}];
+appendTableRows_=(name,cols,num,rows)=>{modifiedSheets.push(name);fixtureBar.push(...rows)};writeTableRow_=(name,cols,num,row,r)=>{modifiedSheets.push(name);fixtureBar[row-2]=r};USER_={name:'Mihai',manager:true,email:'m@example.test'};
+var absence={kind:'absence',dateFrom:'2026-12-03',dateTo:'2026-12-07',start:'11:00',end:'13:00',owner:'Veronica',cover:'Mara'};
+`);
+test('manager can create multi-day partial absence only on owner actual rota; no existing sheet modified',()=>{
+ assert.equal(ev('barSave_({row:absence}).ok'),true);assert.equal(ev('barApplies_(fixtureBar[0],"2026-12-05")'),false);assert.equal(ev('barApplies_(fixtureBar[0],"2026-12-07")'),true);assert.equal(ev('modifiedSheets.every(s=>s===BAR_SHEET)'),true);assert.equal(ev('fixtureBar[0].status'),'pending');
+});
+test('conflicts, invalid dates and unavailable event reject without writes',()=>{
+ assert.ok(ev('barSave_({row:absence}).error'));assert.ok(ev("barSave_({row:{...absence,dateTo:'2028-01-01'}}).error"));assert.ok(ev("barSave_({row:{kind:'support',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'11:30',end:'12:00',cover:'Mara',eventId:'live'}}).error"));assert.ok(ev("barSave_({row:{kind:'support',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'16:00',end:'20:00',cover:'Matei Jr',eventId:'other'}}).error"));assert.equal(ev('fixtureBar.length'),1);
+});
+test('HOLD remains tentative, changed date/cancelled event flagged for review',()=>{
+ assert.equal(ev("barSave_({row:{kind:'support',dateFrom:'2026-12-04',dateTo:'2026-12-04',start:'16:00',end:'20:00',cover:'Matei Jr',eventId:'hold'}}).ok"),true);assert.equal(ev('barSnapshot_().rows[1].eventState'),'tentative');ev("fixtureEvents[1].status='Confirmat'");assert.equal(ev('barSnapshot_().rows[1].eventState'),'active');ev("fixtureEvents[1].start='18:00'");assert.equal(ev('barSnapshot_().rows[1].eventState'),'review');ev("fixtureEvents[1].start='';fixtureEvents[1].data='2026-12-05'");assert.equal(ev('barSnapshot_().rows[1].eventState'),'review');
+});
+test('only assigned authenticated person can confirm; stale revisions rejected; refusal preserved',()=>{
+ ev("USER_={name:'Matei Jr.',email:'matei@example.test',manager:false}");assert.ok(ev("barChange_({id:fixtureBar[0].id,revision:fixtureBar[0].revision,status:'accepted'},false).error"));
+ ev("USER_={name:'Mara',email:'mara@example.test',manager:false}");assert.ok(ev("barChange_({id:fixtureBar[0].id,revision:'old',status:'accepted'},false).error"));assert.equal(ev("barChange_({id:fixtureBar[0].id,revision:fixtureBar[0].revision,status:'declined'},false).ok"),true);assert.equal(ev('fixtureBar[0].status'),'declined');assert.ok(ev("barSave_({row:absence}).error"));assert.equal(ev('actionAllowed_(USER_,"bar_save")'),false);
+});
+test('cancel is soft, and registered rows never expose actor metadata',()=>{ev("USER_={name:'Mihai',manager:true}");assert.equal(ev("barChange_({id:fixtureBar[1].id,revision:fixtureBar[1].revision},true).ok"),true);assert.equal(ev('fixtureBar.length'),2);assert.equal(ev('barSnapshot_().rows.length'),1);assert.equal(ev('"createdBy" in barSnapshot_().rows[0]'),false);});
+test('uninstalled registry fails closed without breaking existing API',()=>{ev('barReady_=()=>false');assert.equal(ev('barSnapshot_().ready'),false);assert.equal(ev('barSnapshot_().rows.length'),0);});
+const ui=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,renderHome(){},renderTasks(){},openDetail(){}});
+vm.runInContext(fs.readFileSync('assets/bar.js','utf8'),ui);
+const ue=x=>vm.runInContext(x,ui);
+test('coverage: absence with confirmed replacement, pending replacement and declined replacement',()=>{
+ const row="{kind:'absence',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'11:00',end:'13:00',owner:'Veronica',cover:'Mara',eventState:'active'}";
+ assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'accepted'}]).gap"),0);
+ assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'pending'}]).pending"),120);
+ assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'declined'}]).gap"),120);
+ assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'unassigned',cover:''}]).gap"),120);
+});
+test('provisional event support never counts as confirmed, closed date does not create false gap',()=>{
+ assert.equal(ue("barCoverage('2026-12-03',[{kind:'support',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'11:00',end:'13:00',cover:'Mara',status:'accepted',eventState:'tentative'}]).segments[1].people.length"),1);
+ assert.equal(ue("barCoverage('2026-12-03',[{kind:'closed',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'08:00',end:'22:00',status:'accepted'}]).closed"),true);
+});
+test('migration requires verified data backup before creating only a new sheet; existing data untouched',()=>{
+ ev(`var originalBarReady=barReady_;var writes=[],copied=false,failCopy=true,installed=false;
+ var originalSheets=[{getName:()=>'Evenimente',getLastRow:()=>23,getLastColumn:()=>55},{getName:()=>'Sarcini',getLastRow:()=>101,getLastColumn:()=>16}];
+ var existingSheet={getLastRow:()=>1,getMaxColumns:()=>26,getRange:()=>({getDisplayValues:()=>[BAR_COLS],setValues:()=>writes.push('headers')}),setFrozenRows:()=>{}};
+ var liveSheet={getId:()=>'live',getSheets:()=>originalSheets,getSheetByName:n=>n===BAR_SHEET&&installed?existingSheet:null,insertSheet:n=>{writes.push(n);installed=true;return existingSheet;}};
+ ss_=()=>liveSheet;barReady_=()=>installed;operationsProperty_=()=>'live';
+ var dir={createFolder:()=>({}),getFoldersByName:()=>({hasNext:()=>false})};
+ globalThis.DriveApp={getFileById:()=>({getId:()=>'live',getParents:()=>({hasNext:()=>true,next:()=>dir}),makeCopy:()=>{if(failCopy)throw Error('backup failed');copied=true;return {getId:()=>'backup'};}})};
+ globalThis.SpreadsheetApp={openById:id=>({getSheetByName:n=>originalSheets.find(x=>x.getName()===n)})};`);
+ assert.throws(()=>ev('migrateBarStaffing()'),/backup failed/);assert.equal(ev('writes.length'),0);
+ ev('failCopy=false');assert.equal(ev('migrateBarStaffing().backupId'),'backup');assert.equal(ev('copied'),true);assert.equal(ev("writes.join(',')"),'TureBar,headers');
+ assert.equal(ev('migrateBarStaffing().alreadyInstalled'),true);assert.equal(ev('writes.length'),2);
+});
