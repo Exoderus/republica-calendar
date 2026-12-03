@@ -103,6 +103,14 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.evaluate(()=>{S.data.user={name:'Liviu',role:'Proiecție',taskOnly:true,finance:false};render();});assert.equal(await page.locator('#aiBudget').count(),0);assert.equal(await page.locator('.ai-message.user').count(),0);assert.equal(await page.locator('[data-ai-prompt]').filter({hasText:'Propune sarcini'}).count(),0);
  await page.evaluate(()=>{S.data.user=demoData.user;render();});
  await page.locator('[data-view="financiar"]').click();
+ // Unknown contract amounts are not zero, and a shared contract is counted once.
+ await page.evaluate(()=>{window.finTestBackup={events:structuredClone(S.data.events),ledger:structuredClone(S.data.financialLedger)};S.data.events.filter(e=>!e.sharedContractId).forEach(e=>e.valoare='');S.data.financialLedger.push({id:'FIN_MISSING_TEST',eventId:'DE1',tip:'Încasare',suma:10000,data:'2026-12-03',referinta:'Test'});render();});
+ assert.match(await page.locator('.finance-kpis .metric').first().innerText(),/—/);
+ assert.match(await page.locator('#view').innerText(),/Încasare fără valoare contractuală/);
+ await page.locator('#finIncomplete').click();assert.equal(await page.locator('#finFilter').inputValue(),'incomplete');
+ await page.locator('[data-fin-event="DE1"]').click();assert.match(await page.locator('#sheet').innerText(),/Restul de încasat nu poate fi calculat/);
+ await page.locator('#editFinanceFields').click();assert.equal(await page.locator('#finContractValue').inputValue(),'');assert(await page.locator('#finAgent').isVisible());await page.locator('#finFieldsBack').click();await page.locator('#finClose').click();
+ await page.evaluate(()=>{S.data.events=window.finTestBackup.events;S.data.financialLedger=window.finTestBackup.ledger;v2.finFilter='all';render();});
  await page.locator('[data-fin-event="DE1"]').click();
  await page.locator('#uploadContract').click();await page.setViewportSize({width:360,height:800});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile upload horizontal overflow');await page.locator('#contractFile').setInputFiles({name:'Contract-test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')});await page.locator('#contractSave').click();
  await page.locator('[data-contract-download]').waitFor();await page.screenshot({path:'/tmp/republica-contracts.png',fullPage:true});await page.setViewportSize({width:1440,height:1000});assert.equal(await page.locator('[data-contract-download]').count(),1);
