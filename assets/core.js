@@ -4,10 +4,20 @@ function csvSafe(v){const s=String(v??'');return /^\s*[=+\-@\t\r]/.test(s)?"'"+s
 // Category is independent of venue, reservation status and operational readiness.
 function isFilmEvent(e){return !e._montaj&&['Proiecție film','Film tematic','Film multicultural','Cult Nights','Închiriază un film'].includes(e.tip);}
 // Operational program includes film screenings; managerial event totals do not.
+function isHold(e){return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(String(e?.optiunePana||''))&&Number.isFinite(Date.parse(e.optiunePana));}
+function holdExpired(e,now=Date.now()){return e.status==='Opțiune'&&isHold(e)&&Date.parse(e.optiunePana)<=now;}
+function holdLabel(e){return new Intl.DateTimeFormat('ro-RO',{timeZone:'Europe/Bucharest',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(e.optiunePana));}
+function holdEnd(start){const [h,m]=start.split(':').map(Number),n=(h*60+m+120)%1440;return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
+function holdDeadline(date,start,hours,now=Date.now()){
+ if(![24,48,72].includes(hours)||!actualDate(date)||!actualTime(start))return '';
+ const target=Date.parse(date+'T'+start+':00Z'),fmt=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Bucharest',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});let instant=target;
+ for(let j=0;j<3;j++){const p=Object.fromEntries(fmt.formatToParts(new Date(instant)).map(x=>[x.type,x.value]));instant+=target-Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':00Z');}
+ return instant<=now?'':new Date(Math.min(now+hours*3600000,instant)).toISOString();
+}
 function managerialCalendarCounts(rows){
  const events={total:0,confirmed:0,options:0,other:0},screenings={total:0,confirmed:0,options:0,other:0};
  for(const e of rows||[]){
-   if(e._montaj||e.arhivat==='DA'||e.status==='Anulat'||/^Blocaj/i.test(e.tip||''))continue;
+   if(e._montaj||e.arhivat==='DA'||e.status==='Anulat'||isHold(e)||/^Blocaj/i.test(e.tip||''))continue;
    const bucket=e.tip==='Proiecție film'?screenings:events;
    bucket.total++;bucket[e.status==='Confirmat'?'confirmed':e.status==='Opțiune'?'options':'other']++;
  }

@@ -12,6 +12,18 @@ test('concurrency uses actual overlap, not sum of sequential reservations',()=>{
 test('readiness cannot hide missing or cancelled critical tasks',()=>{assert.equal(ev("readiness_({id:'e',module:'tech'},[{id:'t',eventId:'e',sablon:'x',stare:'Anulată'}],[{cod:'x',modul:'tech',critica:true,sarcina:'Rider'}]).gata"),0);assert.equal(ev("readiness_({id:'e',module:'tech'},[],[{cod:'x',modul:'tech',critica:true,sarcina:'Rider'}]).total"),1);assert.equal(ev("readiness_({id:'e',module:'tech'},[{id:'t',eventId:'e',sablon:'x',stare:'Nu se aplică'}],[{cod:'x',modul:'tech',critica:true,sarcina:'Rider'}]).gata"),1);});
 test('production shared task counted for every representation',()=>{assert.equal(ev("readiness_({id:'e2',productionId:'p',module:'tech'},[{id:'t',eventId:'e1',productionId:'p',sablon:'x',stare:'Gata'}],[{cod:'x',modul:'tech',critica:true,sarcina:'Rider'}]).gata"),1);});
 test('option expiration cannot exceed event date',()=>assert.equal(ev("optMin_('2027-01-02','2026-12-03')"),'2026-12-03'));
+context.Utilities.parseDate=(s,tz,pattern)=>new Date(s.replace(' ','T')+':00+02:00');
+test('HOLD has exact 24/48/72-hour expiry capped by event start and overnight fallback',()=>{
+ const now=Date.parse('2026-12-03T08:00:00Z');
+ for(const hours of [24,48,72])assert.equal(ev(`holdDeadline_('2026-12-10','18:00',${hours},${now})`),new Date(now+hours*3600000).toISOString());
+ assert.equal(ev(`holdDeadline_('2026-12-04','09:00',72,${now})`),'2026-12-04T07:00:00.000Z');
+ assert.equal(ev(`holdDeadline_('2026-12-03','09:00',24,${now})`),'');
+ assert.equal(ev(`holdDeadline_('2026-12-04','09:00',10,${now})`),'');
+ assert.equal(ev("holdEnd_('23:30')"),'01:30');
+ assert.equal(ev(`holdExpired_({status:'Opțiune',optiunePana:'2026-12-03T08:00:00.000Z'},${now})`),true);
+ assert.equal(ev(`holdExpired_({status:'Opțiune',optiunePana:'2026-12-03'},${now})`),false);
+ assert.equal(ev("clean_({status:'Opțiune',data:'2026-12-04',optiunePana:'2026-12-04T07:00:00.000Z'}).optiunePana"),'2026-12-04T07:00:00.000Z');
+});
 ev(`var fixtureEvents=[{id:'e1',titlu:'Show 1',data:'2026-12-03',start:'18:00',status:'Confirmat',module:'tech',productionId:'p',responsabil:'Mihai'},{id:'e2',titlu:'Show 2',data:'2026-12-03',start:'21:00',status:'Confirmat',module:'tech',productionId:'p',responsabil:'Mihai'}];var fixtureTasks=[];var fixtureTemplates=[{cod:'rider',modul:'tech',sarcina:'Rider',responsabil:'Mihai',zile:4,critica:true,scope:'producție',dependsOn:''},{cod:'confirm',modul:'tech',sarcina:'Confirmare',responsabil:'Mihai',zile:2,critica:true,scope:'producție',dependsOn:'rider'}];readAll_=()=>fixtureEvents;readTemplates_=()=>fixtureTemplates;readTable_=(sheet)=>sheet===SHEET_TASKS?fixtureTasks.map((t,i)=>({...t,_row:i+2})):[];appendTableRows_=(name,cols,num,rows)=>fixtureTasks.push(...rows.map(x=>({...x})));writeTableRow_=(n,c,nu,row,o)=>fixtureTasks[row-2]={...o};log_=()=>{};USER_={name:'Mihai',manager:true,finance:true,publish:true};readLists_=()=>({responsabili:['Mihai','Ioana'],spatii:[{name:'Sala mare'}],statusuri:['Confirmat','Opțiune','Anulat'],pauza:30});`);
 test('generated dependencies and no duplicate shared tasks',()=>{ev("syncOperationsTasks_(fixtureEvents.map(e=>({ev:e,prev:null})))");assert.equal(ev("fixtureTasks.length"),2);assert.equal(ev("fixtureTasks[1].dependsOn===fixtureTasks[0].id"),true);ev("syncOperationsTasks_(fixtureEvents.map(e=>({ev:e,prev:null})))");assert.equal(ev("fixtureTasks.length"),2);});
 ev("var originalTeam=team_;team_=()=>[{name:'Mihai'},{name:'Ioana'}]");
@@ -577,5 +589,11 @@ test('Eventbook detects an ambiguous changed showtime, but accepts explicit seco
  assert.equal(ev("eventbookPlan_({...ebBatch,screenings:[eb,ebShift]},[oldEb],'2026-12-02').creates[0].start"),'20:00');
  assert.equal(ev("eventbookPlan_(ebBatch,[{...oldEb,bilLink:'',titlu:'Film nou'}],'2026-12-02').existing.length"),1);
  assert.equal(ev("eventbookPlan_(ebBatch,[{...oldEb,bilLink:'https://eventbook.ro/film/bilete-film-diferit'}],'2026-12-02').creates.length"),1);
+});
+test('active HOLD blocks occupancy, expired HOLD does not, and neither is a managerial event',()=>{
+ ev("var holdNow={id:'hold',data:'2027-01-03',start:'18:00',sfarsit:'20:00',spatiu:'Sala mare',status:'Opțiune',tip:'Închiriere sală',optiunePana:new Date(Date.now()+3600000).toISOString()};var claimRoom={...holdNow,id:'event',status:'Confirmat',optiunePana:''};");
+ assert.equal(ev("findConflicts_(claimRoom,[holdNow],[]).length"),1);
+ assert.equal(ev("findConflicts_(claimRoom,[{...holdNow,optiunePana:new Date(Date.now()-1).toISOString()}],[]).length"),0);
+ assert.equal(ev("aiCalendarCounts_([holdNow,claimRoom]).events.total"),1);
 });
 console.log(checks.length+' backend checks passed');
