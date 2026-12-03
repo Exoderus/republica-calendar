@@ -521,6 +521,8 @@ test('AI reads staffing register for exact evening question; distinguishes plann
 test('chat context resolves event name, history and role without finance or contacts leaking',()=>{ev("aiFixture.events.push({id:'b',data:'2027-08-03',titlu:'Festival Aurora',status:'Confirmat',tehnic:'Mixer',valoare:1000});aiFixture.rider=[{eventId:'b',echipament:'Mixer',cost:50}]");assert.equal(ev("aiChatContext_(aiFixture,{question:'Riscuri pentru Festival Aurora'},{name:'Mara',publish:true},[]).events[0].id"),'b');assert.equal(ev("aiChatContext_(aiFixture,{question:'și riderul?'},{name:'Mara',publish:true},[{role:'user',text:'Festival Aurora'}]).rider[0].echipament"),'Mixer');assert.equal(ev("JSON.stringify(aiChatContext_(aiFixture,{question:'Event'},{name:'Liviu',taskOnly:true},[])).includes('SECRET')"),false);assert.equal(ev("'finance' in aiChatContext_(aiFixture,{question:'financiar'},{name:'Mara',finance:false},[])"),false);});
 test('chat does not need confirmation, rejects finance PDF for nonfinance and validates task proposal IDs',()=>{ev(`contractAiReady_=()=>true;getData=()=>({...aiFixture,lists:{responsabili:['Ioana','Mihai']}});aiProps.OPERATIONS_OPENAI_MODEL='gpt-6-luna';aiExecute_=(kind,payload,identity,validate)=>({ok:true,kind,result:validate({answer:'Răspuns',tasks:[{eventId:'b',title:'Nou',owner:'Ioana',due:'2027-08-02',priority:'Normală',reason:'test'},{eventId:'unknown',title:'Invalid'}]})});USER_={name:'Mara',role:'Comunicare',publish:true};`);assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks[0].owner"),'Mara');assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),1);assert(ev("aiAssist_({mode:'chat',question:'PDF',eventId:'b',docId:'x'}).error"));ev("USER_={name:'Liviu',taskOnly:true}");assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),0);ev("USER_={name:'Alina',accounting:true}");assert(ev("aiAssist_({mode:'chat',question:'test'}).error"));});
 test('contract scope selection protects separate and recurring representations and receipt ledger',()=>{
+ ev("var originalInvoiceSnapshot=invoiceSnapshot_;invoiceSnapshot_=()=>({invoiceDocsReady:true,invoices:[]})");
+
  ev(`var sc=[{id:'one',status:'Confirmat',productionId:'p',modificatLa:'1',valoare:10000},{id:'two',status:'Confirmat',productionId:'p',modificatLa:'2'},{id:'three',status:'Confirmat',productionId:'p',modificatLa:'3'},{id:'other',status:'Confirmat',productionId:'q',modificatLa:'4'}];var sr={principalId:'one',items:[{id:'one',expectedModified:'1'},{id:'two',expectedModified:'2'}],financial:{valoare:'10000',paymentTerms:'15 zile'}};var sp=contractScopePlan_(sc[0],sr,sc,[])`);
  assert.equal(ev("sp.changes.length"),2);assert.equal(ev("sp.changes[1].sharedContractId"),'one');assert.equal(ev("sp.changes[0].valoare"),10000);assert.equal(ev("sc[2].sharedContractId"),undefined);
  assert.match(ev("contractScopePlan_(sc[0],sr,[sc[0],{...sc[1],valoare:5000},...sc.slice(2)],[]).error"),/exclusiv|sume/);
@@ -529,6 +531,10 @@ test('contract scope selection protects separate and recurring representations a
  assert.match(ev("contractScopePlan_(sc[0],{...sr,financial:{valoare:5000}},sc,[]).error"),/diferită/);
  assert.match(ev("contractScopePlan_(sc[0],sr,[...sc,{id:'four',status:'Confirmat',sharedContractId:'one'}],[]).error"),/toate/);
  assert.match(ev("contractScopePlan_(sc[0],{...sr,items:[sr.items[0],{id:'two',expectedModified:'stale'}]},sc,[]).error"),/modificată/);
+ ev("invoiceSnapshot_=()=>({invoiceDocsReady:true,invoices:[{eventId:'two'}]})");
+ assert.match(ev("contractScopePlan_(sc[0],sr,sc,[]).error"),/facturi/);
+ ev("invoiceSnapshot_=()=>({invoiceDocsReady:true,invoices:[]})");
+
 });
 test('contract clauses distinguish party, merge obvious duties and retain conditional exceptions',()=>{
  assert.equal(ev("contractDuty_({title:'Asigurarea sonorizării și luminilor', evidence:'pune la dispoziția chiriașului instalația de sonorizare',party:'locator'}).target"),'equipment');
@@ -619,5 +625,66 @@ test('active HOLD blocks occupancy, expired HOLD does not, and neither is a mana
  assert.equal(ev("findConflicts_(claimRoom,[holdNow],[]).length"),1);
  assert.equal(ev("findConflicts_(claimRoom,[{...holdNow,optiunePana:new Date(Date.now()-1).toISOString()}],[]).length"),0);
  assert.equal(ev("aiCalendarCounts_([holdNow,claimRoom]).events.total"),1);
+});
+test('invoice metadata, permissions, document scope and no receipt mutations',()=>{
+ ev("invoiceSnapshot_=originalInvoiceSnapshot");
+ assert.equal(ev("actionAllowed_({finance:true,financeWrite:true,accounting:true},'invoice_upload')"),true);
+ assert.equal(ev("actionAllowed_({finance:true},'invoice_get')"),true);
+ assert.equal(ev("actionAllowed_({finance:true},'invoice_save')"),false);
+ assert.equal(ev("actionAllowed_({finance:true,taskOnly:true,financeWrite:true},'invoice_get')"),false);
+ assert.equal(ev("actionAllowed_({finance:false,financeWrite:true},'invoice_analyze')"),false);
+ assert.equal(ev("invoicePatch_({moneda:'RON',net:'100',tva:'19',total:'119'}).row.total"),'119');
+ assert.equal(ev("invoicePatch_({moneda:'RON',net:'-100',tva:'-19',total:'-119'}).row.net"),'-100');
+ assert.equal(ev("invoicePatch_({moneda:'RON',net:'0',tva:'0',total:'0'}).row.net"),'0');
+ assert.equal(ev("invoicePatch_({}).row.net"),'');
+ assert(ev("invoicePatch_({moneda:'RON',net:'100',tva:'19',total:'120'}).error"));
+ assert(ev("invoicePatch_({moneda:'RON',net:'1.234'}).error"));
+ assert(ev("invoicePatch_({moneda:'RON',dataFactura:'2026-12-03',scadenta:'2026-12-02'}).error"));
+ assert(ev("invoicePatch_({total:'100'}).error"));
+ assert(ev("invoicePatch_({received:100}).error"));
+ assert.equal(ev("invoiceFacts_({facts:{total:{value:'12.34',evidence:'Total 12.34',page:1},net:{value:'12.345',evidence:'x'},scadenta:{value:'2026-02-31',evidence:'x'}}}).facts.total.value"),'12.34');
+ assert.equal(ev("invoiceFacts_({facts:{net:{value:'12.345',evidence:'x'}}}).facts.net"),undefined);
+ assert.equal(ev("invoicePublic_({id:'i',fileId:'secret',digest:'secret',_row:2}).fileId"),undefined);
+ ev("USER_={name:'Alina',finance:true,financeWrite:true};readAll_=()=>[{id:'parent',status:'Confirmat'},{id:'child',sharedContractId:'parent'},{id:'old',arhivat:'DA'}];var invRows=[{id:'i',eventId:'parent',filename:'f.pdf',modificatLa:'1',fileId:'secret',digest:'secret',_row:2}];invoiceRead_=()=>invRows;var invoiceWrites=[];writeTableRow_=(name,cols,num,row,o)=>invoiceWrites.push({name,row,o});log_=()=>{}");
+ assert.equal(ev("invoiceEvent_('child',true)"),null);
+ assert.equal(ev("invoiceEvent_('old',true)"),null);
+ assert(ev("invoiceEvent_('old',false)"));
+ assert(ev("invoiceSave_('parent','i','old',{moneda:'RON',total:'100'}).error"));
+ assert.equal(ev("invoiceWrites.length"),0);
+ assert(ev("invoiceSave_('parent','i','1',{moneda:'RON',net:'100',tva:'0',total:'100'}).ok"));
+ assert.equal(ev("invoiceWrites.length"),1);
+ assert.equal(ev("invoiceWrites[0].name"),'Facturi');
+ assert.equal(ev("invoiceWrites[0].o.fileId"),'secret');
+ assert.equal(ev("invoiceSave_('child','i','1',{moneda:'RON',total:'100'}).ok"),undefined);
+ assert.equal(ev("invoiceWrites.length"),1);
+ assert(ev("invoiceAnalyze_('parent','i',false).error"));
+});
+test('invoice PDF archive is scoped, duplicate-safe and writes only the invoice register',()=>{
+ ev(`var invFiles=[],invStored=[],invAppends=[],invSheetCreates=0,invFolder={getId:()=> 'invoicefolder',getFilesByType:()=>iter(invFiles),createFile:blob=>{const fid='invfile'+invFiles.length;const f={getName:()=>blob.name,getId:()=>fid,isTrashed:()=>false,getMimeType:()=> 'application/pdf',getSize:()=>blob.bytes.length,getBlob:()=>({getBytes:()=>blob.bytes}),getParents:()=>iter([{getId:()=> 'invoicefolder'}])};invFiles.push(f);return f;}};
+ USER_={name:'Alina',finance:true,financeWrite:true};readAll_=()=>[{id:'parent',titlu:'Parent',status:'Confirmat'},{id:'child',sharedContractId:'parent'}];
+ invoiceRead_=()=>invStored;invoiceSheet_=create=>{if(create)invSheetCreates++;return {}};
+ contractEventFolder_=(id,create,title,dir)=>id==='parent'&&dir===INVOICE_DIR?invFolder:null;
+ Utilities.base64Decode=s=>s==='JVBERi0='?[37,80,68,70,45]:s==='JVBERi0x'?[37,80,68,70,45,49]:[1,2,3];
+ Utilities.computeDigest=(a,b)=>Array(32).fill(b.length);Utilities.DigestAlgorithm={SHA_256:'sha'};
+ Utilities.newBlob=(bytes,mime,name)=>({bytes,mime,name});Utilities.base64Encode=()=> 'pdf-bytes';
+ DriveApp={getFileById:id=>invFiles.find(x=>x.getId()===id)};
+ appendTableRows_=(name,cols,num,rows)=>{invAppends.push(name);invStored.push(...rows)};log_=()=>{};`);
+ assert(ev("invoiceUpload_('child','x.pdf','JVBERi0=').error"));
+ assert(ev("invoiceUpload_('parent','x.pdf','abc').error"));
+ assert.equal(ev("invSheetCreates"),0);
+ assert(ev("invoiceUpload_('parent','x.pdf','JVBERi0=').ok"));
+ assert.equal(ev("invStored.length"),1);
+ assert.equal(ev("invoiceUpload_('parent','renamed.pdf','JVBERi0=').duplicate"),true);
+ assert.equal(ev("invFiles.length"),1);
+ assert(ev("invoiceUpload_('parent','second.pdf','JVBERi0x').ok"));
+ assert.equal(ev("invAppends.join(',')"),'Facturi,Facturi');
+ assert.equal(ev("invoiceGet_('parent',invStored[0].id).base64"),'pdf-bytes');
+ assert(ev("invoiceGet_('child',invStored[0].id).error"));
+ assert.equal(ev("invoiceSnapshot_().invoices.length"),2);
+ assert.equal(ev("invoiceSnapshot_().invoices[0].fileId"),undefined);
+ ev("USER_={finance:false};");
+ assert(ev("invoiceGet_('parent',invStored[0].id).error"));
+ assert(ev("invoiceUpload_('parent','x.pdf','JVBERi0=').error"));
+ assert.equal(ev("invStored.length"),2);
 });
 console.log(checks.length+' backend checks passed');

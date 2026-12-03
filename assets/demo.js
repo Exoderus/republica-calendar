@@ -10,7 +10,7 @@ function buildDemo(){
   const e=(id,titlu,data,start,sfarsit,spatiu,tip,status,more={})=>({id,titlu,data,start,sfarsit,spatiu,tip,status,responsabil:'Ioana',module:'contract,tehnic,comunicare,bilete,personal,concession,montaj,dupa',vizibil:'Public',aprobatPublicare:'',creatLa:'2026-11-12 07:00:00',modificatLa:'1',...more});
   const events=[e('DE1','Teo, Vio și Costel – Orizont Electric','2026-12-03','18:30','20:00','Sala mare','Stand-up','Confirmat',{productionId:'DP1',montaj:'15:00',proba:'17:00',probaResponsabil:'Bogdan',acces:'18:00',deschide:'Bogdan',participanti:450}),e('DE2','Teo, Vio și Costel – Orizont Electric, show 2','2026-12-03','21:00','22:30','Sala mare','Stand-up','Confirmat',{productionId:'DP1',acces:'20:30',demontaj:'23:30',inchide:'Bogdan',participanti:450}),e('DE3','Ansamblul Etnofolcloric Plăieșii','2026-12-04','19:00','21:00','Sala mare','Concert','Confirmat',{acces:'18:00',montaj:'15:00',participanti:400}),e('DE4','Casa Tâmplarului','2026-12-06','08:00','12:30','Sala mare','Închiriere sală','Confirmat',{vizibil:'Privat',module:'contract,personal'}),e('DE5','Balul Bobocilor FSEGA','2026-12-07','19:00','23:30','Sala mare','Concert','Confirmat'),e('DE6','Gospel – John Lakin & Friends','2026-12-09','19:00','21:00','Sala mare','Concert','Confirmat'),e('DE7','Seară de film și dialog','2026-12-11','18:00','20:30','Republica Culture Hub','Proiecție film','Opțiune',{optiunePana:'2026-12-05',module:'comunicare,personal,bar'}),e('DE8','Întâlnire de comunitate','2026-12-12','17:00','19:00','Republica Café','Eveniment Culture Hub','Opțiune',{optiunePana:'2026-12-04',module:'bar,comunicare'})];
   events[0].valoare=10000;events[0].avans=3000;events[0].adusDe='Ioana';events[1].valoare=5000;events[1].adusDe='Ioana';
-  const d={version:2,aiReady:true,financeReady:true,commissionRates:true,contractAiReady:true,financialLedger:[],archivedFinancialEvents:[],now,taskWritableOwners:['Mihai','Ioana'],user:{name:'Mihai',role:'Manager',aiCostAdmin:true,manager:true,finance:true,financeWrite:true,publish:true,readonly:false},lists:{spatii:spaces,tipuri:types,responsabili:['Mihai','Ioana','Bogdan','Echipa bar','Liviu','Alina','Matei Jr'],statusuri:['Opțiune','Confirmat','Anulat'],pragConcession:150,spatiuConcession:'Sala mare',pauza:30},modules,templates,events,tasks:[],rider:[],productions:[{id:'DP1',titlu:'Orizont Electric',responsabil:'Ioana',note:'Două reprezentații în aceeași zi',modificatLa:'1'}],resources:[{id:'DR1',nume:'Mixer digital',tip:'Echipament',cantitate:1,modificatLa:'1'},{id:'DR2',nume:'Microfoane wireless',tip:'Echipament',cantitate:4,modificatLa:'1'},{id:'DR3',nume:'Tehnician',tip:'Personal',cantitate:2,modificatLa:'1'}],reservations:[{id:'DB1',eventId:'DE1',resourceId:'DR1',start:'2026-12-03T15:00',end:'2026-12-03T23:30',cantitate:1,stare:'Rezervat',modificatLa:'1'}],documents:[],history:[]};
+  const d={version:2,aiReady:true,financeReady:true,commissionRates:true,invoiceDocsReady:true,invoices:[],contractAiReady:true,financialLedger:[],archivedFinancialEvents:[],now,taskWritableOwners:['Mihai','Ioana'],user:{name:'Mihai',role:'Manager',aiCostAdmin:true,manager:true,finance:true,financeWrite:true,publish:true,readonly:false},lists:{spatii:spaces,tipuri:types,responsabili:['Mihai','Ioana','Bogdan','Echipa bar','Liviu','Alina','Matei Jr'],statusuri:['Opțiune','Confirmat','Anulat'],pragConcession:150,spatiuConcession:'Sala mare',pauza:30},modules,templates,events,tasks:[],rider:[],productions:[{id:'DP1',titlu:'Orizont Electric',responsabil:'Ioana',note:'Două reprezentații în aceeași zi',modificatLa:'1'}],resources:[{id:'DR1',nume:'Mixer digital',tip:'Echipament',cantitate:1,modificatLa:'1'},{id:'DR2',nume:'Microfoane wireless',tip:'Echipament',cantitate:4,modificatLa:'1'},{id:'DR3',nume:'Tehnician',tip:'Personal',cantitate:2,modificatLa:'1'}],reservations:[{id:'DB1',eventId:'DE1',resourceId:'DR1',start:'2026-12-03T15:00',end:'2026-12-03T23:30',cantitate:1,stare:'Rezervat',modificatLa:'1'}],documents:[],history:[]};
   events.forEach(e=>demoSync(d,e));d.tasks.filter(t=>['C1','P1'].includes(t.sablon)&&t.eventId==='DE1').forEach(t=>t.stare='Gata');d.tasks.push({id:'DTgeneral',sarcina:'Pregătirea ziarului-meniu pentru ianuarie',responsabil:'Mihai',stare:'În lucru',termen:'2026-12-05',prioritate:'Ridicată',modificatLa:'1'});return d;
 }
 function demoSync(d,e){
@@ -26,10 +26,10 @@ function demoSync(d,e){
  group.forEach(t=>{const tp=d.templates.find(x=>x.cod===t.sablon);if(tp&&tp.dependsOn&&isOpenTask(t))t.dependsOn=splitIds(tp.dependsOn).map(c=>group.find(x=>x.sablon===c)?.id||'missing:'+c).join(',');});
 }
 let demoData;
-const demoContractBytes=new Map();
+const demoContractBytes=new Map(),demoInvoiceBytes=new Map();
 function bootDemo(){
  try{demoData=JSON.parse(localStorage.getItem(DEMO_KEY))||buildDemo();}catch{demoData=buildDemo();}
- demoData.commissionRates=true;
+ demoData.commissionRates=true;demoData.invoiceDocsReady=true;demoData.invoices=demoData.invoices||[];
  demoData.bar=demoData.bar||{ready:true,rows:[],available:['Veronica','Raluca','Mara','Matei Jr','Alina'],own:''};
  S.data=structuredClone(demoData); S.month=new Date(2026,11,1); document.body.classList.add('demo');
  $('environmentBanner').innerHTML='<span>MEDIU DEMO · date fictive, izolate de Google Drive</span><button id="resetDemo">Resetează datele demo</button>'; $('resetDemo').onclick=()=>{if(confirm('Resetezi numai datele demonstrative?')){localStorage.removeItem(DEMO_KEY);location.reload();}};
@@ -56,6 +56,28 @@ async function demoApi(action,args){
  if(action==='ai_usage'||action==='ai_budget'){if(d.user.aiCostAdmin!==true)return err('Acces rezervat proprietarului.');if(action==='ai_budget'){d.aiBudget=Number(args.amount);persist();}return {ok:true,month:d.now.slice(0,7),budgetMicros:(d.aiBudget??5)*1e6,requests:0,input:0,output:0,micros:0,reserved:0,cacheHits:0,failed:0,uncertain:0,byKind:{},model:'Demo — fără API'};}
  if(action==='ai_assist'){if(args.mode!=='chat'&&!args.consent)return err('Confirmare necesară.');return {ok:true,cached:true,model:'Demo',result:{answer:'Exemplu demonstrativ, fără cerere API. Verifică sarcinile critice și confirmă echipamentele.',window:'Date fictive',tasks:(args.mode==='tasks'||args.mode==='chat'&&/sarcini/i.test(args.question||''))?[{eventId:args.eventId||'DE1',title:'Verifică alimentarea echipamentului',owner:d.user.name,due:d.now,priority:'Normală',reason:'Propunere de test'}]:[]}};}
  if(action==='bootstrap'){d.bar=d.bar||{ready:true,rows:[],available:['Veronica','Raluca','Mara','Matei Jr','Alina'],own:''};d.events.forEach(e=>{if(holdExpired(e))e.status='Anulat';});return structuredClone(d);}
+ if(['invoice_upload','invoice_get','invoice_save','invoice_analyze'].includes(action)){
+  if(!d.user.finance||d.user.taskOnly||action!=='invoice_get'&&!d.user.financeWrite)return err('Acces financiar necesar.');
+  const event=d.events.concat(d.archivedFinancialEvents||[]).find(e=>e.id===args.eventId);
+  if(!event||event.sharedContractId||action!=='invoice_get'&&event.arhivat==='DA')return err('Contract principal indisponibil.');
+  d.invoices=d.invoices||[];
+  if(action==='invoice_upload'){
+   const existing=d.invoices.find(x=>x.eventId===event.id&&demoInvoiceBytes.get(x.id)===args.base64);if(existing)return {ok:true,row:structuredClone(existing),duplicate:true};
+   if(!/\.pdf$/i.test(args.filename)||!String(args.base64||'').startsWith('JVBERi0'))return err('Alege un PDF valid.');
+   const row={id:id('DI'),eventId:event.id,filename:args.filename,numar:'',dataFactura:'',moneda:'',net:'',tva:'',total:'',scadenta:'',creatLa:now,modificatLa:now};
+   demoInvoiceBytes.set(row.id,args.base64);d.invoices.push(row);persist();return {ok:true,row:structuredClone(row)};
+  }
+  const row=d.invoices.find(x=>x.id===args.id&&x.eventId===event.id);if(!row)return err('Factura indisponibilă.');
+  if(action==='invoice_get')return demoInvoiceBytes.has(row.id)?{ok:true,filename:row.filename,base64:demoInvoiceBytes.get(row.id)}:err('PDF demo indisponibil după reîncărcare.');
+  if(action==='invoice_analyze'){
+   if(args.consent!==true)return err('Confirmare necesară.');
+   return {ok:true,expectedModified:row.modificatLa,result:{facts:Object.fromEntries(Object.entries({numar:'DEMO-123',dataFactura:'2026-12-02',moneda:'RON',net:'10000',tva:'0',total:'10000',scadenta:'2026-12-17'}).map(([k,value])=>[k,{value,evidence:'Exemplu demonstrativ',page:1}])),warnings:[]}};
+  }
+  if(row.modificatLa!==args.expectedModified)return err('Factura a fost modificată.');
+  const f=args.fields||{},allowed=['numar','dataFactura','moneda','net','tva','total','scadenta'];
+  if(Object.keys(f).some(k=>!allowed.includes(k))||['net','tva','total'].some(k=>f[k]!==''&&!/^-?\d+(?:[.,]\d{1,2})?$/.test(String(f[k])))||[f.net,f.tva,f.total].some(v=>v!=='')&&!/^[A-Z]{3}$/.test(f.moneda)||[f.net,f.tva,f.total].every(v=>v!=='')&&Math.round(Number(f.net)*100)+Math.round(Number(f.tva)*100)!==Math.round(Number(f.total)*100)||f.dataFactura&&!actualDate(f.dataFactura)||f.scadenta&&(!actualDate(f.scadenta)||f.dataFactura&&f.scadenta<f.dataFactura))return err('Date factură invalide.');
+  Object.assign(row,f,{modificatLa:now});persist();return {ok:true,row:structuredClone(row)};
+ }
  if(['contract_upload','contract_get','contract_analyze','contract_tasks_create','contract_scope_apply'].includes(action)){
   if(!d.user.finance||d.user.taskOnly)return err('Acces financiar necesar.');
   if(action!=='contract_get'&&(d.user.readonly||d.user.accounting))return err('Acces de editare necesar.');
@@ -71,7 +93,7 @@ async function demoApi(action,args){
   if(action==='contract_scope_apply'){
    const items=args.items||[],ids=new Set(items.map(x=>x.id)),root=d.events.find(x=>x.id===args.principalId),selected=items.map(x=>d.events.find(e=>e.id===x.id&&e.modificatLa===x.expectedModified));
    if(items.length<(args.single===true?1:2)||ids.size!==items.length||!ids.has(event.id)||!ids.has(root?.id)||root.sharedContractId||selected.some(x=>!x||x.status!=='Confirmat'||x.productionId!==event.productionId))return err('Selecție invalidă sau modificată.');
-   if(selected.some(x=>x.id!==root.id&&(x.sharedContractId&&x.sharedContractId!==root.id||['valoare','avans','pachetBar'].some(k=>Number(x[k])>0)||x.paymentTerms||x.invoiceSent||x.invoiceDueOverride||d.financialLedger.some(r=>r.eventId===x.id&&!r.anulatLa))))return err('Reprezentația are deja sume sau încasări.');
+   if(selected.some(x=>x.id!==root.id&&(x.sharedContractId&&x.sharedContractId!==root.id||['valoare','avans','pachetBar'].some(k=>Number(x[k])>0)||x.paymentTerms||x.invoiceSent||x.invoiceDueOverride||d.financialLedger.some(r=>r.eventId===x.id&&!r.anulatLa)||(d.invoices||[]).some(r=>r.eventId===x.id))))return err('Reprezentația are deja sume sau încasări.');
    if(d.events.some(x=>ids.has(x.sharedContractId)&&(!ids.has(x.id)||x.sharedContractId!==root.id)))return err('Păstrează asocierea existentă.');
    const patch=args.financial||{};const oldRoot=event.sharedContractId||event.id,unresolved=d.events.some(x=>x.id!==event.id&&x.status==='Confirmat'&&event.productionId&&x.productionId===event.productionId&&(x.sharedContractId||x.id)!==oldRoot);
    if((selected.some(x=>x.id!==root.id&&x.sharedContractId!==root.id)||unresolved&&Object.keys(patch).some(k=>!['contractRef','contractDate'].includes(k)))&&args.scopeConfirmed!==true)return err('Confirmă explicit reprezentațiile acoperite de contract.');

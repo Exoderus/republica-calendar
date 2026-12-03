@@ -121,6 +121,16 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  assert.equal(await page.evaluate(()=>S.data.events.find(x=>x.id==='DE1').valoare),10000);
  await page.locator('#dClose').click();await page.locator('[data-fin-event="DE1"]').click();
 
+ const beforeInvoice=await page.evaluate(()=>JSON.stringify({events:S.data.events,ledger:S.data.financialLedger}));
+ await page.locator('#uploadInvoice').click();await page.locator('#invoiceFile').setInputFiles({name:'Factura-test.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4\n%%EOF')});await page.locator('#invoiceUploadSave').click();
+ await page.locator('#invoiceAi').waitFor();page.once('dialog',d=>d.accept());await page.locator('#invoiceAi').click();await page.locator('#invoiceUseFacts').waitFor();
+ assert.equal(await page.locator('#inv_total').inputValue(),'');
+ await page.locator('#invoiceUseFacts').click();assert.equal(await page.locator('#inv_total').inputValue(),'10000');
+ await page.locator('#invoiceMetaSave').click();await page.locator('[data-invoice-download]').waitFor();
+ assert.match(await page.locator('#sheet').innerText(),/Total net egal cu contractul/);
+ const invoiceDownload=page.waitForEvent('download');await page.locator('[data-invoice-download]').click();assert.equal((await invoiceDownload).suggestedFilename(),'Factura-test.pdf');
+ assert.equal(await page.evaluate(()=>JSON.stringify({events:S.data.events,ledger:S.data.financialLedger})),beforeInvoice);
+ await page.screenshot({path:'/tmp/republica-invoice.png',fullPage:true});
  await page.locator('#newReceipt').click();await page.locator('#finEntryAmount').fill('4000');await page.locator('#finEntryRef').fill('Factura test / extras');await page.locator('#finEntrySave').click();await page.locator('#newReceipt').waitFor();
  assert(await page.evaluate(()=>financeTotals(S.data.events.find(e=>e.id==='DE1'),S.data.financialLedger).due===0));
  await page.locator('#finClose').click();
