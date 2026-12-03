@@ -14,7 +14,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('[data-bar-day="2026-12-03"]').click();
  assert.match(await page.locator('[data-bar-day="2026-12-03"]').innerText(),/Veronica/);
  assert.match(await page.locator('[data-bar-day="2026-12-05"]').innerText(),/Raluca/);
- await page.locator('#barNew').click();
+ await page.locator('#barDayException').click();
  await page.locator('#barStart').fill('11:00');await page.locator('#barEnd').fill('13:00');
  await page.locator('#barCover').selectOption('Mara');await page.locator('#barSave').click();
  await page.getByText('Confirmare în așteptare · 120 min',{exact:true}).waitFor();
@@ -23,6 +23,15 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  page.once('dialog',d=>d.accept());await page.locator('[data-bar-cancel]').click();
  await page.getByText('Acoperire de bază confirmată',{exact:true}).waitFor();
  assert.equal(await page.evaluate(()=>JSON.stringify(S.data.events)),beforeBar);
+ await page.locator('#barDaySupport').click();
+ await page.locator('#barStart').fill('17:00');await page.locator('#barEnd').fill('20:00');
+ for(const name of ['Mara','Matei Jr','Alina'])await page.locator('[data-bar-cover][value="'+name+'"]').check();
+ await page.locator('#barConfirmed').selectOption('yes');await page.locator('#barSave').click();
+ await page.getByText('Veronica, Mara, Matei Jr, Alina',{exact:true}).waitFor();
+ assert.equal(await page.locator('#sheet [data-bar-edit]').count(),3);
+ assert.equal(await page.evaluate(()=>JSON.stringify(S.data.events)),beforeBar);
+ await page.screenshot({path:'/tmp/republica-bar-day.png'});
+ await page.locator('#barDayClose').click();
  await page.locator('#barMonth').selectOption('2027-01');
  assert.match(await page.locator('[data-bar-day="2027-01-01"]').innerText(),/Veronica/);
  await page.locator('[data-view="acasa"]').click();
