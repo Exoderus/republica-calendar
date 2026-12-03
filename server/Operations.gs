@@ -37,6 +37,7 @@ function actionAllowed_(user,action){
   if(action==='bar_reply')return !user.readonly&&!user.accounting;
   if(action==='ai_assist')return !user.accounting;
   if(['contract_get','invoice_get'].includes(action))return !!user.finance&&!user.taskOnly;
+  if(action==='contract_signature')return !user.readonly&&(financeCanConfirm_(user)||contractWritable_(user));
   if(['invoice_upload','invoice_save','invoice_analyze'].includes(action))return invoiceWritable_(user);
   if(['contract_upload','contract_analyze','contract_tasks_create','contract_scope_apply'].includes(action))return contractWritable_(user);
   if(action==='finance_rate')return !!user.manager&&!user.readonly&&financeCanConfirm_(user);
@@ -85,7 +86,7 @@ function redactRider_(r) { if (!r || USER_.finance) return r; const v=Object.ass
 function redactData_(d) {
   d.events=d.events.map(redactEvent_); d.rider=d.rider.map(redactRider_);
   delete d.lists.comisioane;
-  if(!USER_.finance){delete d.financeReady;delete d.contractAiReady;delete d.invoiceDocsReady;delete d.invoices;delete d.financialLedger;delete d.archivedFinancialEvents;}
+  if(!USER_.finance){delete d.financeReady;delete d.contractAiReady;delete d.invoiceDocsReady;delete d.invoices;delete d.signatureReady;delete d.contractSignatures;delete d.financialLedger;delete d.archivedFinancialEvents;}
   if (!USER_.finance) { d.documents=d.documents.filter(x=>!['Contract','Financiar','Dosar'].includes(x.tip)); }
   if(USER_.taskOnly){d.documents=[];d.rider=[];d.productions=d.productions.map(p=>{const {note,...rest}=p;return rest;});d.tasks=d.tasks.map(t=>t.responsabil===USER_.name?t:{...t,note:'',motiv:''});}
   return d;
@@ -686,6 +687,43 @@ function contractBytes_(base64){
   if(typeof base64!=='string'||!base64.length||base64.length>Math.ceil(CONTRACT_MAX/3)*4||base64.length%4!==0||!/^[A-Za-z0-9+/]+={0,2}$/.test(base64))return null;
   let bytes;try{bytes=Utilities.base64Decode(base64);}catch(_){return null;}
   return bytes.length>=5&&bytes.length<=CONTRACT_MAX&&[37,80,68,70,45].every((v,i)=>bytes[i]===v)?bytes:null;
+}
+// Separate audit registry for reviewed signatures; original PDFs and event/ledger rows are immutable here.
+const SIGNATURE_SHEET='SemnaturiContracte';
+const SIGNATURE_COLS=['id','eventId','state','note','modificatDe','modificatLa'];
+const SIGNATURE_STATES=['unverified','unsigned','unilateral','bilateral'];
+function signatureSheet_(create){
+ const ss=ss_();let sh=ss.getSheetByName(SIGNATURE_SHEET);
+ if(!sh&&create){sh=ss.insertSheet(SIGNATURE_SHEET);sh.getRange(1,1,1,SIGNATURE_COLS.length).setValues([SIGNATURE_COLS]);sh.setFrozenRows(1);}
+ if(sh&&(sh.getMaxColumns()<SIGNATURE_COLS.length||sh.getRange(1,1,1,SIGNATURE_COLS.length).getDisplayValues()[0].some((h,i)=>h!==SIGNATURE_COLS[i])))throw Error('Registrul semnăturilor are structură incompatibilă.');
+ return sh;
+}
+function signatureRead_(){
+ if(!signatureSheet_(false))return [];
+ const all=readTable_(SIGNATURE_SHEET,SIGNATURE_COLS,[]);
+ if(new Set(all.map(x=>x.id)).size!==all.length||all.some(x=>!SIGNATURE_STATES.includes(x.state)))throw Error('Registrul semnăturilor conține date nevalide.');
+ return all;
+}
+function signatureSnapshot_(){
+ try{return {signatureReady:true,contractSignatures:signatureRead_().map(strip_)};}catch(e){console.error('Semnături: '+String(e.message||e));return {signatureReady:false,contractSignatures:[]};}
+}
+function signatureSave_(req){
+ if(!USER_||USER_.readonly||!(financeCanConfirm_(USER_)||contractWritable_(USER_)))return {error:'Acces de editare financiară necesar.'};
+ if(!SIGNATURE_STATES.includes(req.state)||typeof req.note!=='string'||req.note.length>1000)return {error:'Stare sau observații invalide.'};
+ if(req.state!=='unverified'&&!req.note.trim())return {error:'Notează ce ai verificat în PDF.'};
+ const lock=LockService.getScriptLock();lock.waitLock(20000);
+ try{
+  const cap=contractFile_(req.eventId,req.id);
+  if(!cap||cap.event.arhivat==='DA')return {error:'Contract indisponibil.'};
+  const all=signatureRead_(),old=all.find(x=>x.id===req.id);
+  if((old?.modificatLa||'')!==String(req.expectedModified||''))return {error:'Verificarea a fost modificată între timp. Reîncarcă.'};
+  if(old&&old.eventId!==cap.event.id)return {error:'Contractul nu corespunde registrului.'};
+  const row={id:cap.row.id,eventId:cap.event.id,state:req.state,note:safeText_(req.note.trim()),modificatDe:currentUser_(),modificatLa:stamp_()};
+  signatureSheet_(true);
+  if(old)writeTableRow_(SIGNATURE_SHEET,SIGNATURE_COLS,[],old._row,row);else appendTableRows_(SIGNATURE_SHEET,SIGNATURE_COLS,[],[row]);
+  log_(currentUser_(),'Verificare semnături',row.eventId,cap.event.titlu,(old?.state||'unverified')+' → '+row.state+' · '+row.id);
+  return {ok:true,row};
+ }finally{lock.releaseLock();}
 }
 function contractUpload_(eventId,filename,base64){
   if(!contractWritable_(USER_))return {error:'Acces de editare financiară necesar.'};
