@@ -519,7 +519,7 @@ test('AI reads staffing register for exact evening question; distinguishes plann
  ev("getData=oldGetBarAi;contractAiReady_=oldReadyBarAi;aiExecute_=oldExecBarAi;USER_=oldUserBarAi");
 });
 test('chat context resolves event name, history and role without finance or contacts leaking',()=>{ev("aiFixture.events.push({id:'b',data:'2027-08-03',titlu:'Festival Aurora',status:'Confirmat',tehnic:'Mixer',valoare:1000});aiFixture.rider=[{eventId:'b',echipament:'Mixer',cost:50}]");assert.equal(ev("aiChatContext_(aiFixture,{question:'Riscuri pentru Festival Aurora'},{name:'Mara',publish:true},[]).events[0].id"),'b');assert.equal(ev("aiChatContext_(aiFixture,{question:'și riderul?'},{name:'Mara',publish:true},[{role:'user',text:'Festival Aurora'}]).rider[0].echipament"),'Mixer');assert.equal(ev("JSON.stringify(aiChatContext_(aiFixture,{question:'Event'},{name:'Liviu',taskOnly:true},[])).includes('SECRET')"),false);assert.equal(ev("'finance' in aiChatContext_(aiFixture,{question:'financiar'},{name:'Mara',finance:false},[])"),false);});
-test('chat does not need confirmation, rejects finance PDF for nonfinance and validates task proposal IDs',()=>{ev(`contractAiReady_=()=>true;getData=()=>({...aiFixture,lists:{responsabili:['Ioana','Mihai']}});aiProps.OPERATIONS_OPENAI_MODEL='gpt-6-luna';aiExecute_=(kind,payload,identity,validate)=>({ok:true,kind,result:validate({answer:'Răspuns',tasks:[{eventId:'b',title:'Nou',owner:'Ioana',due:'2027-08-02',priority:'Normală',reason:'test'},{eventId:'unknown',title:'Invalid'}]})});USER_={name:'Mara',role:'Comunicare',publish:true};`);assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks[0].owner"),'Mara');assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),1);assert(ev("aiAssist_({mode:'chat',question:'PDF',eventId:'b',docId:'x'}).error"));ev("USER_={name:'Liviu',taskOnly:true}");assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),0);ev("USER_={name:'Alina',accounting:true}");assert(ev("aiAssist_({mode:'chat',question:'test'}).error"));});
+test('chat does not need confirmation, rejects finance PDF for nonfinance and validates task proposal IDs',()=>{ev(`contractAiReady_=()=>true;getData=()=>({...aiFixture,lists:{responsabili:['Ioana','Mihai']}});aiProps.OPERATIONS_OPENAI_MODEL='gpt-6-luna';aiExecute_=(kind,payload,identity,validate)=>kind==='chat_plan'?({ok:true,result:validate({domains:['calendar','tasks'],month:'',search:'Festival Aurora'})}):({ok:true,kind,result:validate({answer:'Răspuns',tasks:[{eventId:'b',title:'Nou',owner:'Ioana',due:'2027-08-02',priority:'Normală',reason:'test'},{eventId:'unknown',title:'Invalid'}]})});USER_={name:'Mara',role:'Comunicare',publish:true};`);assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks[0].owner"),'Mara');assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),1);assert(ev("aiAssist_({mode:'chat',question:'PDF',eventId:'b',docId:'x'}).error"));ev("USER_={name:'Liviu',taskOnly:true}");assert.equal(ev("aiAssist_({mode:'chat',question:'Festival Aurora'}).result.tasks.length"),0);ev("USER_={name:'Alina',accounting:true}");assert(ev("aiAssist_({mode:'chat',question:'test'}).error"));});
 test('contract scope selection protects separate and recurring representations and receipt ledger',()=>{
  ev("var originalInvoiceSnapshot=invoiceSnapshot_;invoiceSnapshot_=()=>({invoiceDocsReady:true,invoices:[]})");
 
@@ -706,5 +706,51 @@ test('contract signature review binds to a specific PDF, locks stale updates and
  assert(ev("signatureSave_({eventId:'parent',id:'doc',state:'bilateral',note:'p.5'}).error"));
  ev("USER_={name:'Read only',finance:true,financeWrite:true,readonly:true}");
  assert(!ev("actionAllowed_(USER_,'contract_signature')"));
+});
+test('V3 finance uses complete dashboard cohort, shared contracts and actual non-void receipts only',()=>{
+ ev(`var v3User={name:'Mihai',manager:true,finance:true};var v3D={now:'2026-12-06',financeReady:true,events:[
+ {id:'stand',titlu:'Teo, Vio și Costel – Stand-up',data:'2026-12-03',status:'Confirmat',tip:'Stand-up',valoare:6000,adusDe:'Ioana'},
+ {id:'stand2',titlu:'Teo, Vio și Costel – Stand-up',data:'2026-12-03',status:'Confirmat',tip:'Stand-up',sharedContractId:'stand'},
+ {id:'pl',titlu:'Plăieșii',data:'2026-12-04',status:'Confirmat',tip:'Concert',valoare:4000},
+ {id:'pending',titlu:'Avans nesemnat',data:'2026-12-08',status:'Confirmat',tip:'Concert',valoare:12000,avans:4000},
+ {id:'jan',titlu:'Stand-up ianuarie',data:'2027-01-17',status:'Confirmat',tip:'Stand-up',valoare:8000}],
+ tasks:[{eventId:'pending',sarcina:'Avans încasat',stare:'Gata'}],rider:[],invoices:[],documents:[],
+ financialLedger:[{eventId:'stand',tip:'Încasare',suma:6000,data:'2026-11-25'},{eventId:'pl',tip:'Încasare',suma:4000,data:'2026-12-04'},{eventId:'pending',tip:'Încasare',suma:4000,data:'2026-12-01',anulatLa:'2026-12-02'}]};var v3History=[{role:'user',text:'Ce evenimente avem încasate în decembrie'}];`);
+ assert.equal(ev("aiFinanceContext_(v3D,v3User,'2026-12').totals.receivedCents"),1000000);
+ assert.equal(ev("aiFinanceContext_(v3D,v3User,'2026-12').totals.balanceCents"),1200000);
+ assert.equal(ev("aiFinanceContext_(v3D,v3User,'2026-12').totals.contracts"),3);
+ assert.equal(ev("aiFinanceContext_(v3D,v3User,'2026-12').cashFlowCents"),400000);
+ assert.equal(ev("aiFinanceContext_(v3D,v3User,'2026-12',['stand2']).rows[0].id"),'stand');
+ assert.match(ev("aiFinanceDirectAnswer_(v3History[0].text,v3D,v3User,[]).result.answer"),/Plăieșii.*4000,00 RON/);
+ assert.equal(ev("aiFinanceDirectAnswer_(v3History[0].text,v3D,v3User,[]).result.sources.length"),2);
+ assert.match(ev("aiFinanceDirectAnswer_('Plăieșii, stand-up?',v3D,v3User,v3History).result.answer"),/2 reprezentații/);
+ assert.doesNotMatch(ev("aiFinanceDirectAnswer_('Plăieșii, stand-up?',v3D,v3User,v3History).result.answer"),/ianuarie/);
+ assert.match(ev("aiFinanceDirectAnswer_('Cât mai avem de încasat?',v3D,v3User,v3History).result.answer"),/12000,00 RON/);
+ assert.equal(ev("aiFinanceDirectAnswer_('Ce evenimente avem încasate în decembrie',v3D,{finance:false},[])"),null);
+ assert.equal(ev("aiFinanceDirectAnswer_('Nu este avans. S-a plătit integral',v3D,v3User,v3History)"),null);
+ assert.equal(ev("aiChatMonth_('Și restul?',v3D.now,[],'2026-12')"),'2026-12');
+ assert.equal(ev("aiChatMonth_('toate lunile',v3D.now,v3History,'2026-12')"),'');
+ assert.equal(ev("aiChatMonth_('în ianuarie',v3D.now,v3History,'2026-12')"),'2027-01');
+});
+test('V3 query plan finance selection is authorized, independent of exact spelling and skips unrelated modules',()=>{
+ assert.equal(ev("aiChatContext_(v3D,{question:'Ce a intrat în cont?',plan:{domains:['finance'],month:'2026-12',search:''}},v3User,[]).finance.totals.receivedCents"),1000000);
+ assert.equal(ev("'barStaffing' in aiChatContext_(v3D,{question:'Ce a intrat în cont?',plan:{domains:['finance'],month:'2026-12'}},v3User,[])"),false);
+ assert.equal(ev("'finance' in aiChatContext_(v3D,{question:'Ce a intrat în cont?',plan:{domains:['finance'],month:'2026-12'}},{name:'Liviu',taskOnly:true,finance:true,manager:true},[])"),false);
+ assert.equal(ev("aiChatContext_(v3D,{question:'Ce avem programat?',plan:{domains:['calendar'],month:'2026-12'}},v3User,v3History).tasks.length"),0);
+});
+test('V3 direct payment query does not invoke model even for more than 100 rows',()=>{
+ ev(`var v3Big={...v3D,events:[...Array.from({length:105},(_,i)=>({id:'extra'+i,titlu:'Event '+i,data:'2026-12-01',status:'Confirmat',valoare:1})),...v3D.events]};var v3OldGet=getData,v3OldReady=contractAiReady_,v3OldExec=aiExecute_,v3OldUser=USER_;getData=()=>v3Big;contractAiReady_=()=>true;USER_=v3User;aiExecute_=()=>{throw Error('must not invoke model')};`);
+ assert.match(ev("aiChat_({question:'Ce evenimente avem încasate în decembrie'}).result.answer"),/Plăieșii/);
+ assert.match(ev("aiChat_({question:'Ce evenimente avem încasate în decembrie'}).result.answer"),/10000,00 RON/);
+ ev("getData=v3OldGet;contractAiReady_=v3OldReady;aiExecute_=v3OldExec;USER_=v3OldUser");
+});
+test('V3 HOLD proposal is a validated draft, never a reservation',()=>{
+ ev("var v3Hold={space:'Sala mare',date:'2026-12-11',start:'18:00',end:'20:00',hours:72,title:'Ofertă'};v3D.lists={spatii:[{name:'Sala mare'}]}");
+ assert.equal(ev("aiHoldDraft_(v3Hold,'Rezervă sala mare vineri la 18 pentru 72h',v3D,v3User).holdHours"),72);
+ assert.equal(ev("aiHoldDraft_({...v3Hold,hours:12},'Rezervă sala',v3D,v3User)"),null);
+ assert.equal(ev("aiHoldDraft_({...v3Hold,space:'Inventat'},'Rezervă sala',v3D,v3User)"),null);
+ assert.equal(ev("aiHoldDraft_(v3Hold,'Rezervă sala',v3D,{readonly:true})"),null);
+ assert.equal(ev("aiHoldDraft_(v3Hold,'Ce evenimente avem?',v3D,v3User)"),null);
+ assert.equal(ev("aiFinanceDirectAnswer_('Ce evenimente avem de încasat în decembrie?',v3D,v3User,[])"),null);
 });
 console.log(checks.length+' backend checks passed');
