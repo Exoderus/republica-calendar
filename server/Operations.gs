@@ -1775,7 +1775,7 @@ function eventbookSyncSummary_() {
 /* Bar staffing — isolated, opt-in migration; existing calendar tables are read-only here. */
 const BAR_SHEET='TureBar';
 const BAR_COLS=['id','kind','dateFrom','dateTo','start','end','owner','cover','eventId','eventStart','eventEnd','status','revision','createdBy','createdAt','updatedBy','updatedAt'];
-const BAR_PEOPLE=['Veronica','Raluca','Mara','Matei Jr','Alina'];
+const BAR_PEOPLE=['Veronica','Raluca','Mara','Matei Jr','Alina','Darius'];
 function barOwner_(date){
   const n=Math.round((Date.parse(date+'T00:00:00Z')-Date.UTC(2026,11,3))/86400000);
   return ((n%4)+4)%4<2?'Veronica':'Raluca';
