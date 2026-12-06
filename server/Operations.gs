@@ -34,7 +34,7 @@ function actionAllowed_(user,action){
   if(['bootstrap','downloads_list','downloads_get'].includes(action))return true;
   if(['ai_usage','ai_budget'].includes(action))return aiCostOwner_(user);
   if(['bar_save','bar_cancel'].includes(action))return !!user.manager&&!user.readonly;
-  if(action==='bar_reply')return !user.readonly&&!user.accounting;
+  if(action==='bar_reply'||action==='bar_offer')return !user.readonly&&!user.accounting&&!user.taskOnly;
   if(action==='ai_assist')return !user.accounting;
   if(['contract_get','invoice_get'].includes(action))return !!user.finance&&!user.taskOnly;
   if(action==='contract_signature')return !user.readonly&&(financeCanConfirm_(user)||contractWritable_(user));
@@ -1425,7 +1425,7 @@ function aiMonthlyCountAnswer_(question,d){
 }
 const AI_COUNT_RULE_=' În sens managerial, evenimentele exclud proiecțiile cinematografice obișnuite (tipul Proiecție film) și blocajele; rezervările HOLD (optiunePana cu dată și oră ISO) sunt rezervări comerciale neconfirmate, nu evenimente. Film tematic sau alte categorii de eveniment distincte rămân evenimente. Numără separat evenimentele și proiecțiile, fără anulări sau arhivări. Nu folosi lungimea listei events pentru totaluri (poate fi trunchiată și include programări de Cinema). Folosește calendarCounts și calendarMonthly, agregate calculate de server, și indică exact luna și anul. Pentru întrebări despre program, păstrează proiecțiile în listă. ';
 // The staffing register, not event tasks, is authoritative for bar attendance.
-const AI_BAR_RULE_=' Pentru personalul de bar folosește exclusiv barStaffing (registrul TureBar). O sarcină de organizare a barului nu este o alocare. accepted + active = confirmat în program, pending = așteaptă confirmare, tentative = provizoriu, declined = refuzat, review = necesită revizuire, unassigned = neacoperit. Nu confunda o alocare confirmată cu prezența fizică verificată. Rotația de bază poate fi afectată de absențe și închideri; datele din afara intervalului registrului sau dintr-un context trunchiat nu dovedesc absența alocărilor. ';
+const AI_BAR_RULE_=' Pentru personalul de bar folosește exclusiv barStaffing (registrul TureBar). O sarcină de organizare a barului nu este o alocare. accepted + active = confirmat în program, pending = așteaptă confirmare, tentative = provizoriu, declined = refuzat, review = necesită revizuire, unassigned = neacoperit. kind availability + offered = disponibilitate propusă, NU alocare sau prezență; rejected = neaprobată. Nu confunda o alocare confirmată cu prezența fizică verificată. Rotația de bază poate fi afectată de absențe și închideri; datele din afara intervalului registrului sau dintr-un context trunchiat nu dovedesc absența alocărilor. ';
 function aiBarDay_(d,date){
  if(!d.bar?.ready||!validDate_(date)||date<'2026-12-03'||date>'2027-12-31')return null;
  const rows=d.bar.rows.filter(r=>r.status!=='cancelled'&&barApplies_(r,date));
@@ -1456,7 +1456,7 @@ function aiBarDirectAnswer_(question,d){
  if(day.closed)return result('Pentru '+date+' barul este programat închis.');
  const rows=day.allocations.filter(r=>['support','absence'].includes(r.kind)&&r.cover);
  const label=r=>r.eventState==='review'?'necesită revizuire':r.status==='declined'?'refuzat':r.eventState==='tentative'?'provizoriu':r.status==='accepted'?'confirmat în program':r.status==='pending'?'așteaptă confirmare':'neconfirmat';
- const lines=rows.map(r=>r.cover+' · '+r.start+'–'+r.end+' ('+label(r)+(r.kind==='absence'?', înlocuire':'')+')');
+ const lines=rows.map(r=>r.cover+' · '+r.start+'–'+r.end+' ('+label(r)+(r.kind==='absence'?', înlocuire':'')+')'); const offers=day.allocations.filter(r=>r.kind==='availability'&&r.status==='offered'); if(offers.length)lines.push('Disponibilități neaprobate (nu alocări): '+offers.map(r=>r.cover+' '+r.start+'–'+r.end).join(', '));
  return result('Programul barului pentru '+date+': barman de rotație '+day.base+' (08:00–22:00).'+(lines.length?'\n'+lines.join('\n'):' Nu există ajutor suplimentar înregistrat pentru această zi.')+'\n'+(day.allocations.some(r=>r.kind==='absence')?'Există absențe/înlocuiri înregistrate; verifică intervalele în Echipă & Ture. ':'')+'Confirmarea din program nu reprezintă verificarea prezenței fizice.');
 }
 function aiContext_(d,mode,eventId,user){
@@ -1827,7 +1827,7 @@ function barSnapshot_(all){
 function barOverlap_(a,b){return a.start<b.end&&b.start<a.end;}
 function barDays_(from,to){const out=[];for(let d=from;d<=to;d=addDays_(d,1))out.push(d);return out;}
 function barApplies_(r,d){return r.dateFrom<=d&&d<=r.dateTo&&(r.kind!=='absence'||barOwner_(d)===r.owner);}
-function barActive_(r){return !['cancelled','declined'].includes(r.status);}
+function barActive_(r){return r.kind!=='availability'&&!['cancelled','declined'].includes(r.status);}
 function barSave_(req){
   if(!USER_.manager||USER_.readonly)return {error:'forbidden'};
   const lock=LockService.getScriptLock();lock.waitLock(20000);
@@ -1853,7 +1853,7 @@ function barSave_(req){
     const events=readAll_(false);
     if(r.eventId&&barEvent_(r,events)==='review')return {error:'Evenimentul nu este activ la data selectată.'};
     if(r.eventId){const e=events.find(x=>x.id===r.eventId);r.eventStart=String(e.start||'');r.eventEnd=String(e.sfarsit||'');}
-    const relevant=all.filter(x=>x.id!==input.id&&x.status!=='cancelled'&&barEvent_(x,events)!=='review');
+    const relevant=all.filter(x=>x.id!==input.id&&x.kind!=='availability'&&x.status!=='cancelled'&&barEvent_(x,events)!=='review');
     for(const d of days.filter(d=>barApplies_(r,d))){
       const other=relevant.filter(x=>barApplies_(x,d)&&barOverlap_(x,r));
       if(other.some(x=>x.kind==='closed'||r.kind==='closed'))return {error:'Există deja o alocare sau o închidere în '+d+'. Anulează conflictul întâi.'};
@@ -1877,7 +1877,7 @@ function barChange_(req,cancel){
   try{
     if(!barReady_())return {error:'Registrul TureBar nu este instalat.'};
     const rows=barRows_(),r=rows.find(x=>x.id===req.id);
-    if(!r||r.status==='cancelled'||r.revision!==req.revision)return {error:'Alocarea a fost modificată. Reîncarcă.'};
+    if(!r||r.kind==='availability'||r.status==='cancelled'||r.revision!==req.revision)return {error:'Alocarea a fost modificată. Reîncarcă.'};
     if(cancel){if(!USER_.manager||USER_.readonly)return {error:'forbidden'};r.status='cancelled';}
     else{
       const own=barPerson_(USER_.name),members=team_().filter(t=>barPerson_(t.name)===own);
@@ -1893,6 +1893,46 @@ function barChange_(req,cancel){
   }finally{lock.releaseLock();}
 }
 
+function barOffer_(req){
+  const u=USER_,own=barPerson_(u.name),members=team_().filter(t=>barPerson_(t.name)===own);
+  const ownAllowed=!!own&&members.length===1&&barKey_(members[0].email)===barKey_(u.email)&&!u.readonly&&!u.accounting&&!u.taskOnly;
+  const manager=!!u.manager&&!u.readonly;
+  const mode=String(req.mode||'');
+  if(!['submit','withdraw','approve','reject'].includes(mode)||(mode==='submit'||mode==='withdraw'?!ownAllowed:!manager))return {error:'forbidden'};
+  if(!barReady_())return {error:'Registrul TureBar nu este instalat.'};
+  const today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd');
+  // Approval uses the existing locked shift validator and the original revision.
+  if(mode==='approve'){
+    const r=barRows_().find(x=>x.id===req.id);
+    if(!r||r.kind!=='availability'||r.status!=='offered'||r.revision!==req.revision||r.dateFrom<today)return {error:'Disponibilitatea nu mai este actuală.'};
+    if(team_().filter(t=>barPerson_(t.name)===r.cover&&t.role!=='Contabilitate').length!==1)return {error:'Contul persoanei nu mai este activ.'};
+    return barSave_({row:{...r,kind:'support',confirmed:true}});
+  }
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    const rows=barRows_(),now=stamp_();
+    if(mode==='submit'){
+      const date=String(req.date||''),start=String(req.start||''),end=String(req.end||'');
+      if(!validDate_(date)||date<today||date<'2026-12-03'||date>'2027-12-31'||!validTime_(start)||!validTime_(end)||start<'08:00'||end>'22:00'||start>=end)return {error:'Alege o zi viitoare sau azi și un interval valid între 08:00 și 22:00.'};
+      const events=readAll_(false);
+      if(barOwner_(date)===own)return {error:'Ești deja barmanul din rotația de bază pentru acea zi.'};
+      if(rows.some(r=>barApplies_(r,date)&&barOverlap_(r,{start,end})&&barEvent_(r,events)!=='review'&&(r.kind==='closed'&&barActive_(r)||r.cover===own&&(barActive_(r)||r.kind==='availability'&&r.status==='offered'))))return {error:'Ai deja o disponibilitate/alocare suprapusă sau barul este închis.'};
+      const r={id:newSimpleId_('BAR-',rows),kind:'availability',dateFrom:date,dateTo:date,start,end,owner:'',cover:own,eventId:'',eventStart:'',eventEnd:'',status:'offered',revision:Utilities.getUuid(),createdBy:own,createdAt:now,updatedBy:own,updatedAt:now};
+      appendTableRows_(BAR_SHEET,BAR_COLS,[],[r]);
+      if(barNotifyEnabled_())try{
+        const managers=team_().filter(t=>t.role==='Manager');
+        for(const m of managers)MailApp.sendEmail({to:m.email,subject:'Republica · Bar · Disponibilitate nouă',htmlBody:'<p>'+h_(own)+' este disponibil(ă) '+h_(date)+' · '+h_(start)+'–'+h_(end)+'.</p><p><a href="'+APP_URL+'">Aprobă din Echipă &amp; Ture</a>.</p>',name:'Republica | 1963'});
+      }catch(err){console.error('Notificare disponibilitate: '+err);}
+    }else{
+      const r=rows.find(x=>x.id===req.id);
+      if(!r||r.kind!=='availability'||r.status!=='offered'||r.revision!==req.revision||(mode==='withdraw'&&r.cover!==own))return {error:'Disponibilitatea a fost modificată sau nu îți aparține.'};
+      r.status=mode==='withdraw'?'cancelled':'rejected';r.revision=Utilities.getUuid();r.updatedBy=u.name;r.updatedAt=now;
+      writeTableRow_(BAR_SHEET,BAR_COLS,[],r._row,r);
+      if(mode==='reject')barNotify_(r,'Disponibilitate neaprobată');
+    }
+    return {ok:true,bar:barSnapshot_()};
+  }finally{lock.releaseLock();}
+}
 function barNotifyEnabled_(){return PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BAR_NOTIFICATIONS')==='yes'&&PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_NOTIFICATIONS')==='yes';}
 function barNotify_(r,title){
   try{
