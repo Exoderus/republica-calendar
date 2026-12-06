@@ -1,5 +1,5 @@
 /* Bar coverage — derived rotation, isolated exceptions; never mutates event or task records. */
-const BAR_NAMES=['Veronica','Raluca','Mara','Matei Jr','Alina'];
+const BAR_NAMES=['Veronica','Raluca','Mara','Matei Jr','Alina','Darius'];
 const barUi={month:'',day:''};
 const barOwner=d=>((Math.round((Date.parse(d+'T00:00:00Z')-Date.UTC(2026,11,3))/86400000)%4)+4)%4<2?'Veronica':'Raluca';
 const barApplicable=(r,d)=>r.dateFrom<=d&&d<=r.dateTo&&(r.kind!=='absence'||barOwner(d)===r.owner);
