@@ -39,6 +39,22 @@ async function demoApi(action,args){
  const d=demoData,err=error=>({error}),now=new Date().toISOString(),id=p=>p+crypto.randomUUID().slice(0,8);
  const persist=()=>{try{localStorage.setItem(DEMO_KEY,JSON.stringify(d));}catch{}};
  const save=(arr,row,p)=>{const cur=arr.find(x=>x.id===row.id);if(cur&&String(cur.modificatLa||'')!==String(row.expectedModified||''))return err('Modificat între timp. Reîncarcă.');const v={...cur,...row,id:cur?.id||id(p),modificatLa:now};delete v.expectedModified;if(cur)Object.assign(cur,v);else arr.push(v);persist();return {ok:true,row:structuredClone(v)};};
+ if(action==='bar_offer'){
+  const bar=d.bar,rows=bar?.rows||[],own=bar?.own,r=rows.find(x=>x.id===args.id),mode=args.mode;
+  if(d.user.readonly||(!['submit','withdraw'].includes(mode)&&!d.user.manager))return err('Acces refuzat.');
+  if(mode==='submit'){
+   if(!own||!bar.available.includes(own)||!args.date||args.date<d.now||args.date>'2027-12-31'||!args.start||!args.end||args.start<'08:00'||args.end>'22:00'||args.start>=args.end||barOwner(args.date)===own)return err('Zi sau interval invalid.');
+   if(rows.some(x=>x.dateFrom<=args.date&&x.dateTo>=args.date&&x.start<args.end&&args.start<x.end&&!['cancelled','declined','rejected'].includes(x.status)&&(x.cover===own||x.kind==='closed')))return err('Interval suprapus.');
+   rows.push({id:id('BAR-'),revision:id('R-'),kind:'availability',status:'offered',cover:own,owner:'',dateFrom:args.date,dateTo:args.date,start:args.start,end:args.end,eventId:'',eventState:'active'});
+  }else{
+   if(!r||r.kind!=='availability'||r.status!=='offered'||r.revision!==args.revision||!['withdraw','approve','reject'].includes(mode)||mode==='withdraw'&&r.cover!==own)return err('Disponibilitate modificată.');
+   if(mode==='approve'){
+    if(r.dateFrom<d.now||rows.some(x=>x.id!==r.id&&x.kind!=='availability'&&x.dateFrom<=r.dateFrom&&x.dateTo>=r.dateTo&&x.start<r.end&&r.start<x.end&&!['cancelled','declined'].includes(x.status)&&(x.cover===r.cover||x.kind==='closed')))return err('Conflict de program.');
+    r.kind='support';r.status='accepted';
+   }else r.status=mode==='withdraw'?'cancelled':'rejected';r.revision=id('R-');
+  }
+  persist();return {ok:true,bar:structuredClone(bar)};
+ }
  if(['bar_save','bar_reply','bar_cancel'].includes(action)){
   d.bar=d.bar||{ready:true,rows:[],available:['Veronica','Raluca','Mara','Matei Jr','Alina','Darius'],own:''};
   const rows=d.bar.rows,old=rows.find(r=>r.id===(args.row?.id||args.id));
