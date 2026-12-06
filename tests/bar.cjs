@@ -48,6 +48,19 @@ test('Darius reserve can cover an absence, confirm own shift, never becomes base
  assert.equal(ev("barDays_('2026-12-03','2027-12-31').some(d=>barOwner_(d)==='Darius')"),false);
  ev("USER_={name:'Mihai',manager:true}");
 });
+test('self availability is not coverage; approval is manager-only, withdraw is own-only and revision checked',()=>{
+ ev("team_=()=>[{name:'Darius',email:'darius@example.test',role:'Operațional'},{name:'Alina',email:'alina@example.test',role:'Comercial'}];USER_={name:'Darius',email:'darius@example.test',manager:false}");
+ const offer="{mode:'submit',date:'2026-12-11',start:'16:00',end:'19:00',cover:'Alina'}";
+ assert.equal(ev("barOffer_("+offer+").ok"),true);
+ assert.equal(ev("fixtureBar.at(-1).cover"),'Darius');assert.equal(ev("fixtureBar.at(-1).status"),'offered');assert.equal(ev("barActive_(fixtureBar.at(-1))"),false);
+ assert.ok(ev("barOffer_("+offer+").error"));assert.ok(ev("barOffer_({mode:'approve',id:fixtureBar.at(-1).id,revision:fixtureBar.at(-1).revision}).error"));
+ assert.ok(ev("barChange_({id:fixtureBar.at(-1).id,revision:fixtureBar.at(-1).revision,status:'accepted'},false).error"));
+ ev("USER_={name:'Alina',email:'alina@example.test',manager:false}");assert.ok(ev("barOffer_({mode:'withdraw',id:fixtureBar.at(-1).id,revision:fixtureBar.at(-1).revision}).error"));
+ ev("USER_={name:'Mihai',manager:true}");assert.ok(ev("barOffer_({mode:'approve',id:fixtureBar.at(-1).id,revision:'stale'}).error"));
+ assert.equal(ev("barOffer_({mode:'approve',id:fixtureBar.at(-1).id,revision:fixtureBar.at(-1).revision}).ok"),true);
+ assert.equal(ev("fixtureBar.at(-1).kind"),'support');assert.equal(ev("fixtureBar.at(-1).status"),'accepted');
+ assert.equal(ev("modifiedSheets.every(s=>s===BAR_SHEET)"),true);
+});
 test('uninstalled registry fails closed without breaking existing API',()=>{ev('barReady_=()=>false');assert.equal(ev('barSnapshot_().ready'),false);assert.equal(ev('barSnapshot_().rows.length'),0);});
 const ui=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,renderHome(){},renderTasks(){},openDetail(){}});
 vm.runInContext(fs.readFileSync('assets/bar.js','utf8'),ui);
@@ -58,6 +71,9 @@ test('coverage: absence with confirmed replacement, pending replacement and decl
  assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'pending'}]).pending"),120);
  assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'declined'}]).gap"),120);
  assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'unassigned',cover:''}]).gap"),120);
+});
+test('declared availability never counts as confirmed or pending coverage',()=>{
+ assert.equal(ue("barCoverage('2026-12-03',[{kind:'availability',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'11:00',end:'13:00',cover:'Darius',status:'offered',eventState:'active'}]).segments.length"),1);
 });
 test('provisional event support never counts as confirmed, closed date does not create false gap',()=>{
  assert.equal(ue("barCoverage('2026-12-03',[{kind:'support',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'11:00',end:'13:00',cover:'Mara',status:'accepted',eventState:'tentative'}]).segments[1].people.length"),1);
