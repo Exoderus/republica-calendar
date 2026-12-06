@@ -19,6 +19,15 @@ function barCoverage(d,rows){
  });
  return {closed:false,segments,gap:segments.filter(x=>!x.people.length&&!x.pending.length).reduce((n,x)=>n+barHours(x.end)-barHours(x.start),0),pending:segments.filter(x=>!x.people.length&&x.pending.length).reduce((n,x)=>n+barHours(x.end)-barHours(x.start),0)};
 }
+// One shared source of daily physical coverage; event links describe why support was scheduled, not who is physically at the bar.
+function barPresenceHtml(coverage,eventStart=''){
+ if(coverage.closed)return '<p>Bar închis</p>';
+ return coverage.segments.map(s=>'<div class="bar-row"><div><b>'+esc(s.start+'–'+s.end)+'</b>'+(eventStart&&s.start<=eventStart&&eventStart<s.end?'<small>La începutul evenimentului</small>':'')+'</div><span>'+esc(s.people.join(', ')||'Nicio persoană confirmată')+'</span>'+(s.pending.length?'<small>'+esc('În așteptare: '+s.pending.join(', '))+'</small>':'')+'</div>').join('');
+}
+function barEventPresenceHtml(e,rows){
+ const coverage=barCoverage(e.data,rows);
+ return '<h4>Personal bar</h4><p>Prezență în ziua evenimentului · program bar 08:00–22:00</p>'+barPresenceHtml(coverage,e.start||'');
+}
 function barEvents(d){return activeEvents().filter(e=>e.data===d&&!holdExpired(e));}
 function barDemand(d,coverage){
  if(coverage.closed)return [];
@@ -97,7 +106,7 @@ function openBarDay(selected){
  const rows=barRows(selected),coverage=barCoverage(selected,rows),demand=barDemand(selected,coverage),events=barEvents(selected);
  const html=
  '<section class="ops-panel bar-day-panel"><div class="panel-top"><div><h3>'+esc(longDate(selected))+'</h3><p>Tură permanentă: '+barOwner(selected)+'</p></div>'+cap(coverage.closed?'Închis':coverage.gap?'Neacoperit · '+coverage.gap+' min':coverage.pending?'Confirmare în așteptare · '+coverage.pending+' min':'Acoperire de bază confirmată',coverage.gap?'red':coverage.pending?'amber':'green')+'</div>'+(isManager()?'<div class="bar-day-actions"><button class="btn pri" id="barDaySupport">+ Adaugă prezență / suport</button><button class="btn sec" id="barDayException">Absență / zi liberă</button></div>':'')+(coverage.closed?'':barOfferButton(selected))+'<h4>Prezență pe intervale</h4>'+
- (coverage.closed?'':coverage.segments.map(s=>'<div class="bar-row"><b>'+s.start+'–'+s.end+'</b><span>'+esc(s.people.join(', ')||'Nicio persoană confirmată')+'</span><small>'+esc(s.pending.length?'În așteptare: '+s.pending.join(', '):'')+'</small></div>').join(''))+
+ barPresenceHtml(coverage)+
  '<h3>Excepții și alocări</h3>'+(rows.map(r=>barRowHtml(r)).join('')||blank('Nicio excepție.'))+
  '<h3>Evenimente și trafic</h3>'+ (events.map(e=>'<div class="bar-row"><button class="text-btn" data-event="'+esc(e.id)+'">'+esc(shown(e.titlu))+'</button><small>'+esc(e.start+' · '+(e.participanti||'participanți neestimați')+' · '+e.status)+'</small>'+(isManager()&&!coverage.closed?'<button class="btn sec" data-bar-event="'+esc(e.id)+'">+ Suport</button>':'')+'</div>').join('')||blank('Niciun eveniment.'))+
  demand.map(x=>'<div class="suggested"><b>'+esc(x.start+'–'+x.end+' · '+x.n+' participanți estimați · '+x.need+' persoane recomandate')+'</b><p>'+esc(x.tentative?'Estimare include rezervări provizorii. ':'')+esc(x.planned>=x.need?'Necesar planificat; așteaptă confirmare.':'Personal suplimentar de alocat.')+'</p></div>').join('')+'</section><div class="actions"><button class="btn sec" id="barDayClose">Închide ziua</button></div>';
@@ -132,4 +141,14 @@ function barPersonalPanel(root,home){
 const barPreviousHome=renderHome,barPreviousTasks=renderTasks,barPreviousDetail=openDetail;
 renderHome=function(){barPreviousHome();barPersonalPanel($('view'),true);};
 renderTasks=function(){barPreviousTasks();if(v2.scope==='mine')barPersonalPanel($('view'),false);};
-openDetail=function(id){barPreviousDetail(id);const e=S.data.events.find(x=>x.id===id);if(!e||!isManager()||!S.data.bar?.ready||e.status==='Anulat'||isBlock(e)||e.data<'2026-12-03'||e.data>'2027-12-31')return;const el=document.createElement('div');el.className='bar-event-detail';el.innerHTML='<h4>Personal bar</h4><p>Tură de bază: '+esc(barOwner(e.data))+'</p>'+S.data.bar.rows.filter(r=>r.eventId===e.id).map(r=>barRowHtml(r,false)).join('')+action('barDetailAdd','+ Alocă suport bar','sec');$('sheet').append(el);$('barDetailAdd').onclick=()=>openBarForm(e.data,null,e);};
+openDetail=function(id){
+ barPreviousDetail(id);
+ const e=S.data.events.find(x=>x.id===id);
+ if(!e||!S.data.bar?.ready||e.status==='Anulat'||isBlock(e)||e.data<'2026-12-03'||e.data>'2027-12-31')return;
+ const root=$('sheet'),el=document.createElement('div');el.className='bar-event-detail';
+ const linked=S.data.bar.rows.filter(r=>r.eventId===e.id&&r.status!=='cancelled');
+ el.innerHTML=barEventPresenceHtml(e,barRows(e.data))+(linked.length?'<h4>Alocări legate explicit de eveniment</h4>'+linked.map(r=>barRowHtml(r,false)).join(''):'')+(isManager()?action('barDetailAdd','+ Alocă suport bar','sec'):'');
+ const summary=root.querySelector('.form-section[data-section="Rezumat"]');
+ if(summary)summary.prepend(el);else root.insertBefore(el,root.querySelector(':scope > .actions'));
+ if($('barDetailAdd'))$('barDetailAdd').onclick=()=>openBarForm(e.data,null,e);
+};
