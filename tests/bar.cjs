@@ -39,6 +39,15 @@ test('multiple helpers and Alina saved together with separate revisions and conf
  assert.ok(ev("barSave_({row:{...many,covers:['Veronica','Raluca']}}).error"));assert.equal(ev('fixtureBar.length'),before);
  assert.equal(ev('modifiedSheets.every(s=>s===BAR_SHEET)'),true);
 });
+test('Darius reserve can cover an absence, confirm own shift, never becomes base rota',()=>{
+ ev("team_=()=>[{name:'Darius',email:'darius@example.test',role:'Operațional'}];USER_={name:'Mihai',manager:true}");
+ assert.equal(ev("barSave_({row:{kind:'absence',dateFrom:'2026-12-10',dateTo:'2026-12-10',start:'08:00',end:'22:00',owner:'Raluca',cover:'Darius'}}).ok"),true);
+ ev("USER_={name:'Darius',email:'darius@example.test',manager:false}");
+ assert.equal(ev("barSnapshot_().own"),'Darius');assert.equal(ev("barSnapshot_().available.includes('Darius')"),true);
+ assert.equal(ev("barChange_({id:fixtureBar.at(-1).id,revision:fixtureBar.at(-1).revision,status:'accepted'},false).ok"),true);
+ assert.equal(ev("barDays_('2026-12-03','2027-12-31').some(d=>barOwner_(d)==='Darius')"),false);
+ ev("USER_={name:'Mihai',manager:true}");
+});
 test('uninstalled registry fails closed without breaking existing API',()=>{ev('barReady_=()=>false');assert.equal(ev('barSnapshot_().ready'),false);assert.equal(ev('barSnapshot_().rows.length'),0);});
 const ui=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,renderHome(){},renderTasks(){},openDetail(){}});
 vm.runInContext(fs.readFileSync('assets/bar.js','utf8'),ui);
