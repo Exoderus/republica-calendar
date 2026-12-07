@@ -37,7 +37,10 @@ function actionAllowed_(user,action){
   if(action==='bar_reply'||action==='bar_offer')return !user.readonly&&!user.accounting&&!user.taskOnly;
   if(action==='ai_assist')return !user.accounting;
   if(['contract_get','invoice_get'].includes(action))return !!user.finance&&!user.taskOnly;
+  if(action==='document_get')return !!user&&!user.taskOnly&&(user.finance||documentWritable_(user));
+  if(['document_upload','document_exception'].includes(action))return documentWritable_(user);
   if(action==='contract_signature')return !user.readonly&&(financeCanConfirm_(user)||contractWritable_(user));
+  if(['invoice_upload','invoice_save','invoice_analyze'].includes(action)&&user.readonly)return false;
   if(['invoice_upload','invoice_save','invoice_analyze'].includes(action))return invoiceWritable_(user);
   if(['contract_upload','contract_analyze','contract_tasks_create','contract_scope_apply'].includes(action))return contractWritable_(user);
   if(action==='finance_rate')return !!user.manager&&!user.readonly&&financeCanConfirm_(user);
@@ -87,8 +90,8 @@ function redactData_(d) {
   d.events=d.events.map(redactEvent_); d.rider=d.rider.map(redactRider_);
   delete d.lists.comisioane;
   if(!USER_.finance){delete d.financeReady;delete d.contractAiReady;delete d.invoiceDocsReady;delete d.invoices;delete d.signatureReady;delete d.contractSignatures;delete d.financialLedger;delete d.archivedFinancialEvents;}
-  if (!USER_.finance) { d.documents=d.documents.filter(x=>!['Contract','Financiar','Dosar'].includes(x.tip)); }
-  if(USER_.taskOnly){d.documents=[];d.rider=[];d.productions=d.productions.map(p=>{const {note,...rest}=p;return rest;});d.tasks=d.tasks.map(t=>t.responsabil===USER_.name?t:{...t,note:'',motiv:''});}
+  if (!USER_.finance) { d.documents=d.documents.filter(x=>d.documentReady&&documentWritable_(USER_)&&managedDocument_(x)||!['Contract','Financiar','Dosar','Factură','Anexă','Act adițional','Dovadă plată','Proces-verbal'].includes(x.tip)); }
+  if(USER_.taskOnly){d.tasks=d.tasks.filter(t=>!String(t.sablon||'').startsWith('DOC_RESTANT:')||t.responsabil===USER_.name);d.documents=[];d.rider=[];d.productions=d.productions.map(p=>{const {note,...rest}=p;return rest;});d.tasks=d.tasks.map(t=>t.responsabil===USER_.name?t:{...t,note:'',motiv:''});}
   return d;
 }
 function redactResponse_(r) {
@@ -284,14 +287,14 @@ function saveDocument_(i) {
   if(!USER_.finance&&['Contract','Financiar','Dosar'].includes(i.tip))return {error:'Acces financiar necesar.'};
   if(!readAll_(false).some(e=>e.id===i.eventId&&e.arhivat!=='DA'&&(!i.productionId||i.productionId===e.productionId)))return {error:'Eveniment sau producție indisponibilă.'};
   const lock=LockService.getScriptLock();lock.waitLock(20000);
-  try{const all=readTable_('Documente',DOCUMENT_COLS,[]);const existing=all.find(x=>x.id===i.id);if(managedContract_(existing)||managedContract_(i))return {error:'Contractele încărcate se păstrează în istoric; adaugă o versiune nouă.'};if(existing&&!USER_.finance&&['Contract','Financiar','Dosar'].includes(existing.tip))return {error:'Acces financiar necesar.'};return persistEntity_('Documente',DOCUMENT_COLS,[],i,all);}finally{lock.releaseLock();}
+  try{const all=documentRows_();const existing=all.find(x=>x.id===i.id);if(managedDocument_(existing)||managedDocument_(i))return {error:'Contractele încărcate se păstrează în istoric; adaugă o versiune nouă.'};if(existing&&!USER_.finance&&['Contract','Financiar','Dosar'].includes(existing.tip))return {error:'Acces financiar necesar.'};return persistEntity_('Documente',documentSchemaReady_()?DOCUMENT_EXT_COLS:DOCUMENT_COLS,[],i,all);}finally{lock.releaseLock();}
 }
 function createEventFolder_(id) {
   if(!USER_.manager)return {error:'Necesită rol Manager.'};
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try {
     const e=readAll_(false).find(x=>x.id===id&&x.arhivat!=='DA');if(!e)return {error:'Eveniment necunoscut.'};
-    const all=readTable_('Documente',DOCUMENT_COLS,[]),old=all.find(x=>x.tip==='Dosar'&&(x.eventId===id||(e.productionId&&x.productionId===e.productionId)));if(old)return {ok:true,row:strip_(old)};
+    const all=documentRows_(),old=all.find(x=>x.tip==='Dosar'&&(x.eventId===id||(e.productionId&&x.productionId===e.productionId)));if(old)return {ok:true,row:strip_(old)};
     const root=DriveApp.getFolderById(operationsProperty_('OPERATIONS_DOCUMENT_ROOT_ID'));
     const get=(parent,name)=>{const it=parent.getFoldersByName(name);return it.hasNext()?it.next():parent.createFolder(name);};
     const prod=e.productionId&&readTable_('Productii',PRODUCTION_COLS,[]).find(x=>x.id===e.productionId);
@@ -568,6 +571,7 @@ function financeAdd_(input){
     if(tip==='Comision decontat'&&historical&&!note)return {error:'Pentru un comision istoric explică plata/factura deja decontată.'};
     const row={id:newSimpleId_('F',all),eventId:evt.id,tip,data,suma:sum/100,referinta:safeText_(ref),note:safeText_(note),istoric:historical?'DA':'',confirmatDe:USER_.email||USER_.name,confirmatLa:stamp_(),anulatDe:'',anulatLa:'',motivAnulare:''};
     appendTableRows_(FIN_LEDGER,FIN_COLS,['suma'],[row]);
+    if(documentSchemaReady_())syncDocumentArrears_(readAll_(false));
     return {ok:true,row};
   }finally{lock.releaseLock();}
 }
@@ -580,6 +584,7 @@ function financeVoid_(id,reason){
     if(!row||row.anulatLa)return {error:'Înregistrare inexistentă sau deja anulată.'};
     row.anulatDe=USER_.email||USER_.name;row.anulatLa=stamp_();row.motivAnulare=safeText_(reason);
     writeTableRow_(FIN_LEDGER,FIN_COLS,['suma'],row._row,row);
+    if(documentSchemaReady_())syncDocumentArrears_(readAll_(false));
     return {ok:true,row:strip_(row)};
   }finally{lock.releaseLock();}
 }
@@ -650,7 +655,7 @@ const CONTRACT_MAX = 10*1024*1024;
 const CONTRACT_DIR='Contracte evenimente';
 const CONTRACT_PREFIX='Contract PDF — ';
 function contractWritable_(user){return !!(user&&user.finance&&!user.readonly&&!user.taskOnly&&!user.accounting);}
-function managedContract_(row){return !!(row&&row.tip==='Contract'&&String(row.titlu||'').startsWith(CONTRACT_PREFIX)&&!row.productionId);}
+function managedContract_(row){return !!(row&&row.tip==='Contract'&&(row.documentKey||String(row.titlu||'').startsWith(CONTRACT_PREFIX))&&!row.productionId);}
 function contractAiReady_(){
   const p=PropertiesService.getScriptProperties();
   return p.getProperty('OPERATIONS_ENABLE_CONTRACT_AI')==='yes'&&!!p.getProperty('OPERATIONS_OPENAI_API_KEY')&&!!p.getProperty('OPERATIONS_OPENAI_MODEL');
@@ -726,6 +731,7 @@ function signatureSave_(req){
  }finally{lock.releaseLock();}
 }
 function contractUpload_(eventId,filename,base64){
+  if(documentSchemaReady_())return {error:'Reîncarcă aplicația și folosește Încarcă document.'};
   if(!contractWritable_(USER_))return {error:'Acces de editare financiară necesar.'};
   const id=String(eventId||''),name=contractName_(filename),bytes=contractBytes_(base64);
   if(!name||!bytes)return {error:'Alege un PDF valid de maximum 10 MB.'};
@@ -739,7 +745,7 @@ function contractUpload_(eventId,filename,base64){
     while(files.hasNext()){const f=files.next();if(!f.isTrashed()&&f.getName().startsWith(hash+' — ')){file=f;break;}}
     if(!file)file=folder.createFile(Utilities.newBlob(bytes,'application/pdf',hash+' — '+name));
     const url='https://drive.google.com/file/d/'+file.getId()+'/view';
-    const all=readTable_('Documente',DOCUMENT_COLS,[]),existing=all.find(x=>managedContract_(x)&&x.eventId===id&&x.url===url);
+    const all=documentRows_(),existing=all.find(x=>managedContract_(x)&&x.eventId===id&&x.url===url);
     if(existing)return {ok:true,row:strip_(existing),duplicate:true};
     return persistEntity_('Documente',DOCUMENT_COLS,[],{eventId:id,productionId:'',tip:'Contract',titlu:CONTRACT_PREFIX+name,url},all);
   }finally{lock.releaseLock();}
@@ -749,7 +755,7 @@ function contractFile_(eventId,docId){
   if(!USER_||!USER_.finance||USER_.taskOnly)return null;
   const event=readAll_(false).find(e=>e.id===String(eventId||''));
   if(!event)return null;
-  const row=readTable_('Documente',DOCUMENT_COLS,[]).find(x=>x.id===String(docId||'')&&x.eventId===event.id&&managedContract_(x));
+  const row=documentRows_().find(x=>x.id===String(docId||'')&&x.eventId===event.id&&managedContract_(x));
   const match=row&&/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)\/view$/.exec(row.url);
   if(!match)return null;
   const folder=contractEventFolder_(event.id,false);if(!folder)return null;
@@ -762,7 +768,7 @@ function contractFile_(eventId,docId){
 function contractGet_(id,docId){
   const result=contractFile_(id,docId);
   if(!result)return {error:'Contract indisponibil sau acces nepermis.'};
-  return {ok:true,filename:result.row.titlu.slice(CONTRACT_PREFIX.length),base64:Utilities.base64Encode(result.file.getBlob().getBytes())};
+  return {ok:true,filename:documentFilename_(result.row),base64:Utilities.base64Encode(result.file.getBlob().getBytes())};
 }
 
 // Isolated invoice register. No invoice operation writes Events or Incasari.
@@ -782,7 +788,7 @@ function invoiceSnapshot_(){
   try{return {invoiceDocsReady:true,invoices:invoiceRead_().map(invoicePublic_)};}
   catch(e){console.error('Facturi: '+String(e.message||e));return {invoiceDocsReady:false,invoices:[]};}
 }
-function invoiceWritable_(user){return financeCanConfirm_(user);}
+function invoiceWritable_(user){return financeCanConfirm_(user)&&!user.readonly;}
 function invoiceEvent_(id,write){
   if(!USER_||!USER_.finance||USER_.taskOnly||write&&!invoiceWritable_(USER_))return null;
   const e=readAll_(false).find(x=>x.id===String(id||''));
@@ -797,7 +803,8 @@ function invoiceFile_(event,row){
   return null;
 }
 function invoiceUpload_(id,filename,base64){
-  if(!invoiceWritable_(USER_))return {error:'Acces la confirmări financiare necesar.'};
+  if(documentSchemaReady_())return {error:'Reîncarcă aplicația și folosește Încarcă document.'};
+  if(!invoiceWritable_(USER_)||USER_.readonly)return {error:'Acces la încărcare necesar.'};
   const name=contractName_(filename),bytes=contractBytes_(base64);if(!name||!bytes)return {error:'Alege un PDF valid de maximum 10 MB.'};
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{
@@ -1948,4 +1955,191 @@ function barDigestRows_(){
 function barDigestLines_(rows,events,person,today,tomorrow){
   const name=barPerson_(person.name);if(!name)return [];
   return rows.filter(r=>r.cover===name&&['pending','accepted'].includes(r.status)&&barEvent_(r,events)!=='review'&&[today,tomorrow].some(d=>barApplies_(r,d))).map(r=>h_(r.kind==='absence'?'Înlocuire bar':'Suport bar')+' · '+h_(r.dateFrom)+(r.dateFrom!==r.dateTo?' – '+h_(r.dateTo):'')+' · '+h_(r.start)+'–'+h_(r.end)+' · '+(barEvent_(r,events)==='tentative'?'eveniment provizoriu · ':'')+(r.status==='pending'?'confirmă disponibilitatea':'confirmat'));
+}
+
+// Document archive V4. The original seven columns and legacy Facturi rows stay intact.
+const DOCUMENT_TYPES=['Contract','Anexă','Act adițional','Factură','Dovadă plată','Proces-verbal','Altul'];
+const DOCUMENT_EXT_COLS=[...DOCUMENT_COLS,'numar','dataEmitere','scadenta','suma','documentKey','digest'];
+function documentSchemaReady_(){
+  const sh=ss_().getSheetByName('Documente');
+  return !!(sh&&typeof sh.getMaxColumns==='function'&&sh.getMaxColumns()>=DOCUMENT_EXT_COLS.length&&sh.getRange(1,1,1,DOCUMENT_EXT_COLS.length).getDisplayValues()[0].length===DOCUMENT_EXT_COLS.length&&sh.getRange(1,1,1,DOCUMENT_EXT_COLS.length).getDisplayValues()[0].every((v,i)=>v===DOCUMENT_EXT_COLS[i]));
+}
+function documentRows_(){return readTable_('Documente',documentSchemaReady_()?DOCUMENT_EXT_COLS:DOCUMENT_COLS,[]);}
+function documentWritable_(user){return !!(user&&!user.readonly&&!user.taskOnly&&!user.accounting);}
+function managedDocument_(row){return !!(row&&(row.documentKey&&DOCUMENT_TYPES.includes(row.tip)||managedContract_(row)));}
+function documentFilename_(row){return row.documentKey?row.titlu:String(row.titlu||'').replace(/^Contract PDF — /,'');}
+function documentNumber_(v,tip){
+  let x=String(v||'').trim().normalize('NFC').replace(/\s+/g,' ');
+  if(tip==='Anexă')x=x.replace(/^anex[aă]\s*/i,'');
+  if(tip==='Act adițional')x=x.replace(/^act adi[țţt]ional\s*/i,'');
+  return x;
+}
+function documentKey_(row){
+  if(row.documentKey)return row.documentKey;
+  if(managedContract_(row))return 'contract';
+  return row.id;
+}
+function documentLatest_(rows){
+  const map=new Map();
+  rows.forEach(row=>{const key=row.eventId+'|'+row.tip+'|'+documentKey_(row),prev=map.get(key);
+    if(!prev||String(row.modificatLa)>=String(prev.modificatLa))map.set(key,row);
+  });
+  return [...map.values()];
+}
+function documentCompleteness_(events,docs,legacyInvoices){
+  return events.map(e=>{
+    const owner=events.find(x=>x.id===e.sharedContractId)||e;
+    const required=e.status==='Confirmat'&&e.tip==='Închiriere sală'&&!!(e.client||owner.client)&&!(owner.valoare!==''&&owner.valoare!=null&&Number(owner.valoare)===0);
+    const rows=docs.filter(x=>x.eventId===owner.id||owner.productionId&&x.productionId===owner.productionId);
+    return {eventId:e.id,required,missingContract:required&&!owner.faraContractMotiv&&!rows.some(x=>x.tip==='Contract'),missingInvoice:required&&!rows.some(x=>x.tip==='Factură')&&!legacyInvoices.some(x=>x.eventId===owner.id)};
+  });
+}
+function documentArrears_(events,docs,legacyInvoices,ledger,today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')){
+  const latest=documentLatest_(docs.filter(x=>x.tip==='Factură'&&managedDocument_(x)));
+  const out=[];
+  for(const e of events){
+    if(e.sharedContractId||e.status==='Anulat')continue;
+    const current=latest.filter(x=>x.eventId===e.id);
+    // Legacy invoice metadata remains authoritative unless superseded by a numbered new PDF.
+    const normalized=x=>documentNumber_(x,'Factură').toUpperCase();
+    const receiptInvoice=r=>normalized(String(r.referinta||'').split('|')[0]);
+    const old=legacyInvoices.filter(x=>x.eventId===e.id&&x.moneda==='RON'&&!current.some(d=>d.numar&&normalized(d.numar)===normalized(x.numar))).map(x=>({...x,documentKey:'legacy:'+x.id,suma:x.total}));
+    const invoices=current.concat(old);
+    const receipts=ledger.filter(r=>r.eventId===e.id&&r.tip==='Încasare'&&!r.anulatLa);
+    for(const inv of invoices){
+      const amount=financeCents_(inv.suma),due=String(inv.scadenta||'').slice(0,10);
+      if(!validDate_(due)||amount===null||amount<=0)continue;
+      // With multiple invoices only an explicit invoice-number reference can allocate a payment.
+      // No payment is counted against more than one invoice.
+      const number=normalized(inv.numar);
+      const allocated=receipts.filter(r=>{
+        if(invoices.length===1)return true;
+        return !!number&&receiptInvoice(r)===number&&invoices.filter(x=>normalized(x.numar)===number).length===1;
+      }).reduce((n,r)=>n+(financeCents_(r.suma)||0),0);
+      const remaining=Math.max(0,amount-allocated);
+      out.push({eventId:e.id,key:documentKey_(inv),numar:inv.numar||inv.titlu||inv.filename,scadenta:due,suma:amount,remaining,overdue:due<today&&remaining>0,needsAllocation:invoices.length>1&&receipts.some(r=>!invoices.some(x=>x.numar&&normalized(x.numar)===receiptInvoice(r)))});
+    }
+  }
+  return out;
+}
+function syncDocumentArrears_(events){
+  const states=documentArrears_(events,documentRows_(),invoiceRead_(),financeRead_());
+  const all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM),created=[],changed=[];
+  const accounting=ss_().getSheetByName(SHEET_TEAM).getRange(2,1,Math.max(1,ss_().getSheetByName(SHEET_TEAM).getLastRow()-1),7).getDisplayValues()
+    .filter(r=>r[0]&&r[1]&&String(r[2]).toLowerCase()!=='inactiv'&&(r[4]==='Contabilitate'||String(r[0]).toLowerCase()==='vicky')).map(r=>r[0]);
+  const desired=new Map();
+  states.filter(x=>x.overdue).forEach(x=>{
+    const e=events.find(a=>a.id===x.eventId);if(!e||e.arhivat==='DA')return;
+    const owners=[...new Set([e.responsabil||team_().find(p=>p.role==='Manager')?.name,...accounting].filter(Boolean))];
+    for(const owner of owners){
+      const marker='DOC_RESTANT:'+x.key+':'+owner;
+      const title='Factură restantă · '+x.numar;
+      desired.set(e.id+'|'+marker,{eventId:e.id,modul:'Financiar',sarcina:safeText_(title),responsabil:owner,termen:x.scadenta,stare:T_OPEN,sablon:marker,prioritate:'Ridicată',termManual:'DA',note:'Verifică încasarea confirmată și referința facturii în Financiar.'});
+    }
+  });
+  for(const [key,row] of desired){
+    const t=all.find(x=>x.eventId+'|'+x.sablon===key);
+    if(!t){const n={...row,id:newSimpleId_('T',all.concat(created)),modificatDe:'Calendar (automat)',modificatLa:stamp_()};created.push(n);}
+    else if(!taskOpen_(t)||t.termen!==row.termen||t.sarcina!==row.sarcina||t.responsabil!==row.responsabil){
+      Object.assign(t,{sarcina:row.sarcina,termen:row.termen,responsabil:row.responsabil,stare:T_OPEN,modificatDe:'Calendar (automat)',modificatLa:stamp_()});changed.push(t);
+    }
+  }
+  all.filter(t=>String(t.sablon).startsWith('DOC_RESTANT:')&&taskOpen_(t)&&!desired.has(t.eventId+'|'+t.sablon)).forEach(t=>{t.stare='Gata';t.modificatDe='Calendar (automat)';t.modificatLa=stamp_();changed.push(t);});
+  appendTableRows_(SHEET_TASKS,TASK_COLS,TASK_NUM,created);
+  changed.forEach(t=>writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t));
+  return created.concat(changed).map(strip_);
+}
+function documentUpload_(req){
+  if(!documentWritable_(USER_)||!documentSchemaReady_())return {error:'Încărcarea nu este disponibilă sau autorizată.'};
+  const tip=req.tip,name=contractName_(req.filename),bytes=contractBytes_(req.base64);
+  if(!DOCUMENT_TYPES.includes(tip)||!name||!bytes)return {error:'Tip sau PDF invalid (maximum 10 MB).'};
+  const numar=tip==='Contract'?'':documentNumber_(req.numar,tip);
+  if(numar.length>100)return {error:'Identificator prea lung.'};
+  const dataEmitere=tip==='Factură'?String(req.dataEmitere||''):'',scadenta=tip==='Factură'?String(req.scadenta||''):'';
+  const suma=tip==='Factură'&&req.suma!==''&&req.suma!=null?financeCents_(req.suma):null;
+  const sent=tip==='Factură'?String(req.invoiceSent||''):'';
+  if([dataEmitere,scadenta,sent].some(x=>x&&!validDate_(x))||dataEmitere&&scadenta&&scadenta<dataEmitere||sent&&scadenta&&scadenta<sent||sent&&sent>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')||tip==='Factură'&&req.suma!=null&&req.suma!==''&&(suma===null||suma<=0||Math.abs(Number(req.suma)*100-suma)>1e-5))return {error:'Date sau sumă factură invalide.'};
+  if(scadenta&&suma!==null&&!sent)return {error:'Confirmă data transmiterii facturii.'};
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    const e=readAll_(false).find(x=>x.id===String(req.eventId)&&x.arhivat!=='DA'&&x.status!=='Anulat');
+    if(!e||e.sharedContractId)return {error:'Alege evenimentul financiar principal activ.'};
+    const all=documentRows_(),digest=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,bytes).map(x=>('0'+((x+256)%256).toString(16)).slice(-2)).join('');
+    const prev=req.versionOf&&all.find(x=>x.id===req.versionOf&&x.eventId===e.id&&x.tip===tip&&managedDocument_(x));
+    if(req.versionOf&&(!prev||documentNumber_(prev.numar,tip).toUpperCase()!==numar.toUpperCase()))return {error:'Versiunea trebuie să aibă același tip și identificator.'};
+    const key=prev?documentKey_(prev):tip==='Contract'?'contract':numar?tip+':'+numar.toUpperCase():tip+':'+digest;
+    const old=all.find(x=>x.eventId===e.id&&x.tip===tip&&documentKey_(x)===key&&x.digest===digest&&x.dataEmitere===dataEmitere&&x.scadenta===scadenta&&String(x.suma||'')===String(suma===null?'':suma/100));
+    // Confirmation bound to the exact event revision. Never silently replace a populated date.
+    const apply=tip==='Factură'&&scadenta&&suma!==null;
+    const conflict=apply&&((e.invoiceSent&&e.invoiceSent!==sent)||(e.invoiceDueOverride&&e.invoiceDueOverride!==scadenta));
+    if(conflict&&req.overwrite!==true&&req.overwrite!==false)return {needsInvoiceConfirm:true,current:{invoiceSent:e.invoiceSent,invoiceDueOverride:e.invoiceDueOverride,modificatLa:e.modificatLa}};
+    if(conflict&&typeof req.overwrite==='boolean'&&req.expectedModified!==e.modificatLa)return {error:'Eveniment modificat între timp. Reîncarcă.'};
+    const proposedSent=apply&&(!e.invoiceSent||req.overwrite===true)?sent:e.invoiceSent;
+    const proposedDue=apply&&(!e.invoiceDueOverride||req.overwrite===true)?scadenta:e.invoiceDueOverride;
+    if(apply&&proposedDue&&proposedSent&&proposedDue<proposedSent)return {error:'Datele păstrate sunt incompatibile. Confirmă actualizarea ambelor date.'};
+    let row=old&&strip_(old);
+    if(!row){
+      const folder=contractEventFolder_(e.id,true,e.titlu),files=folder.getFilesByType('application/pdf');let file=null;
+      while(files.hasNext()){const f=files.next();if(!f.isTrashed()&&f.getName().startsWith(digest+' — ')){file=f;break;}}
+      if(!file)file=folder.createFile(Utilities.newBlob(bytes,'application/pdf',digest+' — '+name));
+      row=persistEntity_('Documente',DOCUMENT_EXT_COLS,[],{eventId:e.id,productionId:'',tip,titlu:name,url:'https://drive.google.com/file/d/'+file.getId()+'/view',numar,dataEmitere,scadenta,suma:suma===null?'':suma/100,documentKey:key,digest},all).row;
+    }
+    if(apply&&(e.invoiceSent!==proposedSent||e.invoiceDueOverride!==proposedDue)){
+      e.invoiceSent=proposedSent;e.invoiceDueOverride=proposedDue;e.modificatLa=stamp_();e.modificatDe=currentUser_();writeRow_(ss_().getSheetByName(SHEET_EV),e._row,e);
+      log_(currentUser_(),'Scadență factură',e.id,e.titlu,proposedSent+' / '+proposedDue);
+    }
+    const tasks=syncDocumentArrears_(readAll_(false));
+    return {ok:true,row,duplicate:!!old,event:redactEvent_(strip_(e)),tasks};
+  }finally{lock.releaseLock();}
+}
+function documentGet_(eventId,id){
+  if(!USER_||USER_.taskOnly||!USER_.finance&&!documentWritable_(USER_))return {error:'Acces nepermis.'};
+  const row=documentRows_().find(x=>x.id===id&&x.eventId===eventId&&managedDocument_(x));
+  const e=readAll_(false).find(x=>x.id===eventId);
+  const match=row&&/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]+)\/view$/.exec(row.url);
+  if(!e||!match)return {error:'Document indisponibil.'};
+  const folder=contractEventFolder_(e.id,false);if(!folder)return {error:'Dosar indisponibil.'};
+  const file=DriveApp.getFileById(match[1]),parents=file.getParents();let found=false;
+  while(parents.hasNext())if(parents.next().getId()===folder.getId())found=true;
+  if(!found||file.isTrashed()||file.getMimeType()!=='application/pdf'||file.getSize()>CONTRACT_MAX||file.getSize()<5||row.digest&&!file.getName().startsWith(row.digest+' — '))return {error:'Document indisponibil.'};
+  return {ok:true,filename:documentFilename_(row),base64:Utilities.base64Encode(file.getBlob().getBytes())};
+}
+function documentException_(req){
+  if(!documentWritable_(USER_)||!documentSchemaReady_())return {error:'Acces nepermis.'};
+  const reason=String(req.reason||'').trim();
+  if(req.enabled!==true&&req.enabled!==false||req.enabled&&(!reason||reason.length>1000))return {error:'Motiv obligatoriu (maximum 1000 caractere).'};
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try{
+    const e=readAll_(false).find(x=>x.id===req.eventId&&x.arhivat!=='DA'&&!x.sharedContractId);
+    if(!e||e.modificatLa!==req.expectedModified)return {error:'Eveniment modificat sau indisponibil. Reîncarcă.'};
+    e.faraContractMotiv=req.enabled?safeText_(reason):'';e.modificatLa=stamp_();e.modificatDe=currentUser_();writeRow_(ss_().getSheetByName(SHEET_EV),e._row,e);
+    log_(currentUser_(),'Excepție contract',e.id,e.titlu,e.faraContractMotiv||'Eliminată');
+    return {ok:true,event:redactEvent_(strip_(e))};
+  }finally{lock.releaseLock();}
+}
+// Explicit administrator migration: preflight both sheets, create dated backup, append only.
+function migrateMultipleDocuments(){
+  const lock=LockService.getScriptLock();lock.waitLock(30000);
+  try{
+    const ss=ss_(),doc=ss.getSheetByName('Documente'),ev=ss.getSheetByName(SHEET_EV);
+    if(!doc||!ev)throw Error('Lipsesc foile obligatorii.');
+    const specs=[[doc,DOCUMENT_EXT_COLS,DOCUMENT_COLS.length],[ev,COLS,COLS.length-1]];
+    for(const [sh,cols,base] of specs){
+      if(sh.getMaxColumns()<base)throw Error('Antete existente incomplete: '+sh.getName());
+      for(let j=base;j<Math.min(cols.length,sh.getMaxColumns());j++){
+        const cell=sh.getRange(1,j+1).getDisplayValue();
+        if(cell&&cell!==cols[j]||!cell&&sh.getLastRow()>1&&sh.getRange(2,j+1,sh.getLastRow()-1,1).getValues().some(r=>r[0]!==''&&r[0]!=null))throw Error('Coloană ocupată: '+sh.getName()+' '+(j+1));
+      }
+    }
+    const source=DriveApp.getFileById(ss.getId()),parents=source.getParents();
+    if(!parents.hasNext())throw Error('Dosar backup indisponibil.');
+    const backup=source.makeCopy('Republica Calendar — backup înainte de documente multiple — '+Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd'),parents.next());
+    const copy=SpreadsheetApp.openById(backup.getId());
+    if(copy.getSheets().length!==ss.getSheets().length||specs.some(([sh])=>{const b=copy.getSheetByName(sh.getName());return !b||b.getLastRow()!==sh.getLastRow()||b.getMaxColumns()!==sh.getMaxColumns();}))throw Error('Backup incomplet: migrare oprită.');
+    for(const [sh,cols,base] of specs){
+      if(sh.getMaxColumns()<cols.length)sh.insertColumnsAfter(sh.getMaxColumns(),cols.length-sh.getMaxColumns());
+      for(let j=base;j<cols.length;j++)if(!sh.getRange(1,j+1).getDisplayValue())sh.getRange(1,j+1).setValue(cols[j]);
+    }
+    return {ok:true,backupId:backup.getId()};
+  }finally{lock.releaseLock();}
 }

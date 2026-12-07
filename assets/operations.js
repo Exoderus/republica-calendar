@@ -40,6 +40,8 @@ readiness=function(e){
  return {total:ts.length,gata:ts.filter(t=>['Gata','Nu se aplică'].includes(t.stare)).length,late:ts.filter(taskLate).length,list:ts};
 };
 readyBadge=function(e){if(e._montaj||e.status==='Anulat'||isHold(e)||isBlock(e))return '';const r=readiness(e);if(!r.total)return cap('Neverificat','neutral');const bad=r.late||e.data<=addDaysIso(S.data.now,1);return cap(r.gata===r.total?'Pregătit':bad?'Risc · '+r.gata+'/'+r.total:'Pregătire · '+r.gata+'/'+r.total,r.gata===r.total?'green':bad?'red':'amber');};
+const readyBadgeBeforeDocuments=readyBadge;
+readyBadge=function(e){return readyBadgeBeforeDocuments(e)+documentRiskBadge(e);};
 cardHtml=function(e){
  if(e._montaj)return OLD.cardHtml(e);
  const p=progress(e),r=readiness(e),open=r.list.filter(t=>t.stare!=='Gata');
@@ -243,7 +245,7 @@ openDetail=function(id){
  }
  OLD.openDetail(id);const root=$('sheet'),nodes=[...root.children],title=nodes[0],actions=root.querySelector(':scope > .actions');
  const groups={Rezumat:[],Sarcini:[],Tehnic:[],Documente:[],Resurse:[],Comunicare:[],Financiar:[],Activitate:[]};
- const header=document.createElement('div');header.className='detail-overview';const p=progress(e);header.innerHTML=`<div class="detail-chips">${statusBadge(e)}${readyBadge(e)}${e.productionId?cap(productionCountLabel(e)||'Producție comună','blue'):''}</div><div class="progress-label">${p.done}/${p.total} sarcini · ${p.late} întârziate · ${p.blocked} blocate</div>${meter(p.done,p.total)}`;title.after(header);header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('eventAi','✦ Discută cu AI')+'</div>');$('eventAi').onclick=()=>{closeSheet();openAi('risk',id);};if(contractCanWrite())header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('quickContract','📎 Încarcă contract PDF','sec')+'</div>');
+ const header=document.createElement('div');header.className='detail-overview';const p=progress(e);header.innerHTML=`<div class="detail-chips">${statusBadge(e)}${readyBadge(e)}${e.productionId?cap(productionCountLabel(e)||'Producție comună','blue'):''}</div><div class="progress-label">${p.done}/${p.total} sarcini · ${p.late} întârziate · ${p.blocked} blocate</div>${meter(p.done,p.total)}`;title.after(header);header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('eventAi','✦ Discută cu AI')+'</div>');$('eventAi').onclick=()=>{closeSheet();openAi('risk',id);};if(S.data.documentReady?canWrite():contractCanWrite())header.insertAdjacentHTML('beforeend','<div class="contract-quick">'+action('quickContract',S.data.documentReady?'📎 Încarcă document':'📎 Încarcă contract PDF','sec')+'</div>');
  nodes.forEach(n=>{if(n===title||n===actions)return;const text=n.querySelector('h4')?.textContent||'';const tab=/^Sarcini|Necesar logistic/.test(text)?'Sarcini':/^Montaj|Rider/.test(text)?'Tehnic':/^Program public/.test(text)?'Comunicare':/^Rezultat/.test(text)?'Financiar':n.classList.contains('stamp')?'Activitate':'Rezumat';groups[tab].push(n);});
  if(e.productionId&&canSeeProductions()){
   const production=(S.data.productions||[]).find(p=>p.id===e.productionId);
@@ -285,7 +287,7 @@ openDetail=function(id){
 };
 function documentHtml(e){
  const docs=(S.data.documents||[]).filter(x=>x.eventId===e.id||(e.productionId&&x.productionId===e.productionId));
- return '<h4>Documente asociate</h4>'+contractPanel(e)+docs.filter(x=>!isUploadedContract(x)).map(x=>'<div class="entity-row"><div><b>'+esc(x.titlu)+'</b><small>'+esc(x.tip)+'</small></div>'+(safeHttps(x.url)?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">Deschide ↗</a>':'')+'</div>').join('')+
+ return '<h4>Documente asociate</h4>'+contractPanel(e)+docs.filter(x=>!isUploadedContract(x)&&(!S.data.documentReady||!x.documentKey)).map(x=>'<div class="entity-row"><div><b>'+esc(x.titlu)+'</b><small>'+esc(x.tip)+'</small></div>'+(safeHttps(x.url)?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener noreferrer">Deschide ↗</a>':'')+'</div>').join('')+
   (!docs.length&&!S.data.user.finance?blank('Niciun document asociat.'):'')+(canWrite()?action('eventDoc','+ Link document','sec'):'')+(isManager()?action('eventFolder','Generează dosar Drive'):'');
 }
 function openDoc(e){openSheet(`<h3>Asociază document</h3><label>Tip</label><select id="docType">${dropdown(S.data.user.finance?['Contract','Financiar','Rider','Comunicare','Raport','Altele']:['Rider','Comunicare','Raport','Altele'],'Rider')}</select><label>Denumire *</label><input id="docTitle"><label>Link HTTPS Google Drive / document *</label><input id="docUrl" type="url"><label class="dep-choice"><input id="docShared" type="checkbox" ${e.productionId?'':'disabled'}>Comun pentru producție</label><div class="actions">${action('docSave','Salvează','pri')}${action('docCancel','Renunță')}</div>`);$('docCancel').onclick=()=>openDetail(e.id);$('docSave').onclick=()=>perform('document_save',{row:{eventId:e.id,productionId:$('docShared').checked?e.productionId:'',tip:$('docType').value,titlu:$('docTitle').value,url:$('docUrl').value}},r=>{mergeById(S.data.documents,[r.row]);v2.detailTab='Documente';openDetail(e.id);});}
@@ -370,7 +372,7 @@ function openCinemaForm(){
 const financeWritable=()=>!!S.data.financeReady&&S.data.user.financeWrite===true;
 function financeRows(){
  const ledger=S.data.financialLedger||[],events=S.data.events.concat(S.data.archivedFinancialEvents||[]);
- return events.filter(e=>!e.sharedContractId&&((e.status==='Confirmat'&&!isBlock(e))||ledger.some(r=>r.eventId===e.id)||(S.data.invoices||[]).some(r=>r.eventId===e.id))).map(e=>({e,linked:events.filter(x=>x.sharedContractId===e.id),...financeTotals(e,ledger)}));
+ return events.filter(e=>!e.sharedContractId&&((e.status==='Confirmat'&&!isBlock(e))||ledger.some(r=>r.eventId===e.id)||(S.data.invoices||[]).some(r=>r.eventId===e.id)||(S.data.documents||[]).some(r=>r.eventId===e.id&&r.tip==='Factură'))).map(e=>({e,linked:events.filter(x=>x.sharedContractId===e.id),...financeTotals(e,ledger)}));
 }
 function financeMoney(cents){return cents==null?'—':new Intl.NumberFormat('ro-RO',{style:'currency',currency:'RON',minimumFractionDigits:2}).format(cents/100);}
 function financeSum(rows){
@@ -385,7 +387,7 @@ function financeIncomplete(r){return r.contract===null||r.pending||!String(r.e.a
 function financeCanEditContract(e){return canWrite()&&S.data.user.finance&&e.arhivat!=='DA'&&!e.sharedContractId&&(isManager()||!(S.data.financialLedger||[]).some(r=>r.eventId===e.id&&!r.anulatLa));}
 function financeStateSummary(e,r){
  const docs=(S.data.documents||[]).filter(x=>x.eventId===e.id&&isUploadedContract(x));
- const invoices=(S.data.invoices||[]).filter(x=>x.eventId===e.id);
+ const invoices=(S.data.invoices||[]).filter(x=>x.eventId===e.id).concat((S.data.documents||[]).filter(x=>x.eventId===e.id&&x.tip==='Factură'&&x.documentKey).map(x=>({...x,dataFactura:x.dataEmitere})));
  const group=S.data.events.filter(x=>x.id===e.id||x.sharedContractId===e.id);
  const programs=(group.length?group:[e]).map(x=>programDocumentState(x,S.data.events));
  const conflicts=[...new Map(programs.flatMap(x=>x.conflicts).map(x=>[x.id,x])).values()];
@@ -398,6 +400,8 @@ function financeStateHtml(e,r,detail=false){
 }
 function financeStatus(r){if(r.e.status!=='Confirmat')return cap('De reconciliat','amber');if(r.contract===null)return cap(r.received>0?'Încasare fără valoare contractuală':'Valoare lipsă','amber');if(r.received>r.contract)return cap('Încasat peste contract','amber');if(r.contract===0)return cap('Contract zero','neutral');return r.received===0?cap('Fără confirmare','amber'):r.balance===0?cap('Încasat integral','green'):cap('Parțial','blue');}
 function invoiceStatusHtml(e,r){
+ const invoiceStates=(S.data.documentArrears||[]).filter(x=>x.eventId===e.id);
+ if(invoiceStates.length)return invoiceStates.map(x=>'<div class="invoice-due"><small>'+esc(x.numar||'Factură')+' · '+esc(x.scadenta)+'</small> '+(x.overdue?cap('Restantă · '+financeMoney(x.remaining),'red'):x.remaining===0?cap('Încasată','green'):cap('De încasat · '+financeMoney(x.remaining),'amber'))+(x.needsAllocation?'<small>Verifică repartizarea încasărilor pe facturi</small>':'')+'</div>').join('');
  const due=invoiceDeadline(e);
  if(!e.invoiceSent)return '<small>Factură: transmitere neînregistrată</small>';
  if(!due)return '<small>Factură transmisă: '+esc(e.invoiceSent)+' · scadență de confirmat</small>';
@@ -405,7 +409,7 @@ function invoiceStatusHtml(e,r){
  return '<small>Scadență '+(due.estimated?'estimată ':'')+esc(due.date)+'</small>'+(overdue?cap('Restanță','red'):'');
 }
 const INVOICE_UI_FIELDS={numar:'Serie și număr factură',dataFactura:'Data emiterii',moneda:'Monedă (cod ISO, ex. RON)',net:'Valoare fără TVA',tva:'TVA',total:'Total factură',scadenta:'Scadență înscrisă în factură'};
-const invoiceDocWritable=e=>!!S.data.invoiceDocsReady&&S.data.user.finance&&S.data.user.financeWrite===true&&e.arhivat!=='DA'&&!e.sharedContractId;
+const invoiceDocWritable=e=>!!S.data.invoiceDocsReady&&!S.data.user.readonly&&S.data.user.finance&&S.data.user.financeWrite===true&&e.arhivat!=='DA'&&!e.sharedContractId;
 function invoiceDocMoney(v,c){if(v==null||v==='')return '—';return Number(v).toLocaleString('ro-RO',{minimumFractionDigits:2,maximumFractionDigits:2})+(c?' '+c:'');}
 function invoiceDocsPanel(e,r){
  if(S.data.invoiceDocsReady===undefined)return '';
@@ -418,7 +422,7 @@ function invoiceDocsPanel(e,r){
  return '<div class="contract-panel"><div class="panel-top"><div><h4>Facturi PDF</h4><p>Documente aferente contractului principal · '+docs.length+' PDF</p></div></div>'+
  (docs.length?docs.map(x=>'<div class="contract-doc"><div><b>'+esc(x.numar||x.filename)+'</b><small>'+esc(x.filename)+' · '+esc(x.dataFactura||'Data necompletată')+'</small><small>Net '+esc(invoiceDocMoney(x.net,x.moneda))+' · TVA '+esc(invoiceDocMoney(x.tva,x.moneda))+' · Total '+esc(invoiceDocMoney(x.total,x.moneda))+'</small><small>Scadență: '+esc(x.scadenta||'—')+'</small></div><div class="contract-actions"><button class="btn sec" data-invoice-view="'+esc(x.id)+'">Vezi PDF</button><button class="btn sec" data-invoice-download="'+esc(x.id)+'">↓ PDF</button>'+(invoiceDocWritable(e)?'<button class="btn sec" data-invoice-edit="'+esc(x.id)+'">Date factură</button>':'')+'</div></div>').join(''):blank('Nicio factură PDF încărcată.'))+
  compare+'<p class="hint">Stare încasări la nivel de contract: '+financeStatus({...r,e})+'. Încasările confirmate nu sunt repartizate automat pe facturi. Încărcarea PDF nu confirmă plata.</p>'+
- (invoiceDocWritable(e)?action('uploadInvoice','+ Încarcă factură PDF','pri'):'')+'</div>';
+ (invoiceDocWritable(e)&&!S.data.documentReady?action('uploadInvoice','+ Încarcă factură PDF','pri'):'')+'</div>';
 }
 function bindInvoiceDocs(e){
  const find=id=>(S.data.invoices||[]).find(x=>x.id===id&&x.eventId===e.id);
@@ -477,12 +481,12 @@ function renderFinance(){
  if(!S.data.user.finance)return;
  const month=v2.finMonth||'',query=(v2.finSearch||'').toLowerCase(),filter=v2.finFilter||'all';
  const cohort=financeRows().filter(r=>!month||r.e.data.startsWith(month)),total=financeSum(cohort);
- const rows=cohort.filter(r=>!query||[r.e.titlu,r.e.adusDe,r.e.data,...r.linked.map(x=>x.titlu+' '+x.data)].join(' ').toLowerCase().includes(query)).filter(r=>filter==='all'||(filter==='open'?(r.balance===null||r.balance>0):filter==='commission'?r.attributed:filter==='incomplete'?financeIncomplete(r):r.excess>0)).sort((a,b)=>a.e.data.localeCompare(b.e.data));
+ const rows=cohort.filter(r=>!query||[r.e.titlu,r.e.adusDe,r.e.data,...r.linked.map(x=>x.titlu+' '+x.data)].join(' ').toLowerCase().includes(query)).filter(r=>filter==='all'||(filter==='open'?(r.balance===null||r.balance>0||(S.data.documentArrears||[]).some(x=>x.eventId===r.e.id&&x.overdue)):filter==='commission'?r.attributed:filter==='incomplete'?financeIncomplete(r):r.excess>0)).sort((a,b)=>a.e.data.localeCompare(b.e.data));
  const screeningUnknown=cohort.filter(r=>r.contract===null&&r.e.tip==='Proiecție film'&&r.received===0&&!(S.data.invoices||[]).some(x=>x.eventId===r.e.id)).length;
  const kpi=(title,val,sub,cls='')=>`<div class="metric ${cls}"><span>${title}</span><b>${financeMoney(val)}</b><small>${sub}</small></div>`;
  $('view').innerHTML=panelHeader('Financiar','Contractat, încasat efectiv și comision datorat · în lei')+
  (!S.data.financeReady?'<div class="dependency">Registrul de încasări încă nu este configurat. Nicio sumă veche de avans nu este considerată încasată.</div>':'')+
- `<div class="toolbar"><label for="finMonth">Luna evenimentului financiar principal</label><input id="finMonth" type="month" value="${esc(month)}">${action('finAll','Toate lunile')}<select id="finFilter">${dropdown(['all','open','incomplete','commission','excess'],filter)}</select><input id="finSearch" placeholder="Caută eveniment / agent" value="${esc(v2.finSearch||'')}"></div><div class="metrics finance-kpis">${kpi('Valoare contractuală cunoscută',total.contract,total.missing?'Total parțial · '+total.missing+' fără valoare':'Toate valorile înregistrate')}${kpi('Încasat confirmat',total.received,'Conform registrului')}${kpi('Rest de încasat cunoscut',total.balance,total.missing?'Total parțial · '+total.missing+' resturi necunoscute':'Contracte cu valoare cunoscută','warn')}${kpi('Comision Ioana eligibil',total.eligible,(S.data.commissionRates?'20% / 25%':'20%')+' din profitul net · '+cohort.filter(r=>r.pending).length+' cu bază neconfirmată · '+total.unknownAgent+' agent neatribuit')}${kpi('Comision deja decontat',total.settled,'Facturat sau plătit, o singură dată')}${kpi('Ioana · de facturat suplimentar',total.due,'Nu include comisioane deja decontate')}${kpi('Comision în plus',total.excess,'De reconciliat cu contabilitatea',total.excess?'risk':'')}</div>${total.missing||total.unknownAgent?'<div class="dependency" role="status"><b>Situație financiară incompletă</b><p>'+total.missing+' contracte fără valoare; '+total.unknownReceived+' cu încasări confirmate fără valoare contractuală; '+total.unknownAgent+' cu agent neatribuit. Totalurile cunoscute nu reflectă toate obligațiile. Nu toate evenimentele fără sumă sunt contracte comerciale. '+(screeningUnknown?screeningUnknown+' sunt proiecții obișnuite fără sumă sau factură înregistrată. ':'')+'Verifică tipul și documentele înainte de reconciliere.</p>'+action('finIncomplete','Vezi datele incomplete')+'</div>':''}<section class="ops-panel"><div class="panel-top"><div><h2>Contracte · situație individuală</h2><p>Avansul din fișa evenimentului nu este o încasare. Confirmarea necesită sumă, dată și referință.</p></div></div><div class="report-table"><table class="finance-table"><thead><tr><th>Eveniment / agent</th><th>Contractat</th><th>Încasat</th><th>Rest</th><th>Profit net</th><th>Comision eligibil</th><th>Decontat</th><th>De facturat suplimentar</th><th>În plus</th><th>Stare</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="text-btn" data-fin-event="${esc(r.e.id)}">${esc(r.e.titlu)}</button><small>${esc(r.e.data)} · ${esc(r.e.adusDe||'Agent neatribuit')+(r.linked.length?' · '+(r.linked.length+1)+' reprezentații':'')}${r.e.arhivat==='DA'?' · Arhivat':''}</small></td><td>${financeMoney(r.contract)}</td><td>${financeMoney(r.received)}</td><td>${financeMoney(r.balance)}</td><td>${r.attributed?financeMoney(r.netProfit):'—'}</td><td>${r.attributed?'<small>'+ (r.rate===null?'Procent invalid':r.rate+'%')+'</small>':''}${r.pending?cap('Deduceri / bază de confirmat','amber'):financeMoney(r.eligible)}</td><td>${financeMoney(r.settled)}</td><td><b>${r.pending?'—':financeMoney(r.due)}</b></td><td>${r.excess?cap(financeMoney(r.excess),'red'):'—'}</td><td>${financeStateHtml(r.e,r)}${invoiceStatusHtml(r.e,r)}${S.data.invoiceDocsReady?'<small>'+((S.data.invoices||[]).filter(x=>x.eventId===r.e.id).length)+' facturi PDF</small>':''}</td></tr>`).join('')}</tbody></table></div>${rows.length?'':blank('Nu există contracte în acest filtru.')}</section><p class="hint">Exclusiv pentru contractele confirmate cu „Contact adus de: Ioana”: ${S.data.commissionRates?'20% sau 25%, conform procentului ales pe contract':'20%'} din profitul net pozitiv (valoarea contractuală fără TVA − costurile evenimentului − RADEF − taxele aferente), după încasarea integrală. Toate cele trei deduceri trebuie confirmate de contabilitate, inclusiv 0 lei unde nu se aplică. Datele incomplete nu generează comision eligibil; decontările istorice rămân vizibile și se reconciliază după confirmarea bazei. Rândurile anulate rămân în istoric. Contractele comune sunt contabilizate o singură dată, în luna evenimentului financiar principal. Sumele afișate sunt pe contracte, nu fluxul bancar al lunii.</p>`;
+ `<div class="toolbar"><label for="finMonth">Luna evenimentului financiar principal</label><input id="finMonth" type="month" value="${esc(month)}">${action('finAll','Toate lunile')}<select id="finFilter">${dropdown(['all','open','incomplete','commission','excess'],filter)}</select><input id="finSearch" placeholder="Caută eveniment / agent" value="${esc(v2.finSearch||'')}"></div><div class="metrics finance-kpis">${kpi('Valoare contractuală cunoscută',total.contract,total.missing?'Total parțial · '+total.missing+' fără valoare':'Toate valorile înregistrate')}${kpi('Încasat confirmat',total.received,'Conform registrului')}${kpi('Rest de încasat cunoscut',total.balance,total.missing?'Total parțial · '+total.missing+' resturi necunoscute':'Contracte cu valoare cunoscută','warn')}${kpi('Comision Ioana eligibil',total.eligible,(S.data.commissionRates?'20% / 25%':'20%')+' din profitul net · '+cohort.filter(r=>r.pending).length+' cu bază neconfirmată · '+total.unknownAgent+' agent neatribuit')}${kpi('Comision deja decontat',total.settled,'Facturat sau plătit, o singură dată')}${kpi('Ioana · de facturat suplimentar',total.due,'Nu include comisioane deja decontate')}${kpi('Comision în plus',total.excess,'De reconciliat cu contabilitatea',total.excess?'risk':'')}</div>${total.missing||total.unknownAgent?'<div class="dependency" role="status"><b>Situație financiară incompletă</b><p>'+total.missing+' contracte fără valoare; '+total.unknownReceived+' cu încasări confirmate fără valoare contractuală; '+total.unknownAgent+' cu agent neatribuit. Totalurile cunoscute nu reflectă toate obligațiile. Nu toate evenimentele fără sumă sunt contracte comerciale. '+(screeningUnknown?screeningUnknown+' sunt proiecții obișnuite fără sumă sau factură înregistrată. ':'')+'Verifică tipul și documentele înainte de reconciliere.</p>'+action('finIncomplete','Vezi datele incomplete')+'</div>':''}<section class="ops-panel"><div class="panel-top"><div><h2>Contracte · situație individuală</h2><p>Avansul din fișa evenimentului nu este o încasare. Confirmarea necesită sumă, dată și referință.</p></div></div><div class="report-table"><table class="finance-table"><thead><tr><th>Eveniment / agent</th><th>Contractat</th><th>Încasat</th><th>Rest</th><th>Profit net</th><th>Comision eligibil</th><th>Decontat</th><th>De facturat suplimentar</th><th>În plus</th><th>Stare</th></tr></thead><tbody>${rows.map(r=>`<tr><td><button class="text-btn" data-fin-event="${esc(r.e.id)}">${esc(r.e.titlu)}</button><small>${esc(r.e.data)} · ${esc(r.e.adusDe||'Agent neatribuit')+(r.linked.length?' · '+(r.linked.length+1)+' reprezentații':'')}${r.e.arhivat==='DA'?' · Arhivat':''}</small></td><td>${financeMoney(r.contract)}</td><td>${financeMoney(r.received)}</td><td>${financeMoney(r.balance)}</td><td>${r.attributed?financeMoney(r.netProfit):'—'}</td><td>${r.attributed?'<small>'+ (r.rate===null?'Procent invalid':r.rate+'%')+'</small>':''}${r.pending?cap('Deduceri / bază de confirmat','amber'):financeMoney(r.eligible)}</td><td>${financeMoney(r.settled)}</td><td><b>${r.pending?'—':financeMoney(r.due)}</b></td><td>${r.excess?cap(financeMoney(r.excess),'red'):'—'}</td><td>${financeStateHtml(r.e,r)}${invoiceStatusHtml(r.e,r)}${S.data.invoiceDocsReady?'<small>'+((S.data.invoices||[]).filter(x=>x.eventId===r.e.id).length+(S.data.documents||[]).filter(x=>x.eventId===r.e.id&&x.tip==='Factură'&&x.documentKey).length)+' PDF factură (incl. istoric)</small>':''}</td></tr>`).join('')}</tbody></table></div>${rows.length?'':blank('Nu există contracte în acest filtru.')}</section><p class="hint">Exclusiv pentru contractele confirmate cu „Contact adus de: Ioana”: ${S.data.commissionRates?'20% sau 25%, conform procentului ales pe contract':'20%'} din profitul net pozitiv (valoarea contractuală fără TVA − costurile evenimentului − RADEF − taxele aferente), după încasarea integrală. Toate cele trei deduceri trebuie confirmate de contabilitate, inclusiv 0 lei unde nu se aplică. Datele incomplete nu generează comision eligibil; decontările istorice rămân vizibile și se reconciliază după confirmarea bazei. Rândurile anulate rămân în istoric. Contractele comune sunt contabilizate o singură dată, în luna evenimentului financiar principal. Sumele afișate sunt pe contracte, nu fluxul bancar al lunii.</p>`;
  if($('finIncomplete'))$('finIncomplete').onclick=()=>{v2.finFilter='incomplete';renderFinance();};
  const labels={all:'Toate stările',open:'Rest de încasat',incomplete:'Date incomplete',commission:'Comision Ioana',excess:'Comision în plus'};Array.from($('finFilter').options).forEach(o=>{const key=o.value;o.value=key;o.textContent=labels[key];});
  $('finMonth').onchange=e=>{v2.finMonth=e.target.value;renderFinance();};$('finAll').onclick=()=>{v2.finMonth='';renderFinance();};$('finFilter').onchange=e=>{v2.finFilter=e.target.value;renderFinance();};$('finSearch').onchange=e=>{v2.finSearch=e.target.value;renderFinance();};$('view').querySelectorAll('[data-fin-event]').forEach(b=>b.onclick=()=>openFinanceEvent(b.dataset.finEvent));
@@ -510,7 +514,7 @@ function openFinanceEvent(id){
  if($('editFinanceFields'))$('editFinanceFields').onclick=()=>openFinanceFields(e);
  bindContractActions($('sheet'),e);$('finClose').onclick=closeSheet;if($('editContract'))$('editContract').onclick=()=>openForm(e);if($('newReceipt'))$('newReceipt').onclick=()=>openFinanceEntry(e,'Încasare',r);if($('newCommission'))$('newCommission').onclick=()=>openFinanceEntry(e,'Comision decontat',r);
  $('sheet').querySelectorAll('[data-fin-deduction]').forEach(b=>b.onclick=()=>openFinanceEntry(e,b.dataset.finDeduction,r));
- $('sheet').querySelectorAll('[data-fin-void]').forEach(b=>b.onclick=()=>{const reason=prompt('Motivul anulării confirmării (rămâne în istoric):');if(!reason?.trim())return;perform('finance_void',{id:b.dataset.finVoid,reason},resp=>{mergeById(S.data.financialLedger,[resp.row]);render();openFinanceEvent(id);});});
+ $('sheet').querySelectorAll('[data-fin-void]').forEach(b=>b.onclick=()=>{const reason=prompt('Motivul anulării confirmării (rămâne în istoric):');if(!reason?.trim())return;perform('finance_void',{id:b.dataset.finVoid,reason},async resp=>{mergeById(S.data.financialLedger,[resp.row]);if(S.data.documentReady)await reloadDocumentData();else render();openFinanceEvent(id);});});
 }
 function openFinanceFields(e){
  if(!financeCanEditContract(e))return;
@@ -532,8 +536,8 @@ function openFinanceEntry(e,tip,totals){
  if(!financeWritable())return;
  const comm=tip==='Comision decontat',deduction=FIN_DEDUCTIONS.includes(tip);const suggested=deduction?null:comm?totals.due:totals.balance;
  const deductionHint=tip==='Costuri eveniment'?'Totalul costurilor aferente evenimentului, fără RADEF și fără taxele înscrise separat.':tip==='RADEF'?'Suma finală datorată RADEF pentru acest contract, după verificarea costurilor.':'Taxele aferente contractului, determinate după costuri și RADEF. Nu dubla TVA sau alte sume deja deduse.';
- openSheet(`<h3>${deduction?'Confirmă total: '+esc(tip):comm?'Comision facturat / plătit':'Confirmă încasarea facturii'}</h3><p class="hint">${esc(e.titlu)} · ${deduction?esc(deductionHint)+' Introdu totalul final documentat, nu o tranșă. Dacă nu se aplică, înscrie explicit 0 lei.':comm?'Înregistrează o singură dată aceeași decontare, chiar dacă ulterior factura se plătește.':'Verifică plata efectivă în extrasul bancar / casă, inclusiv pentru un avans.'}</p><label>Data efectivă *</label><input id="finEntryDate" type="date" max="${esc(S.data.now)}" value="${esc(S.data.now)}"><label>Suma (lei) *</label><input id="finEntryAmount" type="number" step="0.01" min="${deduction?0:0.01}" value="${suggested>0?suggested/100:''}"><label>Referință document / calcul / tranzacție *</label><input id="finEntryRef" maxlength="200" placeholder="ex. Factura 123 / extras 456"><label>Observații</label><textarea id="finEntryNote" maxlength="1000"></textarea>${comm?'<label class="dep-choice"><input type="checkbox" id="finHistorical"> Decontare istorică deja efectuată (poate depăși eligibilul)</label>':''}<div class="actions">${action('finEntrySave','Confirmă și înregistrează','pri')}${action('finEntryBack','Înapoi')}</div>`);
- $('finEntryBack').onclick=()=>openFinanceEvent(e.id);$('finEntrySave').onclick=()=>{const row={eventId:e.id,tip,data:$('finEntryDate').value,suma:$('finEntryAmount').value,referinta:$('finEntryRef').value,note:$('finEntryNote').value,istoric:!!$('finHistorical')?.checked};if(!row.data||!row.referinta.trim()||row.suma.trim()===''||!Number.isFinite(Number(row.suma))||Number(row.suma)<(deduction?0:0.01))return toast('Completează data, suma și referința.');perform('finance_add',{row},resp=>{S.data.financialLedger=S.data.financialLedger||[];mergeById(S.data.financialLedger,[resp.row]);render();openFinanceEvent(e.id);toast('Confirmare înregistrată.');});};
+ openSheet(`<h3>${deduction?'Confirmă total: '+esc(tip):comm?'Comision facturat / plătit':'Confirmă încasarea facturii'}</h3><p class="hint">${esc(e.titlu)} · ${deduction?esc(deductionHint)+' Introdu totalul final documentat, nu o tranșă. Dacă nu se aplică, înscrie explicit 0 lei.':comm?'Înregistrează o singură dată aceeași decontare, chiar dacă ulterior factura se plătește.':'Verifică plata efectivă în extrasul bancar / casă, inclusiv pentru un avans.'}</p><label>Data efectivă *</label><input id="finEntryDate" type="date" max="${esc(S.data.now)}" value="${esc(S.data.now)}"><label>Suma (lei) *</label><input id="finEntryAmount" type="number" step="0.01" min="${deduction?0:0.01}" value="${suggested>0?suggested/100:''}"><label>Referință document / calcul / tranzacție *</label><input id="finEntryRef" maxlength="200" placeholder="ex. MKMC 608 | OP 123">${!deduction&&!comm&&S.data.documentReady?'<p class="hint">Dacă sunt mai multe facturi, scrie numărul exact urmat de | și referința unică a plății (ex. MKMC 608 | OP 123).</p>':''}<label>Observații</label><textarea id="finEntryNote" maxlength="1000"></textarea>${comm?'<label class="dep-choice"><input type="checkbox" id="finHistorical"> Decontare istorică deja efectuată (poate depăși eligibilul)</label>':''}<div class="actions">${action('finEntrySave','Confirmă și înregistrează','pri')}${action('finEntryBack','Înapoi')}</div>`);
+ $('finEntryBack').onclick=()=>openFinanceEvent(e.id);$('finEntrySave').onclick=()=>{const row={eventId:e.id,tip,data:$('finEntryDate').value,suma:$('finEntryAmount').value,referinta:$('finEntryRef').value,note:$('finEntryNote').value,istoric:!!$('finHistorical')?.checked};if(!row.data||!row.referinta.trim()||row.suma.trim()===''||!Number.isFinite(Number(row.suma))||Number(row.suma)<(deduction?0:0.01))return toast('Completează data, suma și referința.');perform('finance_add',{row},async resp=>{S.data.financialLedger=S.data.financialLedger||[];mergeById(S.data.financialLedger,[resp.row]);if(S.data.documentReady)await reloadDocumentData();else render();openFinanceEvent(e.id);toast('Confirmare înregistrată.');});};
 }
 
 
@@ -570,8 +574,9 @@ async function downloadOffer(button){
 const CONTRACT_SIZE_LIMIT=10*1024*1024;
 const CONTRACT_FIELD_LABELS={rentalStart:'Ocupare contractuală de la',rentalEnd:'Ocupare contractuală până la',paymentTerms:'Termen de plată contractual',contractRef:'Număr contract',contractDate:'Data contractului',titlu:'Titlu',client:'Client / organizator',contact:'Contact organizator',data:'Data evenimentului',start:'Ora început',sfarsit:'Ora final',montaj:'Montaj',montajData:'Data montaj',demontaj:'Demontaj',proba:'Probă sunet',acces:'Acces public',participanti:'Participanți estimați',valoare:'Valoare contractuală sală (lei)',avans:'Avans contractual (lei)',pachetBar:'Pachet bar (lei)',tehnic:'Necesar tehnic / rider',contactTehnic:'Contact tehnic',bar:'Bar și consum',barInterval:'Interval bar'};
 const contractCanWrite=()=>!!S.data.user.finance&&canWrite();
-const isUploadedContract=x=>x.tip==='Contract'&&String(x.titlu||'').startsWith('Contract PDF — ')&&!x.productionId;
+const isUploadedContract=x=>x.tip==='Contract'&&(!!x.documentKey||String(x.titlu||'').startsWith('Contract PDF — '))&&!x.productionId;
 function contractPanel(e){
+ if(S.data.documentReady)return multiDocumentPanel(e);
  if(!S.data.user.finance)return '';
  const docs=(S.data.documents||[]).filter(x=>x.eventId===e.id&&isUploadedContract(x)).sort((a,b)=>String(b.modificatLa).localeCompare(String(a.modificatLa)));
  const write=contractCanWrite()&&e.arhivat!=='DA';
@@ -584,11 +589,12 @@ function bindContractActions(root,e){
  const up=$('uploadContract'),quick=$('quickContract');
  if($('sharedContractOpen'))$('sharedContractOpen').onclick=()=>openFinanceEvent(e.sharedContractId);
  const uploadTarget=e.sharedContractId?S.data.events.find(x=>x.id===e.sharedContractId)||e:e;
- if(up)up.onclick=()=>openContractUpload(uploadTarget);
- if(quick)quick.onclick=()=>openContractUpload(uploadTarget);
- root.querySelectorAll('[data-signature-edit]').forEach(b=>b.onclick=()=>openSignatureReview(e,b.dataset.signatureEdit));
+ if(up)up.onclick=()=>S.data.documentReady?openDocumentUpload(uploadTarget):openContractUpload(uploadTarget);
+ if(quick)quick.onclick=()=>S.data.documentReady?openDocumentUpload(uploadTarget):openContractUpload(uploadTarget);
+ if(S.data.documentReady)bindMultiDocuments(root,uploadTarget);
+ root.querySelectorAll('[data-signature-edit]').forEach(b=>b.onclick=()=>openSignatureReview(S.data.documentReady?uploadTarget:e,b.dataset.signatureEdit));
  root.querySelectorAll('[data-contract-download]').forEach(b=>b.onclick=()=>contractDownload(e,b));
- root.querySelectorAll('[data-contract-ai]').forEach(b=>b.onclick=()=>openContractConsent(e,b.dataset.contractAi));
+ root.querySelectorAll('[data-contract-ai]').forEach(b=>b.onclick=()=>openContractConsent(S.data.documentReady?uploadTarget:e,b.dataset.contractAi));
 }
 function openSignatureReview(e,id){
  const doc=(S.data.documents||[]).find(x=>x.id===id&&x.eventId===e.id&&isUploadedContract(x));
@@ -838,3 +844,87 @@ function renderAi(){
 }
 function bindAiBudget(){if(canManageAiCost()&&$('aiBudgetSave'))$('aiBudgetSave').onclick=()=>{const amount=Number($('aiBudget').value);if($('aiBudget').value===''||!Number.isFinite(amount)||amount<0||amount>1000)return toast('Introdu un buget între 0 și 1000 USD.');const uid=aiUserKey(S.data.user);perform('ai_budget',{amount},r=>{if(!canManageAiCost()||uid!==aiUserKey(S.data.user))return;aiUi.usage=r;if(S.view==='ai'&&$('aiUsageBody')){ $('aiUsageBody').innerHTML=aiUsageHtml(r);bindAiBudget();}toast('Buget actualizat');});};}
 function refreshAiUsage(){if(!canManageAiCost())return;const uid=aiUserKey(S.data.user);return perform('ai_usage',{},r=>{if(!canManageAiCost()||uid!==aiUserKey(S.data.user))return;aiUi.usage=r;if(S.view==='ai'&&$('aiUsageBody')){$('aiUsageBody').innerHTML=aiUsageHtml(r);bindAiBudget();}});}
+
+// Multi-document panel, enabled only after a compatible backend migration.
+const UPLOAD_DOCUMENT_TYPES=['Contract','Anexă','Act adițional','Factură','Dovadă plată','Proces-verbal','Altul'];
+function documentRiskText(e){
+ if(!S.data.documentReady||e._montaj||isHold(e)||e.status==='Anulat')return '';
+ const x=(S.data.documentCompleteness||[]).find(d=>d.eventId===e.id);
+ return x?.required?[x.missingContract?'Lipsă contract':'',x.missingInvoice?'Lipsă factură':''].filter(Boolean).join(' · '):'';
+}
+function documentRiskBadge(e){const t=documentRiskText(e);return t?cap(t,'red'):'';}
+function documentDisplayName(x){return x.documentKey?x.titlu:String(x.titlu||'').replace(/^Contract PDF — /,'');}
+function documentLogicalKey(x){return x.documentKey||(isUploadedContract(x)?'contract':x.id);}
+function documentOwner(e){return e.sharedContractId?S.data.events.concat(S.data.archivedFinancialEvents||[]).find(x=>x.id===e.sharedContractId)||e:e;}
+function multiDocumentPanel(event){
+ const e=documentOwner(event),write=canWrite()&&e.arhivat!=='DA'&&e.status!=='Anulat'&&!e.sharedContractId;
+ const docs=(S.data.documents||[]).filter(x=>x.eventId===e.id&&(x.documentKey||isUploadedContract(x)));
+ const old=(S.data.invoices||[]).filter(x=>x.eventId===e.id).map(x=>({...x,tip:'Factură',titlu:x.filename,dataEmitere:x.dataFactura,suma:x.total,legacyInvoice:true}));
+ const all=docs.concat(old),groups=new Map();
+ all.forEach(x=>{
+   const key=x.tip+'|'+(x.legacyInvoice&&x.numar?'Factură:'+String(x.numar).trim().toUpperCase():documentLogicalKey(x));
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(x);
+ });
+ const histories=[...groups.values()].map(xs=>xs.slice().reverse().sort((a,b)=>Number(!!b.documentKey)-Number(!!a.documentKey)||String(b.modificatLa||b.creatLa).localeCompare(String(a.modificatLa||a.creatLa))));
+ function line(x,active){
+  const details=[x.numar,x.dataEmitere?'Emisă '+x.dataEmitere:'',x.scadenta?'Scadență '+x.scadenta:'',x.suma!==''&&x.suma!=null?invoiceDocMoney(x.suma,x.moneda||'RON'):''].filter(Boolean);
+  return '<div class="contract-doc"><div><b>'+esc(documentDisplayName(x))+'</b><small>'+esc(details.join(' · '))+'</small><small>'+esc(x.modificatLa||x.creatLa||'')+'</small>'+(x.tip==='Contract'&&S.data.signatureReady?cap(SIGNATURE_LABELS[signatureState(x,S.data.contractSignatures||[])],signatureState(x,S.data.contractSignatures||[])==='bilateral'?'green':'amber'):'')+'</div><div class="contract-actions">'+
+   (x.legacyInvoice?'<button class="btn sec" data-legacy-invoice="'+esc(x.id)+'">↓ PDF</button>':'<button class="btn sec" data-document-download="'+esc(x.id)+'">↓ PDF</button>')+
+   (active&&write&&!x.legacyInvoice?'<button class="btn sec" data-document-version="'+esc(x.id)+'">Versiune nouă</button>':'')+
+   (active&&x.tip==='Contract'&&S.data.signatureReady&&contractCanWrite()&&write?'<button class="btn sec" data-signature-edit="'+esc(x.id)+'">Verifică semnături</button>':'')+
+   (active&&x.tip==='Contract'&&contractCanWrite()&&write&&S.data.contractAiReady?'<button class="btn pri" data-contract-ai="'+esc(x.id)+'">✦ Analizează contractul</button>':'')+'</div></div>';
+ }
+ const sections=UPLOAD_DOCUMENT_TYPES.map(type=>{
+  const rows=histories.filter(xs=>xs[0].tip===type).sort((a,b)=>String(a[0].numar||'').localeCompare(String(b[0].numar||''),'ro',{numeric:true}));
+  if(!rows.length)return '';
+  return '<section class="doc-type-group"><h4>'+esc(type)+' '+cap(rows.length+'','neutral')+'</h4>'+rows.map(xs=>line(xs[0],true)+(xs.length>1?'<details class="doc-history"><summary>Istoric · '+(xs.length-1)+' versiuni anterioare</summary>'+xs.slice(1).map(x=>line(x,false)).join('')+'</details>':'')).join('')+'</section>';
+ }).join('');
+ const counts=UPLOAD_DOCUMENT_TYPES.map(t=>[t,histories.filter(xs=>xs[0].tip===t).length]).filter(x=>x[1]).map(([t,n])=>cap(t+' · '+n,'neutral')).join(' ');
+ return '<div class="contract-panel multi-document-panel"><div class="panel-top"><div><h4>Dosar eveniment</h4><p>Documente originale, private în Drive. Istoricul este separat pentru fiecare document.</p></div>'+cap(histories.length+' PDF','neutral')+'</div>'+
+ (event.id!==e.id?'<p class="hint">Dosar comun · '+esc(e.titlu)+'</p>':'')+
+ '<div class="detail-chips">'+counts+'</div>'+documentRiskBadge(event)+
+ (write?action('uploadContract','+ Încarcă document','pri'):'')+
+ (sections||blank('Niciun document PDF încărcat.'))+
+ (write?'<div class="doc-exception"><label class="dep-choice"><input type="checkbox" id="noContractCheck" '+(e.faraContractMotiv?'checked':'')+'>Fără contract (motiv)</label><div id="noContractFields" '+(e.faraContractMotiv?'':'hidden')+'><label for="noContractReason">Motiv obligatoriu</label><textarea id="noContractReason" maxlength="1000">'+esc(e.faraContractMotiv||'')+'</textarea></div>'+action('noContractSave','Salvează excepția','sec')+'</div>':e.faraContractMotiv?'<p class="hint">Fără contract: '+esc(e.faraContractMotiv)+'</p>':'')+'</div>';
+}
+async function reloadDocumentData(){
+ const data=await api('bootstrap');if(!data||data.error)throw Error(data?.error||'Reîncărcarea nu a reușit.');
+ S.data=data;render();
+}
+function bindMultiDocuments(root,e){
+ const byId=id=>(S.data.documents||[]).find(x=>x.id===id&&x.eventId===e.id);
+ root.querySelectorAll('[data-document-download]').forEach(b=>b.onclick=async()=>{b.disabled=true;try{await perform('document_get',{eventId:e.id,id:b.dataset.documentDownload},saveContractPdf);}finally{b.disabled=false;}});
+ root.querySelectorAll('[data-legacy-invoice]').forEach(b=>b.onclick=()=>invoiceDownload(e,b.dataset.legacyInvoice,false));
+ root.querySelectorAll('[data-document-version]').forEach(b=>b.onclick=()=>{const x=byId(b.dataset.documentVersion);if(x)openDocumentUpload(e,x);});
+ if($('noContractCheck'))$('noContractCheck').onchange=()=>{$('noContractFields').hidden=!$('noContractCheck').checked;};
+ if($('noContractSave'))$('noContractSave').onclick=()=>{
+  const enabled=$('noContractCheck').checked,reason=$('noContractReason').value.trim();
+  if(enabled&&!reason)return toast('Completează motivul obligatoriu.');
+  perform('document_exception',{eventId:e.id,expectedModified:e.modificatLa,enabled,reason},async()=>{await reloadDocumentData();v2.detailTab='Documente';openDetail(e.id);toast('Excepție salvată.');});
+ };
+}
+function openDocumentUpload(e,previous=null){
+ if(!canWrite()||e.arhivat==='DA'||e.status==='Anulat'||e.sharedContractId)return;
+ openSheet('<div class="sheet-heading"><div class="eyebrow">DOSAR EVENIMENT</div><h3>'+(previous?'Versiune nouă':'Încarcă document')+'</h3><p>'+esc(e.titlu)+'</p></div><label for="docUploadType">Tip document</label><select id="docUploadType" '+(previous?'disabled':'')+'>'+dropdown(UPLOAD_DOCUMENT_TYPES,previous?.tip||'Contract')+'</select><div id="docNumberWrap"><label for="docUploadNumber">Identificator (opțional)</label><input id="docUploadNumber" maxlength="100" value="'+esc(previous?.numar||'')+'" '+(previous?'disabled':'')+' placeholder="Ex. Anexa 2 / MKMC 608"></div><div id="docInvoiceFields" hidden><div class="row2"><div><label>Data emiterii</label><input id="docIssue" type="date" value="'+esc(previous?.dataEmitere||'')+'"></div><div><label>Scadența</label><input id="docDue" type="date" value="'+esc(previous?.scadenta||'')+'"></div></div><div class="row2"><div><label>Suma totală (RON)</label><input id="docAmount" type="number" min="0.01" step="0.01" value="'+esc(previous?.suma||'')+'"></div><div><label>Data transmiterii (confirmată)</label><input id="docSent" type="date" max="'+esc(S.data.now)+'" value="'+esc(e.invoiceSent||'')+'"></div></div><p class="hint">Pentru scadență și sumă, confirmă când a fost transmisă factura. Încărcarea nu confirmă încasarea.</p></div><label for="docUploadFile">Fișier PDF (maximum 10 MB)</label><input id="docUploadFile" type="file" accept="application/pdf,.pdf"><p class="hint">Același tip și identificator = versiune nouă. Fără identificator, documentul este separat; folosește butonul Versiune nouă pentru a-i continua istoricul.</p><div class="actions">'+action('docUploadSave','Încarcă PDF','pri')+action('docUploadBack','Înapoi')+'</div>');
+ function update(){const t=$('docUploadType').value;$('docInvoiceFields').hidden=t!=='Factură';$('docNumberWrap').hidden=t==='Contract';}
+ $('docUploadType').onchange=update;update();
+ $('docUploadBack').onclick=()=>{v2.detailTab='Documente';openDetail(e.id);};
+ $('docUploadSave').onclick=async()=>{
+  const f=$('docUploadFile').files[0],b=$('docUploadSave'),tip=$('docUploadType').value;
+  if(!f||!/\.pdf$/i.test(f.name)||f.size<=0||f.size>CONTRACT_SIZE_LIMIT)return toast('Alege un PDF valid de maximum 10 MB.');
+  if(tip==='Factură'&&$('docDue').value&&$('docAmount').value&&!$('docSent').value)return toast('Confirmă data transmiterii facturii.');
+  b.disabled=true;b.textContent='Se încarcă…';
+  try{
+   const req={eventId:e.id,tip,filename:f.name,base64:await pdfFromFile(f),numar:tip==='Contract'?'':$('docUploadNumber').value,versionOf:previous?.id||'',dataEmitere:$('docIssue').value,scadenta:$('docDue').value,suma:$('docAmount').value,invoiceSent:$('docSent').value};
+   let r=await api('document_upload',req);
+   if(r.needsInvoiceConfirm){
+    const c=r.current,overwrite=confirm('Date deja completate: '+(c.invoiceSent||'—')+' / '+(c.invoiceDueOverride||'—')+'.\nÎnlocuiești datele existente cu datele acestei facturi? OK = actualizează; Anulare = păstrează datele existente și încarcă documentul.');
+    r=await api('document_upload',{...req,overwrite,expectedModified:c.modificatLa});
+   }
+   if(!r.ok)throw Error(r.error||'Încărcare eșuată.');
+   await reloadDocumentData();v2.detailTab='Documente';openDetail(e.id);toast(r.duplicate?'Documentul era deja salvat.':'Document salvat în dosar.');
+  }catch(err){toast(err.message||'Încărcarea a eșuat.',6000);}
+  finally{b.disabled=false;b.textContent='Încarcă PDF';}
+ };
+}

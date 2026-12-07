@@ -149,3 +149,16 @@ main{max-width:1540px!important;padding:26px 26px 70px!important}.page-head{disp
 /* V3: visible provenance, compact finance table and responsive KPI values. */
 .ai-source{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px;padding:9px 10px;background:#f4f6f0;border:1px solid var(--line);border-radius:8px}.ai-source small{flex:0 0 100%;color:var(--muted);font-size:11px}.ai-source .mini{text-align:left;white-space:normal;overflow-wrap:anywhere;max-width:100%}
 .finance-table td{padding:9px 8px;vertical-align:top}.finance-table td:last-child{min-width:190px}.finance-states{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 8px}.finance-states>div{margin:0!important}.finance-states small{padding:0!important;font-size:10px}.finance-states .v2badge{font-size:10px;line-height:1.2;padding:3px 5px}.finance-kpis .metric b{font-size:clamp(16px,1.5vw,25px);overflow-wrap:anywhere;white-space:normal}.finance-kpis{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+
+/* Document archive: full-width readable groups on desktop; actions wrap on narrow screens. */
+.multi-document-panel .doc-type-group {border-top:1px solid var(--line,#444);margin-top:16px;padding-top:10px;}
+.multi-document-panel .doc-type-group h4 {display:flex;align-items:center;gap:8px;}
+.multi-document-panel .contract-doc {display:flex;gap:12px;align-items:flex-start;justify-content:space-between;}
+.multi-document-panel .contract-doc > div:first-child {min-width:0;overflow-wrap:anywhere;}
+.multi-document-panel .contract-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;max-width:60%;}
+.doc-history {margin:4px 0 12px 12px;padding:8px 10px;border-left:2px solid var(--line,#888);}
+.doc-history summary {cursor:pointer;font-size:.85rem;}
+.doc-exception {border-top:1px solid var(--line,#444);margin-top:16px;padding-top:10px;}
+.doc-calendar-risk {display:inline-flex;align-items:center;justify-content:center;background:#b42318;color:white;border-radius:4px;min-width:14px;font-weight:700;}
+.invoice-due {margin-top:6px;}
+@media(max-width:600px){.multi-document-panel .contract-doc{flex-direction:column;}.multi-document-panel .contract-actions{max-width:100%;justify-content:flex-start;}}
