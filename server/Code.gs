@@ -33,7 +33,7 @@ const COLS = ['id', 'titlu', 'tip', 'spatiu', 'data', 'start', 'sfarsit', 'monta
   'tehnic', 'bar', 'note', 'creatDe', 'creatLa', 'modificatDe', 'modificatLa', 'arhivat', 'optiunePana',
   'module', 'barInterval', 'pachetBar', 'bilPlatforma', 'bilLink', 'capacitate', 'bilVandute', 'spectatoriReali', 'consumBar', 'feedback',
   'deschide', 'inchide', 'echipOrg', 'configurare', 'contactTehnic', 'acces', 'proba', 'montajData',
-  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride', 'contractRef', 'contractDate', 'commissionRate'];
+  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride', 'contractRef', 'contractDate', 'commissionRate', 'faraContractMotiv'];
 
 const LABELS = {
   titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
@@ -48,7 +48,7 @@ const LABELS = {
   deschide: 'Deschide la montaj', inchide: 'Închide după demontaj', echipOrg: 'Vin cu echipamentul lor',
   configurare: 'Configurare sală', contactTehnic: 'Contact tehnic organizator',
   acces: 'Acces public de la', proba: 'Probă de sunet', montajData: 'Montaj din ziua',
-  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet', sharedContractId: 'Contract comun (eveniment financiar)', rentalStart:'Ocupare contractuală de la', rentalEnd:'Ocupare contractuală până la', paymentTerms:'Termen de plată contractual', invoiceSent:'Factură transmisă la', invoiceDueOverride:'Scadență confirmată de contabilitate', contractRef:'Număr contract', contractDate:'Data contractului'
+  titluPublic: 'Titlu public', descrierePublic: 'Descriere scurtă', afis: 'Afiș (link)', vizibil: 'Vizibil', aprobatPublicare: 'Aprobat pentru publicare', adusDe: 'Contact adus de', sprijinTehnic: 'Sprijin tehnic la montaj', productionId: 'Producție', probaResponsabil: 'Responsabil probă de sunet', sharedContractId: 'Contract comun (eveniment financiar)', rentalStart:'Ocupare contractuală de la', rentalEnd:'Ocupare contractuală până la', paymentTerms:'Termen de plată contractual', invoiceSent:'Factură transmisă la', invoiceDueOverride:'Scadență confirmată de contabilitate', contractRef:'Număr contract', contractDate:'Data contractului', faraContractMotiv:'Fără contract (motiv)'
 };
 
 const EDITABLE = Object.keys(LABELS);
@@ -93,6 +93,9 @@ function doPost(e) {
     if (req.action === 'resource_save') return json_(saveEntity_('Resurse', RESOURCE_COLS, ['cantitate'], req.row));
     if (req.action === 'reservation_save') return json_(saveReservation_(req.row));
     if (req.action === 'contract_signature') return json_(signatureSave_(req));
+    if (req.action === 'document_upload') return json_(documentUpload_(req));
+    if (req.action === 'document_get') return json_(documentGet_(req.eventId,req.id));
+    if (req.action === 'document_exception') return json_(documentException_(req));
     if (req.action === 'contract_upload') return json_(contractUpload_(req.eventId,req.filename,req.base64));
     if (req.action === 'contract_get') return json_(contractGet_(req.eventId,req.id));
     if (req.action === 'ai_usage') return json_(aiUsage_());
@@ -163,9 +166,11 @@ function getData() {
   try {
     const all = readAll_(false);
     const events = all.filter(e => e.arhivat !== 'DA');
+    const docReady=documentSchemaReady_();
+    if(docReady) syncDocumentArrears_(all);
     events.forEach(e => delete e._row);
     return redactData_({
-      version: 2, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
+      version: 2, documentReady:docReady, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
       ...(USER_.finance ? {commissionRates:true, ...invoiceSnapshot_(), ...signatureSnapshot_(), financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       ...(USER_.manager ? {cinemaSync:eventbookSyncSummary_()} : {}),
@@ -179,7 +184,8 @@ function getData() {
       productions: readTable_('Productii', PRODUCTION_COLS, []).map(strip_),
       resources: readTable_('Resurse', RESOURCE_COLS, ['cantitate']).map(strip_),
       reservations: readTable_('RezervariResurse', RESERVATION_COLS, ['cantitate']).map(strip_),
-      documents: readTable_('Documente', DOCUMENT_COLS, []).map(strip_),
+      documents: documentRows_().map(strip_),
+      ...(docReady?{documentCompleteness:documentCompleteness_(events,documentRows_(),invoiceRead_()), ...(USER_.finance?{documentArrears:documentArrears_(all,documentRows_(),invoiceRead_(),financeRead_())}:{})}:{}),
       now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd')
     });
   } finally {
@@ -935,7 +941,7 @@ function dailyRun(o) {
   o = (o && o.onlyTo !== undefined) ? o : {};
   USER_ = { email: 'automat', name: 'Calendar (automat)' };
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  if (!o.dryCancel) expireHolds_();
+  if (!o.dryCancel) {expireHolds_(); if(documentSchemaReady_()){const lock=LockService.getScriptLock();lock.waitLock(20000);try{syncDocumentArrears_(readAll_(false));}finally{lock.releaseLock();}}}
   let backupError='';
   if (!o.dryCancel && PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BACKUP') === 'yes') {
     try { backup_(today); } catch(e) { backupError=String(e); console.error('Backup eșuat: '+backupError); }

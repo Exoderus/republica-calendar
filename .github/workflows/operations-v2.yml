@@ -20,6 +20,7 @@ jobs:
           node tests/backend.cjs
           node tests/client.cjs
           node tests/bar.cjs
+          node tests/documents.cjs
       - run: npm install --no-save playwright@1.62.1
       - run: npx playwright install --with-deps chromium
       - run: |
@@ -27,6 +28,7 @@ jobs:
           trap 'kill $!' EXIT
           for i in {1..20}; do curl -fsS http://127.0.0.1:8765/ >/dev/null && break; sleep 1; done
           node tests/smoke.cjs
+          node tests/documents-ui.cjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:

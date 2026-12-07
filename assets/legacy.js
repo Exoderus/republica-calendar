@@ -275,7 +275,7 @@ function renderMonth() {
     ev.slice(0, maxPills).forEach(e => {
       const c = esc(colorOf(e.spatiu));
       const cls = e.status === 'Anulat' ? 'cancel' : (e.status === 'Opțiune' ? 'opt' + (optState(e) === 'expired' ? ' expired' : '') : '');
-      h += `<div class="pill ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" title="${esc(timeRange(e) + ' · ' + e.tip + ' · ' + shown(e.titlu))}" style="background:${c};border-color:${c}">${maxPills > 3 ? esc(e.start) + ' ' : ''}${esc(shown(e.titlu))}</div>`;
+      h += `<div class="pill ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" title="${esc(timeRange(e) + ' · ' + e.tip + ' · ' + shown(e.titlu)+(typeof documentRiskText==='function'&&documentRiskText(e)?' · '+documentRiskText(e):''))}" style="background:${c};border-color:${c}">${maxPills > 3 ? esc(e.start) + ' ' : ''}${esc(shown(e.titlu))}${typeof documentRiskText==='function'&&documentRiskText(e)?' <span class="doc-calendar-risk">!</span>':''}</div>`;
     });
     if (ev.length > maxPills) h += `<div class="more">+${ev.length - maxPills}</div>`;
     h += `</div>`;
@@ -447,7 +447,7 @@ function renderWeek() {
       h += `<div class="wc ${d === today ? 'today' : ''}" data-day="${d}" data-sp="${esc(sp.name)}">` + l.map(e => {
         const cls = e._montaj ? 'mont' : isBlock(e) ? 'blk' : e.status === 'Anulat' ? 'cancel' : e.status === 'Opțiune' ? 'opt' : '';
         const tm = e._montaj ? 'montaj de la ' + e.start : (e.montaj && !e.montajData ? 'montaj ' + e.montaj + ' · ' : '') + timeRange(e);
-        return `<div class="wb ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" style="border-left-color:${esc(colorOf(e.spatiu))}" title="${esc(e.tip + ' · ' + shown(e.titlu))}"><div class="tm">${isFilmEvent(e) ? 'Film · ' : ''}${esc(tm)}${e.status === 'Opțiune' && !e._montaj ? ' · opțiune' : ''}</div><div class="tt">${esc(e._montaj ? 'Montaj: ' + shown(e.titlu).replace(/^Montaj: /, '') : shown(e.titlu))}</div></div>`;
+        return `<div class="wb ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" style="border-left-color:${esc(colorOf(e.spatiu))}" title="${esc(e.tip + ' · ' + shown(e.titlu)+(typeof documentRiskText==='function'&&documentRiskText(e)?' · '+documentRiskText(e):''))}"><div class="tm">${isFilmEvent(e) ? 'Film · ' : ''}${esc(tm)}${e.status === 'Opțiune' && !e._montaj ? ' · opțiune' : ''}</div><div class="tt">${esc(e._montaj ? 'Montaj: ' + shown(e.titlu).replace(/^Montaj: /, '') : shown(e.titlu))}${typeof documentRiskText==='function'&&documentRiskText(e)?' <span class="doc-calendar-risk">!</span>':''}</div></div>`;
       }).join('') + `<div class="add">+ adaugă</div></div>`;
     });
   });
