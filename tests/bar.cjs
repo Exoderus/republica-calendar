@@ -4,7 +4,7 @@ vm.runInContext(fs.readFileSync('server/Code.gs','utf8')+'\n'+fs.readFileSync('s
 const ev=x=>vm.runInContext(x,context);
 const test=(name,fn)=>{fn();console.log('PASS',name);};
 test('real rotation and complete 394-day period, including year transition',()=>{
- assert.equal(ev("barOwner_('2026-12-03')"),'Veronica');assert.equal(ev("barOwner_('2026-12-04')"),'Veronica');assert.equal(ev("barOwner_('2026-12-05')"),'Raluca');assert.equal(ev("barOwner_('2027-01-01')"),'Veronica');
+ assert.equal(ev("barOwner_('2026-12-03')"),'Veronica');assert.equal(ev("barOwner_('2026-12-04')"),'Veronica');assert.equal(ev("barOwner_('2026-12-05')"),'Raluca');assert.equal(ev("barOwner_('2027-01-01')"),'Veronica');assert.equal(ev("barOwner_('2026-12-09')"),'');assert.equal(ev("barOwner_('2026-12-10')"),'');assert.equal(ev("barOwner_('2026-12-11')"),'Veronica');
  assert.equal(ev("barDays_('2026-12-03','2027-12-31').length"),394);
  assert.equal(ev("barDays_('2027-01-01','2027-12-31').filter(d=>barOwner_(d)==='Veronica').length"),183);
 });
@@ -39,14 +39,21 @@ test('multiple helpers and Alina saved together with separate revisions and conf
  assert.ok(ev("barSave_({row:{...many,covers:['Veronica','Raluca']}}).error"));assert.equal(ev('fixtureBar.length'),before);
  assert.equal(ev('modifiedSheets.every(s=>s===BAR_SHEET)'),true);
 });
-test('Darius reserve can cover an absence, confirm own shift, never becomes base rota',()=>{
+test('Darius reserve can cover an open day, confirm own shift, never becomes base rota',()=>{
  ev("team_=()=>[{name:'Darius',email:'darius@example.test',role:'Operațional'}];USER_={name:'Mihai',manager:true}");
- assert.equal(ev("barSave_({row:{kind:'absence',dateFrom:'2026-12-10',dateTo:'2026-12-10',start:'08:00',end:'22:00',owner:'Raluca',cover:'Darius'}}).ok"),true);
+ assert.equal(ev("barSave_({row:{kind:'support',dateFrom:'2026-12-10',dateTo:'2026-12-10',start:'08:00',end:'22:00',cover:'Darius'}}).ok"),true);
  ev("USER_={name:'Darius',email:'darius@example.test',manager:false}");
  assert.equal(ev("barSnapshot_().own"),'Darius');assert.equal(ev("barSnapshot_().available.includes('Darius')"),true);
  assert.equal(ev("barChange_({id:fixtureBar.at(-1).id,revision:fixtureBar.at(-1).revision,status:'accepted'},false).ok"),true);
  assert.equal(ev("barDays_('2026-12-03','2027-12-31').some(d=>barOwner_(d)==='Darius')"),false);
  ev("USER_={name:'Mihai',manager:true}");
+});
+test('new backup list, Mihai allocation and no automatic takeover',()=>{
+ ev("team_=()=>[{name:'Mihai',email:'m@example.test',role:'Manager'},{name:'Darius',email:'darius@example.test',role:'Operațional'}];USER_={name:'Mihai',email:'m@example.test',manager:true}");
+ assert.equal(ev("barSnapshot_().own"),'Mihai');
+ const slot="{kind:'support',dateFrom:'2026-12-09',dateTo:'2026-12-09',start:'08:00',end:'22:00',confirmed:true}";
+ for(const p of ['Raluca','Veronica','Alina'])assert.ok(ev("barSave_({row:{..."+slot+",cover:'"+p+"'}}).error"));
+ assert.equal(ev("barSave_({row:{..."+slot+",cover:'Mihai'}}).ok"),true);
 });
 test('self availability is not coverage; approval is manager-only, withdraw is own-only and revision checked',()=>{
  ev("team_=()=>[{name:'Darius',email:'darius@example.test',role:'Operațional'},{name:'Alina',email:'alina@example.test',role:'Comercial'}];USER_={name:'Darius',email:'darius@example.test',manager:false}");
@@ -65,6 +72,12 @@ test('uninstalled registry fails closed without breaking existing API',()=>{ev('
 const ui=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,renderHome(){},renderTasks(){},openDetail(){}});
 vm.runInContext(fs.readFileSync('assets/bar.js','utf8'),ui);
 const ue=x=>vm.runInContext(x,ui);
+test('new uncovered dates have zero default personnel, confirmed backup closes the gap',()=>{
+ assert.equal(ue("barCoverage('2026-12-09',[]).gap"),840);
+ assert.equal(ue("barCoverage('2026-12-09',[]).segments[0].people.length"),0);
+ assert.equal(ue("barCoverage('2026-12-11',[]).segments[0].people[0]"),'Veronica');
+ assert.equal(ue("barCoverage('2026-12-09',[{kind:'support',dateFrom:'2026-12-09',dateTo:'2026-12-09',start:'08:00',end:'22:00',cover:'Mihai',status:'accepted',eventState:'active'}]).gap"),0);
+});
 test('coverage: absence with confirmed replacement, pending replacement and declined replacement',()=>{
  const row="{kind:'absence',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'11:00',end:'13:00',owner:'Veronica',cover:'Mara',eventState:'active'}";
  assert.equal(ue("barCoverage('2026-12-03',[{..."+row+",status:'accepted'}]).gap"),0);
