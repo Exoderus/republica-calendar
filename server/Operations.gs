@@ -33,7 +33,8 @@ function actionAllowed_(user,action){
   if(!user)return false;
   if(['bootstrap','downloads_list','downloads_get'].includes(action))return true;
   if(['ai_usage','ai_budget'].includes(action))return aiCostOwner_(user);
-  if(['bar_save','bar_cancel'].includes(action))return !!user.manager&&!user.readonly;
+  if(action==='bar_save')return (!!user.manager&&!user.readonly)||barCoordinator_(user);
+  if(action==='bar_cancel')return !!user.manager&&!user.readonly;
   if(action==='bar_reply'||action==='bar_offer')return !user.readonly&&!user.accounting&&!user.taskOnly;
   if(action==='ai_assist')return !user.accounting;
   if(['contract_get','invoice_get'].includes(action))return !!user.finance&&!user.taskOnly;
@@ -1792,6 +1793,11 @@ function barOwner_(date){
 }
 function barKey_(name){return String(name||'').trim().toLowerCase().replace(/[.]/g,'').replace(/\s+/g,' ');}
 function barPerson_(name){return BAR_PEOPLE.find(p=>barKey_(p)===barKey_(name))||'';}
+function barCoordinator_(u){
+  if(!u||u.readonly||u.accounting||u.taskOnly||!['Mara','Matei Jr'].includes(barPerson_(u.name)))return false;
+  const members=team_().filter(t=>barPerson_(t.name)===barPerson_(u.name));
+  return !!u.email&&members.length===1&&barKey_(members[0].email)===barKey_(u.email);
+}
 function barReady_(){
   const sh=ss_().getSheetByName(BAR_SHEET);
   return !!sh&&sh.getLastRow()>=1&&sh.getMaxColumns()>=BAR_COLS.length&&sh.getRange(1,1,1,BAR_COLS.length).getDisplayValues()[0].every((v,i)=>v===BAR_COLS[i]);
@@ -1827,11 +1833,11 @@ function barSnapshot_(all){
     const events=all||readAll_(false);
     const rows=barRows_().filter(r=>r.status!=='cancelled').map(r=>({...strip_(r),eventState:barEvent_(r,events)}));
     // All operational users see the schedule; no medical reason, email or actor metadata exposed.
-    const safe=rows.map(({createdBy,createdAt,updatedBy,updatedAt,...r})=>r);
+    const safe=rows.map(({createdBy,createdAt,updatedBy,updatedAt,...r})=>({...r,...(r.kind==='support'?{requestedBy:String(createdBy||'')}: {})}));
     const team=team_();
     const available=['Veronica',...BAR_BACKUPS].filter(p=>{const matches=team.filter(t=>barPerson_(t.name)===p);return matches.length===1&&matches[0].role!=='Contabilitate';});
     const own=barPerson_(USER_.name);
-    return {ready:true,rows:safe,available,own:available.includes(own)?own:''};
+    return {ready:true,rows:safe,available,own:available.includes(own)?own:'',canRequest:barCoordinator_(USER_)};
   }catch(err){console.error('TureBar: '+err);return {ready:false,rows:[],error:'Registrul de ture nu poate fi citit.'};}
 }
 function barOverlap_(a,b){return a.start<b.end&&b.start<a.end;}
@@ -1839,11 +1845,13 @@ function barDays_(from,to){const out=[];for(let d=from;d<=to;d=addDays_(d,1))out
 function barApplies_(r,d){return r.dateFrom<=d&&d<=r.dateTo&&(r.kind!=='absence'||barOwner_(d)===r.owner);}
 function barActive_(r){return r.kind!=='availability'&&!['cancelled','declined'].includes(r.status);}
 function barSave_(req){
-  if(!USER_.manager||USER_.readonly)return {error:'forbidden'};
+  const manager=!!USER_.manager&&!USER_.readonly;
+  if(!manager&&!barCoordinator_(USER_))return {error:'forbidden'};
   const lock=LockService.getScriptLock();lock.waitLock(20000);
   try{
     if(!barReady_())return {error:'Registrul TureBar nu este instalat.'};
     const input=req.row||{},all=barRows_(),old=input.id?all.find(r=>r.id===input.id):null;
+    if(!manager&&(input.id||input.kind!=='support'||input.confirmed===true||input.dateFrom!==input.dateTo))return {error:'forbidden'};
     if(input.id&&(!old||old.revision!==input.revision||old.status==='cancelled'))return {error:'Alocarea a fost modificată. Reîncarcă.'};
     const r={kind:String(input.kind||''),dateFrom:String(input.dateFrom||''),dateTo:String(input.dateTo||''),start:String(input.start||''),end:String(input.end||''),owner:barPerson_(input.owner),cover:barPerson_(input.cover),eventId:String(input.eventId||'')};
     if(input.cover&&!r.cover)return {error:'Înlocuitor invalid.'};
@@ -1851,6 +1859,7 @@ function barSave_(req){
     if(bulk&&(old||r.kind!=='support'||!Array.isArray(input.covers)||!input.covers.length||input.covers.length>BAR_PEOPLE.length||input.covers.some(p=>!barPerson_(p))))return {error:'Selectează persoane valide pentru suport.'};
     const covers=bulk?[...new Set(input.covers.map(barPerson_))]:[r.cover];
     if(bulk&&covers.length!==input.covers.length)return {error:'Persoană duplicată.'};
+    if(!manager&&covers.some(p=>!p||team_().filter(m=>barPerson_(m.name)===p&&m.role!=='Contabilitate'&&m.email).length!==1))return {error:'Selectează persoane cu cont activ.'};
     if(input.confirmed!==undefined&&typeof input.confirmed!=='boolean')return {error:'Confirmare invalidă.'};
     if(!['absence','support','closed'].includes(r.kind)||!validDate_(r.dateFrom)||!validDate_(r.dateTo)||r.dateFrom<'2026-12-03'||r.dateTo<'2026-12-03'||r.dateTo> '2027-12-31'||r.dateTo<r.dateFrom||!validTime_(r.start)||!validTime_(r.end)||r.start<'08:00'||r.end>'22:00'||r.start>=r.end)return {error:'Verifică datele și intervalul 08:00–22:00.'};
     const days=barDays_(r.dateFrom,r.dateTo);
@@ -1900,6 +1909,7 @@ function barChange_(req,cancel){
     }
     r.revision=Utilities.getUuid();r.updatedBy=USER_.name;r.updatedAt=stamp_();writeTableRow_(BAR_SHEET,BAR_COLS,[],r._row,r);
     if(cancel&&r.cover)barNotify_(r,'Alocare anulată');
+    if(!cancel&&r.kind==='support')barNotifyRequester_(r);
     return {ok:true,bar:barSnapshot_()};
   }finally{lock.releaseLock();}
 }
@@ -1951,8 +1961,16 @@ function barNotify_(r,title){
     if(!barNotifyEnabled_())return;
     const matches=team_().filter(p=>barPerson_(p.name)===r.cover);
     if(matches.length!==1)return;
-    MailApp.sendEmail({to:matches[0].email,subject:'Republica · Bar · '+title,htmlBody:'<p>'+h_(title)+' · '+h_(r.dateFrom)+(r.dateTo!==r.dateFrom?' – '+h_(r.dateTo):'')+' · '+h_(r.start)+'–'+h_(r.end)+'</p><p>Verifică programul și răspunde în <a href="'+APP_URL+'">Echipă &amp; Ture</a>.</p>',name:'Republica | 1963'});
+    MailApp.sendEmail({to:matches[0].email,subject:'Republica · Bar · '+title,htmlBody:'<p>'+h_(title)+(r.kind==='support'&&r.createdBy?' · Solicitat de '+h_(r.createdBy):'')+' · '+h_(r.dateFrom)+(r.dateTo!==r.dateFrom?' – '+h_(r.dateTo):'')+' · '+h_(r.start)+'–'+h_(r.end)+'</p><p>Verifică programul și răspunde în <a href="'+APP_URL+'">Echipă &amp; Ture</a>.</p>',name:'Republica | 1963'});
   }catch(err){console.error('Notificare TureBar: '+err);}
+}
+function barNotifyRequester_(r){
+  try{
+    if(!barNotifyEnabled_())return;
+    const matches=team_().filter(p=>barKey_(p.name)===barKey_(r.createdBy));
+    if(matches.length!==1||barPerson_(matches[0].name)===r.cover)return;
+    MailApp.sendEmail({to:matches[0].email,subject:'Republica · Bar · '+(r.status==='accepted'?'Suport acceptat':'Suport refuzat'),htmlBody:'<p>'+h_(r.cover)+' · '+h_(r.status==='accepted'?'Acceptat':'Refuzat')+' · '+h_(r.dateFrom)+' · '+h_(r.start)+'–'+h_(r.end)+'</p><p><a href="'+APP_URL+'">Echipă &amp; Ture</a></p>',name:'Republica | 1963'});
+  }catch(err){console.error('Notificare răspuns TureBar: '+err);}
 }
 function barDigestRows_(){
   try{return barNotifyEnabled_()&&barReady_()?barRows_():[];}catch(err){console.error('Rezumat TureBar: '+err);return [];}
