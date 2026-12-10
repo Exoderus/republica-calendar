@@ -113,3 +113,13 @@ td input, td select { min-width: 6rem }
   #navigation button { text-align: start; padding-inline: .6rem }
   #account { gap: .4rem }
 }
+.pos-photo-preview {
+  display: block;
+  max-width: min(100%, 62rem);
+  max-height: 34rem;
+  object-fit: contain;
+  border: 1px solid var(--border);
+  border-radius: .55rem;
+  margin: .8rem 0;
+}
+.order-now { color: var(--red) }

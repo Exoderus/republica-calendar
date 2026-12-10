@@ -4,6 +4,7 @@ import { catalog, recipe, specification, inventory, receiving } from './stock.mj
 import { sales, salesReport } from './pos.mjs';
 import { invoices, invoice, evidence } from './purchases.mjs';
 import { finance } from './finance.mjs';
+import { forecast } from './forecast.mjs';
 
 const client = createClient(BAR_URL, BAR_KEY, { auth: { flowType: 'pkce' } });
 const content = document.querySelector('#content');
@@ -12,6 +13,7 @@ const account = document.querySelector('#account');
 const heading = document.querySelector('h1');
 const notice = document.querySelector('#notice');
 const routes = {
+  home: ['Panou', forecast],
   catalog: ['Nomenclator', catalog], recipe: ['Rețetă', recipe], spec: ['Rețetar V3', specification],
   stock: ['Stoc și inventar', inventory], receipts: ['Recepții', receiving], sales: ['Import POS', sales, true],
   report: ['Revizie raport POS', salesReport, true], invoices: ['Facturi', invoices, true],
@@ -102,14 +104,14 @@ async function render() {
   if (!member) return;
   const stamp = ++renderId;
   const [route, id] = location.hash.slice(1).split('/');
-  const active = routes[route] && (!routes[route][2] || financeAccess()) ? route : financeAccess() ? 'finance' : 'stock';
+  const active = routes[route] && (!routes[route][2] || financeAccess()) ? route : 'home';
   const [title, view] = routes[active];
   heading.textContent = title;
   document.title = title + ' · Republica | Bar';
   nav.hidden = false;
   account.hidden = false;
   account.replaceChildren(h('span', {}, member.name), button('Ieșire', signOut));
-  const links = ['finance', 'catalog', 'stock', 'receipts', 'invoices', 'sales'];
+  const links = ['home', 'finance', 'catalog', 'stock', 'receipts', 'invoices', 'sales'];
   nav.replaceChildren(...links.filter(key => !routes[key][2] || financeAccess()).map(key => {
     const link = button(routes[key][0], () => go(key));
     if (key === active) link.setAttribute('aria-current', 'page');

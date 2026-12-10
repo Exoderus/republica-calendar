@@ -10,12 +10,22 @@ export async function catalog(app) {
   const result = h('div');
   function filter() {
     const term = search.value.toLocaleLowerCase('ro').trim();
-    result.replaceChildren(table(['Produs', 'Categorie', 'Cod', 'Rețete'], products
+    result.replaceChildren(table(['Produs', 'Categorie', 'Cod', 'Stare', 'Rețete și acțiuni'], products
       .filter(p => [p.name, p.category, p.sku].some(s => s.toLocaleLowerCase('ro').includes(term)))
       .map(p => {
         const recipes = versions.filter(r => r.product_id === p.id);
-        return [p.name, p.category, p.sku, actions(
+        const kind = choice([['direct','Vânzare directă'], ['prepared','Preparat'], ['combo','Pachet'],
+          ['modifier','Opțiune']], p.kind, 'Tip produs');
+        return [p.name, p.category, p.sku, p.active ? 'Activ' : 'Candidat', actions(
           recipes.map(r => app.button('V' + r.version_no + ' · ' + status(r.status), () => app.go('recipe', r.id))),
+          app.financeAccess() && !p.active && [kind, app.button('Activează produsul', async () => {
+            if (!kind.value) throw Error('Alege tipul produsului verificat.');
+            await app.write('catalog.product.enable', { id: p.id, kind: kind.value });
+            p.active = true;
+            p.kind = kind.value;
+            filter();
+            app.message('Produsul este activ. Rețeta intră în consum după publicare.');
+          })],
           app.financeAccess() && p.active && !recipes.some(r => r.status === 'draft') &&
             app.button('Ciornă nouă', async () => app.go('recipe', await app.write('recipe.create', { product: p.id }))))];
       }), 'Niciun produs găsit.'));
@@ -38,7 +48,19 @@ export async function catalog(app) {
         app.message('Denumirea a fost actualizată.');
       })) : '—'];
     }), 'Nu există denumiri duplicate în nomenclator.'));
-  return h('div', {}, panel('Produse comerciale', field('Caută în nomenclator', search), result), materials,
+  const candidates = list(stock).filter(i => !i.active);
+  const material = choice(candidates.map(i => [i.id, i.name + ' · ' + i.base_unit + ' · ' + i.sku]), null, 'Alege materia primă verificată');
+  return h('div', {}, app.financeAccess() && candidates.length > 0 && details('Activează materii prime verificate',
+    h('p', {}, 'Verifică denumirea, codul și unitatea de bază înainte de activare.'),
+    field('Materie primă', material),
+    actions(app.button('Activează materia primă', async () => {
+      if (!material.value) throw Error('Alege materia primă verificată.');
+      const selected = material.selectedOptions[0];
+      await app.write('catalog.stock.enable', { id: material.value });
+      selected.remove();
+      app.message('Materia primă este activă și disponibilă pentru inventarul de deschidere.');
+    }))),
+    panel('Produse comerciale', field('Caută în nomenclator', search), result), materials,
     panel('Specificații din rețetarul V3', table(['Specificație', 'Pagină', 'Componente', 'Neasociate', 'De verificat'],
       specs.map(s => [app.button(s.source_name, () => app.go('spec', s.id)), s.source_page, s.components,
         s.unmapped_components, s.candidate_components + s.special_handling_components > 0 ? 'Verifică detaliile' : '—']))));

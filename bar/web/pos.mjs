@@ -1,9 +1,11 @@
+import { photoImport } from './pos-photo.mjs';
 import { normalizeSales, parseCSV } from './sales-import.mjs';
 import { actions, check, choice, details, field, group, h, input, list, money, numeric, optional,
   panel, status, table, upload } from './ui.mjs';
 
 export async function sales(app) {
-  const imports = list(await app.read('sales'));
+  const [history, catalog] = await Promise.all([app.read('sales'), app.read('catalog')]);
+  const imports = list(history);
   const file = input(null, 'file', { accept: '.csv,.tsv,text/csv,text/tab-separated-values' });
   const provider = input('', 'text', { maxlength: 100, placeholder: 'Denumire sistem POS' });
   const delimiter = choice([[';', 'Punct și virgulă'], [',', 'Virgulă'], ['\t', 'Tabulator']], ';');
@@ -39,7 +41,7 @@ export async function sales(app) {
   }
   file.addEventListener('change', () => { mapping.replaceChildren(); preview.replaceChildren(); });
   delimiter.addEventListener('change', () => { mapping.replaceChildren(); preview.replaceChildren(); });
-  return h('div', {}, panel('Importă un raport de vânzări', h('p', {}, 'Încarcă un CSV consolidat pentru Bar și Cinema Concessions, cu poziții pe produs și zi închisă.'),
+  return h('div', {}, photoImport(app, catalog), panel('Importă un raport de vânzări', h('p', {}, 'Încarcă un CSV consolidat pentru Bar și Cinema Concessions, cu poziții pe produs și zi închisă.'),
     group(field('Fișier CSV sau TSV', file), field('Sistem POS', provider), field('Separator coloane', delimiter), field('Separator zecimal', decimal)),
     actions(app.button('Citește antetul', mapFile)), mapping, preview),
     panel('Rapoarte importate', table(['Sistem', 'De la', 'Până la', 'Stare'], imports.map(r => [
@@ -57,8 +59,15 @@ export async function salesReport(app, id) {
   const [report, data] = await Promise.all([app.read('sales-report', id), app.read('catalog')]);
   if (!report) throw Error('Raport inexistent.');
   const editable = ['draft', 'review'].includes(report.status);
+  const source = h('div');
+  const viewPhoto = app.button('Vezi fotografia din arhivă', async () => {
+    const document = await app.read('document', report.document_id);
+    if (!document || document.type !== 'image/jpeg') throw Error('Acest raport nu are o fotografie arhivată.');
+    source.replaceChildren(h('img', { class: 'pos-photo-preview', alt: 'Raportul POS din arhivă',
+      src: 'data:image/jpeg;base64,' + document.body.replace(/\s/g, '') }));
+  });
   const products = list(data.products);
-  const codes = h('datalist', { id: 'products' }, products.filter(p => p.active).map(p => h('option', { value: p.sku }, p.name)));
+  const codes = h('datalist', { id: 'products' }, products.map(p => h('option', { value: p.sku }, p.name + (p.active ? '' : ' · candidat'))));
   const byId = new Map(products.map(p => [p.id, p]));
   const bySku = new Map(products.map(p => [p.sku, p]));
   const posRows = list(report.rows).map(row => {
@@ -116,7 +125,7 @@ export async function salesReport(app, id) {
   const save = () => app.write('sales.review', { id, rows: posRows.map(r => r.read()), days: days.map(d => d.read()) });
   return h('div', {},
     panel(report.provider, h('p', {}, report.period_start + ' – ' + report.period_end + ' · ' + status(report.status)),
-      actions(app.button('Înapoi la importuri', () => app.go('sales')))),
+      actions(app.button('Înapoi la importuri', () => app.go('sales')), viewPhoto), source),
     panel('Poziții', codes,
       editable && details('Clasifică pozițiile încă neverificate', group(field('Clasă', category), field('Tratament stoc', treatment), field('Motiv', bulkReason)),
         actions(app.button('Aplică', () => {

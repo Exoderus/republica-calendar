@@ -4,6 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import { parseCSV, normalizeSales } from '../web/sales-import.mjs';
+import { matchPhotoProduct, parsePhotoText } from '../web/pos-photo-parse.mjs';
 
 const sql = name => readFile(new URL(name, import.meta.url), 'utf8');
 
@@ -15,6 +16,18 @@ test('CSV preserves codes, validates dates and currency precision', () => {
   assert.throws(() => normalizeSales(parseCSV('a;b;c;d;e\n2026-02-30;x;1;15;2'), columns), /Invalid date/);
   assert.throws(() => normalizeSales(parseCSV('a;b;c;d;e\n2026-02-28;x;1;15,401;2'), columns), /Too many decimals/);
   assert.throws(() => parseCSV('date;code\n2026-02-28;"truncated'), /Unclosed quote/);
+});
+
+test('POS photo transcription excludes totals and flags ambiguous quantities', () => {
+  const values = parsePhotoText('Cafea espresso 2 24,00 RON\nApă 500 6 36,00\nTotal 60,00\nLimonadă 3');
+  assert.deepEqual(values, [
+    { label: 'Cafea espresso', quantity: '2', gross: '24.00' },
+    { label: 'Apă', quantity: '', gross: '36.00' },
+    { label: 'Limonadă', quantity: '3', gross: '' },
+  ]);
+  assert.equal(matchPhotoProduct('Cafea express0', [{ sku: '001', name: 'Cafea espresso' }]), null);
+  assert.equal(matchPhotoProduct('Limondă', [{ sku: '002', name: 'Limonadă' }]).sku, '002');
+  assert.equal(matchPhotoProduct('Apă', [{ sku: 'a', name: 'Apă' }, { sku: 'b', name: 'Apa' }]), null);
 });
 
 test('migrations, engines and verified Google access in an isolated database', async t => {
@@ -74,6 +87,49 @@ test('migrations, engines and verified Google access in an isolated database', a
   const detail = (await db.query("select public.bar_read('sales-report',$1) as result", [report])).rows[0].result;
   assert.equal(detail.rows[0].classification, 'unresolved');
   assert.equal(detail.days.length, 1);
+  const jpeg = Buffer.from([255,216,255,1,1,255,217]).toString('base64');
+  const photo = { ...draft, media_type: 'image/jpeg', file: jpeg };
+  const photoId = await write('sales.stage', photo);
+  assert.notEqual(photoId, report);
+  assert.equal(await write('sales.stage', photo), photoId);
+  const photoDetail = (await db.query("select public.bar_read('sales-report',$1) as result", [photoId])).rows[0].result;
+  const archived = (await db.query("select public.bar_read('document',$1) as result", [photoDetail.document_id])).rows[0].result;
+  assert.equal(archived.type, 'image/jpeg');
+  assert.equal(archived.body, jpeg);
+  await assert.rejects(write('sales.stage', { ...photo, file: csv }), { code: 'P0001' });
+  assert.equal((await query("select public.bar_read('forecast') as result")).rows[0].result.covered_days, 0);
+  const itemId = 'c0000000-0000-0000-0000-000000000001';
+  await db.exec(`
+    reset role;
+    insert into bar_private.stock_items(id,sku,name,dimension,base_unit,active,reorder_point,safety_stock)
+    values ('${itemId}','LOCAL-ML','Test purchase material','volume','ml',false,15,10);
+    set role authenticated;
+  `);
+  assert.equal(await write('catalog.stock.enable', { id: itemId }), itemId);
+  assert.equal(await write('forecast.settings', { id: itemId, lead: 2, cover: 6 }), itemId);
+  const openDate = (await query("select ((now() at time zone 'Europe/Bucharest')::date-4)::text as day")).rows[0].day;
+  const opening = 'b0000000-0000-0000-0000-000000000001';
+  await write('count.save', { id: opening, kind: 'opening', at: openDate + 'T09:00', lines: [{ stock_item_id: itemId, quantity: 75 }] });
+  await write('count.post', { id: opening, day: openDate });
+  await db.exec(`
+    reset role;
+    insert into bar_private.sales_day_coverage(business_day,scope_key,import_id,approved_by)
+    select (now() at time zone 'Europe/Bucharest')::date-g,'bar_all','${report}',id
+    from generate_series(1,3) as g cross join bar_private.members where email='owner@example.invalid';
+    insert into bar_private.sales_day_postings(import_id,business_day,scope_key,movement_count,posted_by)
+    select import_id,business_day,scope_key,1,approved_by from bar_private.sales_day_coverage where import_id='${report}';
+    insert into bar_private.stock_movements(stock_item_id,effective_at,movement_type,quantity_delta,source_key,actor_id,reason)
+    select '${itemId}',(business_day::timestamp+interval '22 hours') at time zone 'Europe/Bucharest',
+      'waste',-15,business_day::text||'-local-waste',approved_by,'Local isolated test only'
+    from bar_private.sales_day_coverage where import_id='${report}';
+    set role authenticated;
+  `);
+  const stockProjection = (await query("select public.bar_read('forecast') as result")).rows[0].result;
+  assert.equal(stockProjection.covered_days, 3);
+  assert.equal(stockProjection.items[0].quantity, 30);
+  assert.equal(stockProjection.items[0].daily_rate, 15);
+  assert.equal(stockProjection.items[0].order_in_days, 0);
+  assert.equal(stockProjection.items[0].order_quantity, 105);
   const pdf = Buffer.from('%PDF-1.7\n% Isolated test document').toString('base64');
   const draftInvoice = { supplier_name: 'Local test supplier', supplier_tax: '12345678', number: 'QA-1',
     date: '2020-01-02', net: '9', tax: '1', gross: '10', file: pdf, lines: [
