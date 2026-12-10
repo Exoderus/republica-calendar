@@ -21,6 +21,7 @@ const routes = {
   finance: ['Financiar', finance, true],
 };
 let member;
+let invoiceFile;
 let renderId = 0;
 const financeAccess = () => ['admin', 'finance'].includes(member?.role);
 
@@ -59,10 +60,15 @@ function go(route, id = '') {
   if (location.hash === hash) return render();
   location.hash = hash;
 }
+function openInvoiceFile(file) {
+  invoiceFile = file;
+  return go('invoices');
+}
 const signOut = async () => {
   const { error } = await client.auth.signOut({ scope: 'local' });
   if (error) throw Error('Închiderea sesiunii a eșuat.');
   member = null;
+  invoiceFile = undefined;
   renderId++;
   history.replaceState(null, '', location.pathname);
   signedOut();
@@ -98,7 +104,7 @@ async function interpret(file, mediaType) {
   }
   return data.invoice;
 }
-const app = { read, write, run, button, go, message, refresh: () => render(), interpret, financeAccess };
+const app = { read, write, run, button, go, message, refresh: () => render(), interpret, financeAccess, openInvoiceFile };
 async function render() {
   if (!member) return;
   const stamp = ++renderId;
@@ -118,8 +124,11 @@ async function render() {
   }));
   content.replaceChildren(h('p', {}, 'Se încarcă…'));
   try {
-    const body = await view(app, id);
-    if (stamp === renderId) content.replaceChildren(body);
+    const body = await view(app, id, active === 'invoices' ? invoiceFile : undefined);
+    if (stamp === renderId) {
+      if (active === 'invoices') invoiceFile = undefined;
+      content.replaceChildren(body);
+    }
   } catch (error) {
     if (stamp === renderId) content.replaceChildren(panel('Secțiune indisponibilă', h('p', {}, error.message),
       button('Reîncearcă', render)));
@@ -137,6 +146,7 @@ window.addEventListener('hashchange', () => { message(''); void render(); });
 client.auth.onAuthStateChange(event => {
   if (event === 'SIGNED_OUT' && member) {
     member = null;
+    invoiceFile = undefined;
     renderId++;
     signedOut();
   }

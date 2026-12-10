@@ -5,22 +5,35 @@ const totalLabel = /^(total(?:ul)?|sub\s?total|grand total|incasari|numerar|cash
 const suffixNumber = /^[-+]?\d+(?:[.,]\d+)?$/;
 const moneyNumber = /^[-+]?\d+[.,]\d{2}$/;
 
+const metadataLabel = /^(nr reg com|registrul comertului|cif|cui|telefon|sediul|cod fiscal|semnatura|exemplar|mijlocul de transport|date privind expeditia|acest document|greutate|pag|banca|contul)(?:\s|$)/;
+
+export function looksLikeInvoice(text) {
+  const clean = tidy(text);
+  const due = /\b(?:data )?scadenta\b/.test(clean);
+  const buyer = /\b(?:cumparator|beneficiar)\b/.test(clean);
+  const supplier = /\b(?:furnizor|fufnizor)\b/.test(clean);
+  return (due && (buyer || supplier)) ||
+    (/\b(?:factura|factura fiscala)\b/.test(clean) && (buyer || supplier || /\btotal de plata\b/.test(clean)));
+}
+
+export const hasInvoiceFilename = name => /\bfactur(?:a|e|i)?\b/.test(tidy(name));
+
 export function parsePhotoText(text) {
+  if (looksLikeInvoice(text)) return [];
   return String(text).split(/\r?\n/).flatMap(line => {
     const cleaned = line.trim().replace(/\s+(?:ron|lei)\.?$/i, '').trim();
-    if (totalLabel.test(tidy(cleaned))) return [];
+    const clean = tidy(cleaned);
+    if (totalLabel.test(clean) || metadataLabel.test(clean)) return [];
     const tokens = cleaned.split(/\s+/);
     const values = [];
     while (tokens.length > 1 && suffixNumber.test(tokens.at(-1))) values.unshift(tokens.pop());
     const label = tokens.join(' ').trim();
     if (!/\p{L}{2}/u.test(label) || !values.length) return [];
     const last = values.at(-1);
-    // Keep an ambiguous quantity empty so the reviewer must read the source.
-    const supportsGross = values.length >= 2 && moneyNumber.test(last);
-    const simpleQuantity = values.length === 2 || values.length === 3 && moneyNumber.test(values[1]);
-    const quantity = supportsGross && simpleQuantity && !moneyNumber.test(values[0]) ? values[0] :
-      values.length === 1 && !moneyNumber.test(last) ? last : '';
-    return [{ label, quantity: quantity.replace(',', '.'), gross: supportsGross ? last.replace(',', '.') : '' }];
+    // Additional numeric columns can include a unit price, VAT, or part of the name.
+    if (values.length !== 2 || !moneyNumber.test(last)) return [];
+    const quantity = values[0].replace(',', '.');
+    return [{ label, quantity, gross: last.replace(',', '.') }];
   });
 }
 

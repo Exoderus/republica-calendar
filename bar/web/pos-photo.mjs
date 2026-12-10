@@ -1,5 +1,5 @@
 import { actions, check, field, group, h, input, list, localDay, numeric, optional, panel, table, upload } from './ui.mjs';
-import { matchPhotoProduct, parsePhotoText } from './pos-photo-parse.mjs';
+import { hasInvoiceFilename, looksLikeInvoice, matchPhotoProduct, parsePhotoText } from './pos-photo-parse.mjs';
 
 const cdn = 'https://cdn.jsdelivr.net/npm/';
 const workerOptions = {
@@ -56,6 +56,8 @@ export function photoImport(app, catalog) {
   const verified = check();
   const picture = h('img', { class: 'pos-photo-preview', alt: 'Fotografia raportului POS', hidden: true });
   const editor = h('div', { hidden: true });
+  const invoiceSwitch = h('div', { hidden: true });
+  let isInvoice = false;
   const positionBody = h('div');
   const recognized = h('textarea', { rows: '5', readonly: true });
   const rows = [];
@@ -82,24 +84,42 @@ export function photoImport(app, catalog) {
     for (const cell of Object.values(row.values)) cell.addEventListener('input', () => { verified.checked = false; });
     rows.push(row);
   }
+  function flagInvoice(selected) {
+    isInvoice = true;
+    rows.length = 0;
+    editor.hidden = true;
+    verified.checked = false;
+    invoiceSwitch.replaceChildren(h('p', {}, 'Fotografia pare să fie o factură de furnizor. Deschide-o în Facturi.'),
+      actions(app.button('Deschide imaginea în Facturi', () => app.openInvoiceFile(selected), true)));
+    invoiceSwitch.hidden = false;
+  }
   file.addEventListener('change', () => {
     photo = undefined;
-    scan.disabled = false;
+    isInvoice = false;
+    invoiceSwitch.hidden = true;
+    invoiceSwitch.replaceChildren();
+    scan.disabled = manual.disabled = false;
     rows.length = 0;
     picture.hidden = true;
     picture.removeAttribute('src');
     recognized.value = '';
     editor.hidden = true;
     verified.checked = false;
+    const selected = file.files[0];
+    if (selected && hasInvoiceFilename(selected.name)) {
+      flagInvoice(selected);
+      scan.disabled = manual.disabled = true;
+    }
   });
   async function loadPhoto(runRecognition) {
-    if (file.disabled) return;
+    if (file.disabled || isInvoice) return;
     file.disabled = scan.disabled = manual.disabled = true;
     try {
       await openPhoto(runRecognition);
     } finally {
-      file.disabled = manual.disabled = false;
-      scan.disabled = editor.hidden === false && recognized.value !== '';
+      file.disabled = false;
+      manual.disabled = isInvoice;
+      scan.disabled = isInvoice || editor.hidden === false && recognized.value !== '';
     }
   }
   async function openPhoto(runRecognition) {
@@ -119,6 +139,11 @@ export function photoImport(app, catalog) {
         app.message('Citirea automată nu a reușit. Poți continua manual din fotografie.', true);
         return;
       }
+      if (looksLikeInvoice(text)) {
+        flagInvoice(selected);
+        app.message('Imaginea a fost identificată ca factură de furnizor.');
+        return;
+      }
       recognized.value = text;
       rows.length = 0;
       parsePhotoText(text).slice(0, 300).forEach(add);
@@ -129,7 +154,7 @@ export function photoImport(app, catalog) {
     showRows();
   }
   async function save() {
-    if (!verified.checked || !rows.length || !photo) throw Error('Verifică pozițiile din poză și confirmă lista.');
+    if (isInvoice || !verified.checked || !rows.length || !photo) throw Error('Verifică pozițiile din poză și confirmă lista.');
     if (!day.value || day.value > latestDay || !provider.value.trim()) throw Error('Completează ziua de vânzări și denumirea POS.');
     const payload = rows.map(({ values }, i) => {
       const match = bySku.get(values.sku.value.trim());
@@ -147,9 +172,9 @@ export function photoImport(app, catalog) {
     positionBody, actions(app.button('Adaugă poziție', () => { add(); verified.checked = false; showRows(); })),
     h('details', {}, h('summary', {}, 'Textul citit automat'), field('Text', recognized)),
     field('Am confruntat cantitățile și sumele cu fotografia', verified), actions(app.button('Salvează pentru revizie', save, true)));
-  return panel('Fotografie raport POS',
+  return panel('Fotografie raport de vânzări',
     h('p', {}, 'Fotografiază raportul pe produse după închiderea casei, cu denumirile, cantitățile și valorile brute. Poți salva raportul în aceeași seară și îl poți aproba începând de a doua zi.'),
     group(field('Fotografie', file), field('Zi de vânzări', day), field('Sistem POS', provider)),
-    actions(scan, manual),
-    picture, editor);
+    actions(scan, manual, app.button('Încarcă o factură', () => app.go('invoices'))),
+    invoiceSwitch, picture, editor);
 }

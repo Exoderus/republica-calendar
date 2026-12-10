@@ -4,7 +4,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
 import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import { parseCSV, normalizeSales } from '../web/sales-import.mjs';
-import { matchPhotoProduct, parsePhotoText } from '../web/pos-photo-parse.mjs';
+import { hasInvoiceFilename, looksLikeInvoice, matchPhotoProduct, parsePhotoText } from '../web/pos-photo-parse.mjs';
 
 const sql = name => readFile(new URL(name, import.meta.url), 'utf8');
 
@@ -18,13 +18,15 @@ test('CSV preserves codes, validates dates and currency precision', () => {
   assert.throws(() => parseCSV('date;code\n2026-02-28;"truncated'), /Unclosed quote/);
 });
 
-test('POS photo transcription excludes totals and flags ambiguous quantities', () => {
+test('POS photo ignores invoices, metadata and ambiguous rows', () => {
   const values = parsePhotoText('Cafea espresso 2 24,00 RON\nApă 500 6 36,00\nTotal 60,00\nLimonadă 3');
   assert.deepEqual(values, [
     { label: 'Cafea espresso', quantity: '2', gross: '24.00' },
-    { label: 'Apă', quantity: '', gross: '36.00' },
-    { label: 'Limonadă', quantity: '3', gross: '' },
   ]);
+  assert.ok(hasInvoiceFilename('factura furnizor.jpeg'));
+  assert.ok(looksLikeInvoice('Data scadenta 12/07/2026\nFufnizor XYZ\nProdus 24 122,98'));
+  assert.deepEqual(parsePhotoText('Factură fiscală\nCumpărător XYZ\nProdus 24 122,98'), []);
+  assert.deepEqual(parsePhotoText('Nr. Reg. Com. 20200924 16,99\nCeai 2,00 24,00'), [{label:'Ceai',quantity:'2.00',gross:'24.00'}]);
   assert.equal(matchPhotoProduct('Cafea express0', [{ sku: '001', name: 'Cafea espresso' }]), null);
   assert.equal(matchPhotoProduct('Limondă', [{ sku: '002', name: 'Limonadă' }]).sku, '002');
   assert.equal(matchPhotoProduct('Apă', [{ sku: 'a', name: 'Apă' }, { sku: 'b', name: 'Apa' }]), null);
@@ -70,6 +72,7 @@ test('migrations, engines and verified Google access in an isolated database', a
   await session(1);
   assert.equal((await query("select public.bar_read('session') as result")).rows[0].result.role, 'operations');
   await assert.rejects(query("select public.bar_read('finance')"), { code: '42501' });
+  await assert.rejects(query("select public.bar_read('invoice-reference')"), { code: '42501' });
   await assert.rejects(query("select public.bar_write('sales.stage','{}')"), { code: '42501' });
   assert.equal((await query("select public.bar_read('stock') as result")).rows[0].result, null);
   await session(3);

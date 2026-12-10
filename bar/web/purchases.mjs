@@ -66,33 +66,61 @@ function editor(app, items, existing) {
     h('h3', {}, 'Linii factură'), lines, actions(app.button('Adaugă poziție', () => add()))) };
 }
 
-export async function invoices(app) {
+export async function invoices(app, referenceId, forwardedFile) {
   const [data, items] = await Promise.all([app.read('invoices'), app.read('stock')]);
   const file = input(null, 'file', { accept: '.pdf,.jpg,.jpeg,application/pdf,image/jpeg' });
+  let selected = forwardedFile;
+  const fileName = h('p', {}, selected ? 'Fișier selectat: ' + selected.name : '');
+  file.addEventListener('change', () => {
+    selected = file.files[0];
+    fileName.textContent = selected ? 'Fișier selectat: ' + selected.name : '';
+  });
   const draft = editor(app, items);
-  return h('div', {},
+  const references = list(data.evidence);
+  const reference = choice(references.map(i => [i.id, i.legal_name + ' · ' + i.invoice_number]), referenceId,
+    'Alege referința aceleiași facturi');
+  async function fillReference() {
+    if (!reference.value) throw Error('Alege referința aceleiași facturi.');
+    const values = await app.read('invoice-reference', reference.value);
+    if (!values?.lines?.length) throw Error('Referința nu are poziții disponibile.');
+    draft.fill(values);
+  }
+  if (referenceId && reference.value) await fillReference();
+  const form = details('Datele și pozițiile facturii', draft.view,
+    actions(app.button('Salvează ciorna și originalul', async () => {
+      const values = draft.read();
+      const current = selected;
+      values.media_type = invoiceMedia(current);
+      values.file = await upload(current);
+      app.go('invoice', await app.write('invoice.save', values));
+    }, true)));
+  form.open = Boolean(referenceId);
+  const uploadTitle = panel('Încarcă o factură PDF sau JPG',
+    field('Fișier original (max. 3 MiB)', file), fileName,
+    actions(app.button('Extrage cu AI', async () => {
+      const current = selected;
+      const media = invoiceMedia(current);
+      const extracted = await app.interpret(await upload(current), media);
+      if (current !== selected) throw Error('Fișierul a fost schimbat în timpul extragerii.');
+      draft.fill(extracted);
+      form.open = true;
+      app.message('Verifică pozițiile și totalurile față de original înainte de salvare.');
+    }, true)),
+    references.length > 0 && details('Preia datele dintr-o referință de cost',
+      field('Referință', reference), actions(app.button('Completează din referință', async () => {
+        await fillReference();
+        form.open = true;
+        app.message('Datele au fost preluate din referință. Confruntă-le cu originalul, apoi verifică încadrarea și TVA-ul deductibil.');
+      })), h('p', {}, 'Alege referința doar dacă numărul facturii coincide cu originalul.')),
+    form);
+
+  return h('div', {}, uploadTitle,
     panel('Facturi înregistrate', table(['Furnizor','Factură','Dată','Brut','Stare'], list(data.invoices).map(i => [
       i.legal_name, app.button(i.invoice_number, () => app.go('invoice', i.id)), i.invoice_date, money(i.gross_total), status(i.status),
     ]))),
-    panel('Referințe de cost', table(['Furnizor','Factură','Dată','Brut','Stare'], list(data.evidence).map(i => [
+    panel('Referințe de cost', table(['Furnizor','Factură','Dată','Brut','Stare'], references.map(i => [
       i.legal_name, app.button(i.invoice_number, () => app.go('evidence', i.id)), i.invoice_date, money(i.gross_total), status(i.status),
-    ]), 'Nicio referință de cost.')),
-    details('Încarcă o factură PDF sau JPG', field('Fișier original (max. 3 MiB)', file),
-      actions(app.button('Extrage cu AI', async () => {
-        const selected = file.files[0];
-        const extracted = await app.interpret(await upload(selected), invoiceMedia(selected));
-        if (file.files[0] !== selected) throw Error('Fișierul a fost schimbat în timpul extragerii.');
-        draft.fill(extracted);
-        app.message('Extracția a fost completată în formular. Verifică pozițiile și totalurile pe document.');
-      })),
-      draft.view,
-      actions(app.button('Salvează ciorna și originalul', async () => {
-        const data = draft.read();
-        const selected = file.files[0];
-        data.media_type = invoiceMedia(selected);
-        data.file = await upload(selected);
-        app.go('invoice', await app.write('invoice.save', data));
-      }, true))));
+    ]), 'Nicio referință de cost.')));
 }
 async function download(app, id) {
   const document = await app.read('document', id);
@@ -130,5 +158,6 @@ export async function evidence(app, id) {
   return panel('Pozițiile documentului de referință', h('p', {}, 'Valorile sunt dovezi de cost în revizie. Recepția se înregistrează pe baza facturii validate și a cantității primite.'),
     table(['Descriere','Cantitate','Unitate','Net','TVA','Mapare'], list(data?.lines)
       .map(l => [l.description,l.document_qty,l.document_unit,money(l.net_ron),money(l.tax_ron),l.mapping_note || 'De verificat'])),
-    actions(app.button('Înapoi la facturi', () => app.go('invoices'))));
+    actions(app.button('Înapoi la facturi', () => app.go('invoices')),
+      app.button('Folosește referința pentru o factură', () => app.go('invoices', id), true)));
 }
