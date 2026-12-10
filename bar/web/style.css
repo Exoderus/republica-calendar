@@ -1,0 +1,69 @@
+:root {
+  color-scheme: dark;
+  --canvas: #171410;
+  --rail: #211b16;
+  --panel: #26201a;
+  --raised: #30271f;
+  --border: #514133;
+  --text: #f7eee3;
+  --secondary: #cdbdad;
+  --accent: #f4bb77;
+  --alert: #ffb1a3;
+  --ok: #b7cf9f;
+  font: 16px/1.5 system-ui, sans-serif;
+  background: var(--canvas);
+  color: var(--text);
+}
+* { box-sizing: border-box }
+body { margin: 0; min-height: 100dvh; display: grid; grid-template-columns: 15rem minmax(0, 1fr) }
+[hidden] { display: none !important }
+#rail { background: var(--rail); border-right: 1px solid var(--border); padding: 1.65rem 1rem; display: flex; flex-direction: column; gap: 1.6rem; align-self: stretch }
+#rail img { width: min(100%, 11.25rem); height: auto; object-fit: contain; margin: 0 auto }
+#navigation { display: grid; gap: .35rem }
+#navigation button { text-align: left; background: transparent; color: var(--secondary); border-color: transparent; font-weight: 600 }
+#navigation button[aria-current] { color: var(--accent); background: var(--raised); border-color: var(--border) }
+#account { margin-top: auto; display: grid; gap: .6rem; color: var(--secondary); padding: .5rem }
+main { width: min(100%, 98rem); padding: clamp(1.1rem, 3.5vw, 3rem); justify-self: center }
+#heading { border-bottom: 1px solid var(--border); margin-bottom: 1.45rem; padding-bottom: 1.1rem }
+#heading span { font-size: .875rem; color: var(--accent); letter-spacing: .04em }
+h1, h2, h3, p { margin: 0 }
+h1 { font: 600 clamp(2.15rem, 5vw, 3.25rem)/1.13 Georgia, serif; margin-top: .2rem }
+h2 { font-size: 1.25rem; margin-bottom: .85rem }
+h3 { font-size: 1.06rem }
+p { color: var(--secondary); margin-bottom: .75rem }
+button, input, select, textarea { font: inherit; color: inherit; border: 1px solid var(--border); border-radius: .4rem; background: var(--canvas); min-height: 2.75rem; padding: .52rem .75rem; max-width: 100% }
+button { cursor: pointer; background: var(--raised); font-weight: 650 }
+button:hover { border-color: var(--accent) }
+button.primary { background: var(--accent); border-color: var(--accent); color: #2a1a0d }
+button:disabled { opacity: .55; cursor: wait }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px }
+.panel, details { padding: clamp(.85rem, 2vw, 1.45rem); background: var(--panel); border: 1px solid var(--border); border-radius: .65rem; margin-bottom: 1rem; min-width: 0 }
+details details { background: var(--raised); margin-top: .75rem }
+summary { cursor: pointer; font-weight: 700 }
+summary + * { margin-top: .8rem }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .75rem; margin: .7rem 0 }
+label { display: grid; gap: .32rem; align-content: start; font-size: .9rem; color: var(--secondary); min-width: 0 }
+label input, label select, label textarea { width: 100%; color: var(--text); font-size: 1rem }
+label input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; accent-color: var(--accent) }
+.actions { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; margin: .9rem 0 }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums }
+.table { overflow: auto; margin: .7rem 0 }
+th, td { padding: .52rem .6rem; border-bottom: 1px solid var(--border); text-align: left; vertical-align: middle }
+th { color: var(--secondary); font-size: .875rem; font-weight: 600 }
+tr:last-child td { border-bottom: 0 }
+td input, td select { min-width: 6rem }
+.metric { background: var(--raised); padding: .9rem; border-radius: .45rem; color: var(--secondary) }
+.metric strong { display: block; color: var(--text); font-size: 1.35rem; margin-top: .2rem }
+#notice { padding: .75rem 1rem; border: 1px solid var(--border); border-radius: .45rem; margin-bottom: 1rem; color: var(--ok) }
+#notice.error { color: var(--alert); border-color: var(--alert) }
+.entry { max-width: 34rem }
+.muted { color: var(--secondary) }
+@media (max-width: 760px) {
+  body { display: block }
+  #rail { gap: .7rem; padding: .7rem 1rem; border-right: 0; border-bottom: 1px solid var(--border) }
+  #rail img { width: 8rem; margin: 0 }
+  #navigation { display: flex; flex-wrap: wrap; gap: .25rem }
+  #navigation button { padding: .36rem .55rem }
+  #account { padding: 0; display: flex; flex-wrap: wrap; align-items: center }
+  main { padding: 1rem }
+}

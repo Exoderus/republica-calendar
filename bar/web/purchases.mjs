@@ -1,0 +1,125 @@
+import { actions, choice, details, field, group, h, input, list, materialChoices,
+  money, numeric, optional, panel, status, table, upload } from './ui.mjs';
+
+const lineKinds = [['unclassified','De încadrat'], ['stock','Stoc'], ['expense','Cheltuială'],
+  ['deposit','Garanție'], ['discount','Discount'], ['stock_return','Retur stoc']];
+
+function editor(app, items, existing) {
+  const materials = materialChoices(items);
+  const fields = {
+    supplier_name: ['Furnizor', input(existing?.legal_name)], supplier_tax: ['CUI furnizor', input(existing?.tax_id_normalized)],
+    number: ['Număr factură', input(existing?.invoice_number)], date: ['Data facturii', input(existing?.invoice_date, 'date')],
+    due: ['Scadență', input(existing?.due_date, 'date')], net: ['Net (lei)', numeric(existing?.net_total)],
+    tax: ['TVA (lei)', numeric(existing?.tax_total)], gross: ['Brut (lei)', numeric(existing?.gross_total)],
+  };
+  if (existing) {
+    fields.supplier_name[1].disabled = true;
+    fields.supplier_tax[1].disabled = true;
+  }
+  const lines = h('div');
+  function add(data = {}) {
+    const rowFields = {
+      description: ['Descriere', input(data.description)], quantity_document: ['Cantitate facturată', numeric(data.quantity_document)],
+      unit_document: ['Unitate document', input(data.unit_document)], net_amount: ['Net (lei)', numeric(data.net_amount)],
+      tax_amount: ['TVA (lei)', numeric(data.tax_amount)], vat_rate: ['Cotă TVA (%)', numeric(data.vat_rate, { min: 0, max: 100 })],
+      recoverable_tax_amount: ['TVA deductibil (lei)', numeric(data.recoverable_tax_amount)],
+      line_kind: ['Încadrare', choice(lineKinds, data.line_kind ?? 'unclassified')],
+      stock_item_id: ['Materie primă', choice(materials, data.stock_item_id, 'Selectează dacă intră în stoc')],
+      quantity_base: ['Cantitate în unitatea de bază', numeric(data.quantity_base)],
+    };
+    const position = details(data.description || 'Poziție nouă', group(Object.values(rowFields).map(([label, node]) => field(label, node))));
+    const label = position.querySelector('summary');
+    rowFields.description[1].addEventListener('change', () => { label.textContent = rowFields.description[1].value || 'Poziție nouă'; });
+    position.open = !data.description;
+    position.append(actions(app.button('Elimină poziția', () => position.remove())));
+    position.read = () => {
+      const row = Object.fromEntries(Object.entries(rowFields).map(([key, [, node]]) => [key, optional(node)]));
+      for (const key of ['description','quantity_document','unit_document','net_amount','tax_amount']) {
+        if (row[key] == null || !row[key].trim()) throw Error('Completează descrierea, cantitatea, unitatea, netul și TVA-ul fiecărei poziții.');
+      }
+      return row;
+    };
+    lines.append(position);
+  }
+  list(existing?.lines).forEach(add);
+  if (!lines.children.length) add();
+  function fill(invoice) {
+    for (const [key, [, node]] of Object.entries(fields)) node.value = invoice[key] ?? '';
+    lines.replaceChildren();
+    list(invoice.lines).forEach(add);
+    if (!lines.children.length) add();
+  }
+  const read = () => {
+    const data = Object.fromEntries(Object.entries(fields).map(([key, [, node]]) => [key, optional(node)]));
+    for (const key of ['supplier_name','supplier_tax','number','date','net','tax','gross']) {
+      if (data[key] == null || !data[key].trim()) throw Error('Completează furnizorul, numărul, data și totalurile facturii.');
+    }
+    return { ...data, id: existing?.id, lines: [...lines.children].map(node => node.read()) };
+  };
+  return { fill, read, view: h('div', {}, group(Object.values(fields).map(([label, node]) => field(label, node))),
+    h('h3', {}, 'Linii factură'), lines, actions(app.button('Adaugă poziție', () => add()))) };
+}
+
+export async function invoices(app) {
+  const [data, items] = await Promise.all([app.read('invoices'), app.read('stock')]);
+  const pdf = input(null, 'file', { accept: '.pdf,application/pdf' });
+  const draft = editor(app, items);
+  return h('div', {},
+    panel('Facturi înregistrate', table(['Furnizor','Factură','Dată','Brut','Stare'], list(data.invoices).map(i => [
+      i.legal_name, app.button(i.invoice_number, () => app.go('invoice', i.id)), i.invoice_date, money(i.gross_total), status(i.status),
+    ]))),
+    panel('Referințe de cost', table(['Furnizor','Factură','Dată','Brut','Stare'], list(data.evidence).map(i => [
+      i.legal_name, app.button(i.invoice_number, () => app.go('evidence', i.id)), i.invoice_date, money(i.gross_total), status(i.status),
+    ]), 'Nicio referință de cost.')),
+    details('Încarcă o factură PDF', field('Original PDF', pdf),
+      actions(app.button('Extrage cu AI', async () => {
+        const selected = pdf.files[0];
+        const extracted = await app.interpret(() => upload(selected));
+        if (pdf.files[0] !== selected) throw Error('Fișierul a fost schimbat în timpul extragerii.');
+        draft.fill(extracted);
+        app.message('Extracția a fost completată în formular. Verifică pozițiile și totalurile pe document.');
+      })),
+      draft.view,
+      actions(app.button('Salvează ciorna și PDF-ul', async () => {
+        const data = draft.read();
+        data.file = await upload(pdf.files[0]);
+        app.go('invoice', await app.write('invoice.save', data));
+      }, true))));
+}
+async function download(app, id) {
+  const document = await app.read('document', id);
+  if (!document) throw Error('Originalul nu este arhivat în Bar.');
+  const bytes = Uint8Array.from(atob(document.body), c => c.charCodeAt(0));
+  const blob = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  h('a', { href: blob, download: 'factura-originala.pdf' }).click();
+  setTimeout(() => URL.revokeObjectURL(blob), 5000);
+}
+export async function invoice(app, id) {
+  const [data, items] = await Promise.all([app.read('invoice', id), app.read('stock')]);
+  if (!data) throw Error('Factură inexistentă.');
+  const back = app.button('Înapoi la facturi', () => app.go('invoices'));
+  const original = app.button('Descarcă PDF-ul original', () => download(app, data.document_id));
+  if (data.status !== 'draft') return panel(data.legal_name + ' · ' + data.invoice_number,
+    h('p', {}, status(data.status) + ' · ' + money(data.gross_total)),
+    table(['Poziție','Cantitate','Unitate','Net','TVA','Încadrare'], list(data.lines).map(l =>
+      [l.description,l.quantity_document,l.unit_document,money(l.net_amount),money(l.tax_amount),
+        lineKinds.find(([kind]) => kind === l.line_kind)?.[1]])), actions(back, original));
+  const draft = editor(app, items, data);
+  async function save(validate) {
+    await app.write('invoice.save', draft.read());
+    if (validate) {
+      await app.write('invoice.validate', { id });
+      await app.refresh();
+    }
+    app.message(validate ? 'Factura este validată și disponibilă pentru recepție.' : 'Ciorna a fost salvată.');
+  }
+  return panel(data.legal_name + ' · ' + data.invoice_number, actions(back, original), draft.view,
+    actions(app.button('Salvează ciorna', () => save(false)), app.button('Verifică totalurile și validează', () => save(true), true)));
+}
+export async function evidence(app, id) {
+  const data = await app.read('evidence', id);
+  return panel('Pozițiile documentului de referință', h('p', {}, 'Valorile sunt dovezi de cost în revizie. Recepția se înregistrează pe baza facturii validate și a cantității primite.'),
+    table(['Descriere','Cantitate','Unitate','Net','TVA','Mapare'], list(data?.lines)
+      .map(l => [l.description,l.document_qty,l.document_unit,money(l.net_ron),money(l.tax_ron),l.mapping_note || 'De verificat'])),
+    actions(app.button('Înapoi la facturi', () => app.go('invoices'))));
+}

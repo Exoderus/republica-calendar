@@ -1,0 +1,192 @@
+import { actions, check, choice, details, field, group, h, input, list, localDay, materialChoices,
+  money, numeric, optional, panel, status, table } from './ui.mjs';
+
+export async function catalog(app) {
+  const data = await app.read('catalog');
+  const products = list(data.products);
+  const versions = list(data.recipes);
+  const specs = list(data.specifications);
+  const search = input('', 'search', { placeholder: 'Denumire, categorie sau cod' });
+  const result = h('div');
+  function filter() {
+    const term = search.value.toLocaleLowerCase('ro').trim();
+    result.replaceChildren(table(['Produs', 'Categorie', 'Cod', 'Rețete'], products
+      .filter(p => [p.name, p.category, p.sku].some(s => s.toLocaleLowerCase('ro').includes(term)))
+      .map(p => {
+        const recipes = versions.filter(r => r.product_id === p.id);
+        return [p.name, p.category, p.sku, actions(
+          recipes.map(r => app.button('V' + r.version_no + ' · ' + status(r.status), () => app.go('recipe', r.id))),
+          app.financeAccess() && p.active && !recipes.some(r => r.status === 'draft') &&
+            app.button('Ciornă nouă', async () => app.go('recipe', await app.write('recipe.create', { product: p.id }))))];
+      }), 'Niciun produs găsit.'));
+  }
+  search.addEventListener('input', filter);
+  filter();
+  return h('div', {}, panel('Produse comerciale', field('Caută în nomenclator', search), result),
+    panel('Specificații din rețetarul V3', table(['Specificație', 'Pagină', 'Componente', 'Nemaptate', 'De verificat'],
+      specs.map(s => [app.button(s.source_name, () => app.go('spec', s.id)), s.source_page, s.components,
+        s.unmapped_components, s.candidate_components + s.special_handling_components > 0 ? 'Verifică detaliile' : '—']))));
+}
+
+export async function specification(app, id) {
+  const spec = await app.read('spec', id);
+  if (!spec) throw Error('Specificație inexistentă.');
+  return panel(spec.source_name,
+    h('p', {}, 'Rețetar V3 · pagina ' + spec.source_page + (spec.yield_quantity ? ' · randament ' + spec.yield_quantity + ' ' + spec.yield_unit : '')),
+    spec.notes && h('p', {}, spec.notes),
+    table(['Ingredient', 'Cantitate', 'Unitate', 'Observații'],
+      list(spec.lines).map(l => [l.ingredient_name, l.quantity, l.unit, l.notes])),
+    actions(app.button('Înapoi la nomenclator', () => app.go('catalog'))));
+}
+
+export async function recipe(app, id) {
+  const [recipe, items] = await Promise.all([app.read('recipe', id), app.read('stock')]);
+  if (!recipe) throw Error('Rețetă inexistentă.');
+  const editable = recipe.status === 'draft' && app.financeAccess();
+  if (!editable) return panel(recipe.name, h('p', {}, status(recipe.status)),
+    table(['Ingredient', 'Cantitate', 'Unitate'], list(recipe.lines).map(l => [l.name, l.quantity_base, l.unit])));
+  const choices = materialChoices(items);
+  const lines = h('div');
+  const approval = check();
+  const day = input(localDay(), 'date', { min: localDay() });
+  function add(item = {}) {
+    const material = choice(choices, item.stock_item_id, 'Selectează');
+    const quantity = numeric(item.quantity_base, { min: 0 });
+    const row = group(field('Materie primă și unitate de bază', material), field('Cantitate per produs', quantity));
+    row.append(app.button('Elimină', () => row.remove()));
+    row.read = () => ({ stock_item_id: material.value, quantity_base: quantity.value });
+    lines.append(row);
+  }
+  list(recipe.lines).forEach(add);
+  async function save(publish) {
+    if (publish && !approval.checked) throw Error('Confirmă verificarea rețetei înainte de publicare.');
+    await app.write(publish ? 'recipe.publish' : 'recipe.save', {
+      id, product: recipe.product_id, day: day.value, lines: [...lines.children].map(row => row.read()),
+    });
+    if (publish) await app.refresh();
+    app.message(publish ? 'Versiunea este publicată de la data aleasă.' : 'Ciorna a fost salvată.');
+  }
+  const sources = list((await app.read('catalog')).specifications).filter(s => s.product_id === recipe.product_id);
+  return panel(recipe.name, h('p', {}, 'Verifică ingredientele și cantitățile în unitățile de bază.'),
+    sources.length && actions(sources.map(s => app.button('V3 · ' + s.source_name, () => app.go('spec', s.id)))),
+    lines, actions(app.button('Adaugă ingredient', () => add()), app.button('Salvează ciorna', () => save(false))),
+    group(field('Valabilă din', day), field('Am confruntat cantitățile cu rețeta confirmată', approval)),
+    actions(app.button('Publică versiunea', () => save(true), true)));
+}
+
+export async function inventory(app) {
+  const [data, counts] = await Promise.all([app.read('stock'), app.read('counts')]);
+  const items = list(data);
+  const search = input('', 'search', { placeholder: 'Denumire sau cod' });
+  const low = check();
+  const display = h('div');
+  const shortage = i => i.quantity != null && i.reorder_point != null && Number(i.quantity) <= Number(i.reorder_point);
+  const target = i => Math.max(Number(i.safety_stock ?? 0), Number(i.reorder_point ?? 0));
+  function refresh() {
+    const term = search.value.trim().toLocaleLowerCase('ro');
+    const columns = ['Materie primă', 'Stoc', 'Prag / rezervă', 'Aprovizionare'];
+    if (app.financeAccess()) columns.push('Valoare');
+    display.replaceChildren(table(columns, items.filter(i => i.active && (!low.checked || shortage(i))
+      && [i.name, i.sku].some(s => s.toLocaleLowerCase('ro').includes(term)))
+      .map(i => {
+        const thresholds = details(i.reorder_point == null ? 'Configurează' : i.reorder_point + ' / ' + (i.safety_stock ?? '—'));
+        thresholds.append(h('div', {},
+          ...thresholdForm(app, i)));
+        const row = [i.name, i.quantity == null ? 'Neinventariat' : i.quantity + ' ' + i.base_unit,
+          thresholds, shortage(i) ? Math.max(0, target(i) - Number(i.quantity)) + ' ' + i.base_unit : '—'];
+        if (app.financeAccess()) row.push(money(i.value_ron));
+        return row;
+      }), 'Nicio materie primă corespunde filtrului.'));
+  }
+  search.addEventListener('input', refresh);
+  low.addEventListener('change', refresh);
+  refresh();
+  const lines = h('div');
+  const countedDay = input(localDay(), 'date', { max: localDay() });
+  const countedTime = input(null, 'time');
+  const eligible = materialChoices(items.filter(i => i.quantity == null));
+  let countId = crypto.randomUUID();
+  function add() {
+    const material = choice(eligible, null, 'Selectează');
+    const amount = numeric('', { min: 0 });
+    const value = numeric('', { min: 0 });
+    const proof = input('');
+    const row = group(field('Materie primă', material), field('Cantitate măsurată', amount),
+      app.financeAccess() && [field('Valoare totală deschidere (lei)', value), field('Dovadă cost', proof)]);
+    row.append(app.button('Elimină', () => row.remove()));
+    row.read = () => {
+      if (!material.value || amount.value === '') throw Error('Completează materia primă și cantitatea fiecărei poziții.');
+      return { stock_item_id: material.value, quantity: amount.value, opening_value_ron: optional(value), cost_evidence: proof.value };
+    };
+    lines.append(row);
+  }
+  add();
+  const countDay = input(localDay(), 'date', { max: localDay() });
+  const review = h('div');
+  async function reviewCount(row) {
+    const data = await app.read('count', row.id);
+    review.replaceChildren(h('h3', {}, 'Poziții inventariate'),
+      table(['Materie primă', 'Cantitate', 'Unitate'], list(data).map(l => [l.name, l.counted_quantity, l.base_unit])),
+      row.status === 'draft' && app.financeAccess() && group(field('Zi de deschidere', countDay)),
+      row.status === 'draft' && app.financeAccess() && actions(app.button('Confirmă inventarul', async () => {
+        await app.write('count.post', { id: row.id, day: countDay.value });
+        await app.refresh();
+        app.message('Inventarul de deschidere a fost confirmat.');
+      }, true)));
+  }
+  return h('div', {}, panel('Stoc și aprovizionare', group(field('Caută materie primă', search), field('Doar sub prag sau la prag', low)), display),
+    panel('Inventar de deschidere',
+      table(['Data inventarului', 'Stare', 'Detalii'], list(counts).map(c => [
+        new Date(c.counted_at).toLocaleString('ro-RO', { timeZone: 'Europe/Bucharest' }), status(c.status),
+        app.button('Vezi pozițiile', () => reviewCount(c)),
+      ])), review,
+      details('Înregistrează o numărătoare', group(field('Data', countedDay), field('Ora României', countedTime)), lines,
+        actions(app.button('Adaugă poziție', add), app.button('Salvează numărătoarea', async () => {
+          if (!countedDay.value || !countedTime.value) throw Error('Completează data și ora inventarului.');
+          await app.write('count.save', { id: countId, kind: 'opening', at: countedDay.value + 'T' + countedTime.value,
+            lines: [...lines.children].map(row => row.read()) });
+          countId = crypto.randomUUID();
+          await app.refresh();
+          app.message('Numărătoarea este salvată pentru confirmare.');
+        }, true)))));
+}
+function thresholdForm(app, item) {
+  const reorder = numeric(item.reorder_point, { min: 0 });
+  const safety = numeric(item.safety_stock, { min: 0 });
+  return [field('Prag (' + item.base_unit + ')', reorder), field('Rezervă (' + item.base_unit + ')', safety),
+    actions(app.button('Salvează', async () => {
+      await app.write('stock.thresholds', { id: item.id, reorder: reorder.value, safety: safety.value });
+      await app.refresh();
+      app.message('Pragurile au fost actualizate.');
+    }))];
+}
+
+export async function receiving(app) {
+  const invoices = list(await app.read('receipt-list'));
+  const selected = choice(invoices.map(i => [i.id, i.legal_name + ' · ' + i.invoice_number]), null, 'Selectează factura validată');
+  const body = h('div');
+  let loadId = 0;
+  selected.addEventListener('change', () => app.run(async () => {
+    const id = selected.value;
+    const generation = ++loadId;
+    body.replaceChildren();
+    if (!id) return;
+    const rows = list(await app.read('receipt', id)).filter(l => Number(l.pending) > 0);
+    if (generation !== loadId) return;
+    const day = input(localDay(), 'date', { max: localDay() });
+    const time = input(null, 'time');
+    const fields = rows.map(l => ({ ...l, qty: numeric('', { min: 0, max: l.pending, 'aria-label': 'Primit: ' + l.description }) }));
+    const receiptId = crypto.randomUUID();
+    body.replaceChildren(table(['Poziție', 'De recepționat', 'Primit acum'], fields.map(l => [
+      l.description, l.pending + ' ' + l.base_unit, l.qty,
+    ]), 'Factura nu mai are cantități de recepționat.'), rows.length && group(field('Data', day), field('Ora României', time)),
+    rows.length && actions(app.button('Înregistrează recepția', async () => {
+      if (!day.value || !time.value) throw Error('Completează data și ora recepției.');
+      await app.write('receipt.post', { id: receiptId, invoice: id, at: day.value + 'T' + time.value,
+        lines: fields.filter(l => Number(l.qty.value) > 0).map(l => ({ line_id: l.id, quantity: l.qty.value })) });
+      await app.refresh();
+      app.message('Recepția a fost înregistrată în gestiune.');
+    }, true)));
+  }));
+  return panel('Recepție pe baza unei facturi validate', field('Factură', selected), body);
+}
