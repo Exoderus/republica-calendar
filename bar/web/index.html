@@ -5,18 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
   <meta name="referrer" content="no-referrer">
-  <meta name="theme-color" content="#191511">
+  <meta name="theme-color" content="#20372e">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://*.supabase.co; img-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'">
   <title>Republica | Bar</title>
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <aside id="rail">
-    <img src="./republica.png" alt="Republica 1963" width="180" height="60">
-    <nav id="navigation" aria-label="Secțiunile Bar" hidden></nav>
-    <div id="account" hidden></div>
-  </aside>
+  <header id="site-header">
+    <div class="header-inner">
+      <div class="header-top">
+        <div class="brand">
+          <img src="./republica.png" alt="Republica 1963" width="454" height="72">
+          <span>Bar</span>
+        </div>
+        <div id="account" hidden></div>
+      </div>
+      <nav id="navigation" aria-label="Secțiunile Bar" hidden></nav>
+    </div>
+  </header>
   <main>
     <header id="heading"><span>Bar &amp; Cinema Concessions</span><h1>Republica | Bar</h1></header>
     <div id="notice" role="status" aria-live="polite" hidden></div>
