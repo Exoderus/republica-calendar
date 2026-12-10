@@ -88,7 +88,12 @@ test('migrations, engines and verified Google access in an isolated database', a
   await assert.rejects(query("select public.bar_read('invoice-reference')"), { code: '42501' });
   await assert.rejects(query("select public.bar_invoice_scan_match(repeat('a',64))"), { code: '42501' });
   await assert.rejects(query("select public.bar_write('sales.stage','{}')"), { code: '42501' });
-  assert.equal((await query("select public.bar_read('stock') as result")).rows[0].result, null);
+  const catalogStock = (await query("select public.bar_read('stock') as result")).rows[0].result;
+  assert.equal(catalogStock.filter(i => i.sku.startsWith('bar:drink:')).length, 14);
+  assert.ok(catalogStock.filter(i => i.sku.startsWith('bar:drink:')).every(i => i.active && i.base_unit === 'pcs' && i.quantity == null));
+  const drinksCatalog = (await query("select public.bar_read('catalog') as result")).rows[0].result;
+  assert.equal(drinksCatalog.products.filter(i => i.sku.startsWith('bar:drink:')).length, 14);
+  assert.equal(drinksCatalog.recipes.filter(i => i.status === 'published').length, 14);
   await session(3);
   assert.equal((await query("select public.bar_read('session') as result")).rows[0].result.role, 'admin');
   const providers = await query("select public.bar_read('invoices') as result");
@@ -136,7 +141,7 @@ test('migrations, engines and verified Google access in an isolated database', a
   assert.equal((await itemState()).active, true);
   assert.equal((await itemState()).quantity, 75);
   assert.equal(await write('forecast.settings', { id: itemId, lead: 2, cover: 6 }), itemId);
-  const withoutSales = (await query("select public.bar_read('forecast') as result")).rows[0].result.items[0];
+  const withoutSales = (await query("select public.bar_read('forecast') as result")).rows[0].result.items.find(i => i.id === itemId);
   assert.equal(withoutSales.quantity, 75);
   assert.equal(withoutSales.order_in_days, null);
   assert.equal(withoutSales.order_quantity, null);
@@ -155,10 +160,11 @@ test('migrations, engines and verified Google access in an isolated database', a
   `);
   const stockProjection = (await query("select public.bar_read('forecast') as result")).rows[0].result;
   assert.equal(stockProjection.covered_days, 3);
-  assert.equal(stockProjection.items[0].quantity, 30);
-  assert.equal(stockProjection.items[0].daily_rate, 15);
-  assert.equal(stockProjection.items[0].order_in_days, 0);
-  assert.equal(stockProjection.items[0].order_quantity, 105);
+  const projectedItem = stockProjection.items.find(i => i.id === itemId);
+  assert.equal(projectedItem.quantity, 30);
+  assert.equal(projectedItem.daily_rate, 15);
+  assert.equal(projectedItem.order_in_days, 0);
+  assert.equal(projectedItem.order_quantity, 105);
   const pdf = Buffer.from('%PDF-1.7\n% Isolated test document').toString('base64');
   const draftInvoice = { supplier_name: 'Local test supplier', supplier_tax: '12345678', number: 'QA-1',
     date: '2020-01-02', net: '9', tax: '1', gross: '10', file: pdf, lines: [
