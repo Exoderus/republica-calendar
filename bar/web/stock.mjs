@@ -162,11 +162,22 @@ export async function inventory(app, countToReview) {
   const countedTime = input(new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).format(new Date()), 'time');
-  const eligible = items.filter(i => i.quantity == null).map(i => [i.id, i.name + ' · ' + stockUnitLabel(i.base_unit)]);
+  const eligible = items.filter(i => i.quantity == null)
+    .map(i => [i.id, i.name + ' · ' + stockUnitLabel(i.base_unit) + ' · ' + i.sku]);
+  const searchable = value => value.normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('ro').trim();
   const unitByItem = new Map(items.map(item => [item.id, item.base_unit]));
   const countId = crypto.randomUUID();
   function add() {
     const material = choice(eligible, null, 'Alege articolul numărat');
+    const articleSearch = input('', 'search', { placeholder: 'Denumire sau cod' });
+    articleSearch.addEventListener('input', () => {
+      const term = searchable(articleSearch.value);
+      const selected = material.value;
+      const matches = eligible.filter(([id, label]) => id === selected || searchable(label).includes(term));
+      material.replaceChildren(...choice(matches, null,
+        matches.length ? 'Alege articolul numărat' : 'Niciun articol găsit').children);
+      material.value = selected;
+    });
     const amount = numeric('', { min: 0 });
     const value = numeric('', { min: 0 });
     const proof = input('');
@@ -176,7 +187,8 @@ export async function inventory(app, countToReview) {
       countLabel.textContent = unit ? 'Cantitate numărată (' + stockUnitLabel(unit) + ')' : 'Cantitate numărată';
       amount.step = unit === 'pcs' ? '1' : 'any';
     });
-    const row = group(field('Articol din stoc', material), field(countLabel, amount),
+    const article = h('div', {}, field('Caută articolul', articleSearch), field('Articol din stoc', material));
+    const row = group(article, field(countLabel, amount),
       app.financeAccess() && [field('Valoare de deschidere (lei, opțional)', value), field('Dovadă cost (opțional)', proof)]);
     row.append(app.button('Elimină', () => row.remove()));
     row.read = () => {
@@ -185,6 +197,7 @@ export async function inventory(app, countToReview) {
       return { stock_item_id: material.value, quantity: amount.value, opening_value_ron: optional(value), cost_evidence: proof.value };
     };
     lines.append(row);
+    return articleSearch;
   }
   if (eligible.length) add();
   const countDay = input(localDay(), 'date', { max: localDay() });
@@ -211,7 +224,7 @@ export async function inventory(app, countToReview) {
       ])), review,
       eligible.length === 0 ? h('p', {}, 'Nu mai sunt articole din catalog fără stoc de deschidere.') :
       details('Înregistrează o numărătoare', h('p', {}, 'Alege fiecare articol și introdu cantitatea numărată fizic. Cantitățile intră în stoc la confirmarea inventarului.'), group(field('Data', countedDay), field('Ora României', countedTime)), lines,
-        actions(app.button('Adaugă poziție', add), app.button('Salvează numărătoarea', async () => {
+        actions(app.button('Adaugă poziție', () => add().focus()), app.button('Salvează numărătoarea', async () => {
           if (!countedDay.value || !countedTime.value) throw Error('Completează data și ora inventarului.');
           const countLines = [...lines.children].map(row => row.read());
           if (!countLines.length) throw Error('Adaugă cel puțin un articol numărat.');
