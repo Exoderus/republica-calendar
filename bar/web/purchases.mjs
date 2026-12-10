@@ -4,6 +4,12 @@ import { actions, choice, details, field, group, h, input, list, materialChoices
 const lineKinds = [['unclassified','De încadrat'], ['stock','Stoc'], ['expense','Cheltuială'],
   ['deposit','Garanție'], ['discount','Discount'], ['stock_return','Retur stoc']];
 
+function invoiceMedia(file) {
+  if (file && (file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name))) return 'image/jpeg';
+  if (file && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name))) return 'application/pdf';
+  throw Error('Alege o factură PDF sau JPG de până la 3 MiB.');
+}
+
 function editor(app, items, existing) {
   const materials = materialChoices(items);
   const fields = {
@@ -62,7 +68,7 @@ function editor(app, items, existing) {
 
 export async function invoices(app) {
   const [data, items] = await Promise.all([app.read('invoices'), app.read('stock')]);
-  const pdf = input(null, 'file', { accept: '.pdf,application/pdf' });
+  const file = input(null, 'file', { accept: '.pdf,.jpg,.jpeg,application/pdf,image/jpeg' });
   const draft = editor(app, items);
   return h('div', {},
     panel('Facturi înregistrate', table(['Furnizor','Factură','Dată','Brut','Stare'], list(data.invoices).map(i => [
@@ -71,18 +77,20 @@ export async function invoices(app) {
     panel('Referințe de cost', table(['Furnizor','Factură','Dată','Brut','Stare'], list(data.evidence).map(i => [
       i.legal_name, app.button(i.invoice_number, () => app.go('evidence', i.id)), i.invoice_date, money(i.gross_total), status(i.status),
     ]), 'Nicio referință de cost.')),
-    details('Încarcă o factură PDF', field('Original PDF', pdf),
+    details('Încarcă o factură PDF sau JPG', field('Fișier original (max. 3 MiB)', file),
       actions(app.button('Extrage cu AI', async () => {
-        const selected = pdf.files[0];
-        const extracted = await app.interpret(() => upload(selected));
-        if (pdf.files[0] !== selected) throw Error('Fișierul a fost schimbat în timpul extragerii.');
+        const selected = file.files[0];
+        const extracted = await app.interpret(await upload(selected), invoiceMedia(selected));
+        if (file.files[0] !== selected) throw Error('Fișierul a fost schimbat în timpul extragerii.');
         draft.fill(extracted);
         app.message('Extracția a fost completată în formular. Verifică pozițiile și totalurile pe document.');
       })),
       draft.view,
-      actions(app.button('Salvează ciorna și PDF-ul', async () => {
+      actions(app.button('Salvează ciorna și originalul', async () => {
         const data = draft.read();
-        data.file = await upload(pdf.files[0]);
+        const selected = file.files[0];
+        data.media_type = invoiceMedia(selected);
+        data.file = await upload(selected);
         app.go('invoice', await app.write('invoice.save', data));
       }, true))));
 }
@@ -91,14 +99,15 @@ async function download(app, id) {
   if (!document) throw Error('Originalul nu este arhivat în Bar.');
   const bytes = Uint8Array.from(atob(document.body), c => c.charCodeAt(0));
   const blob = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-  h('a', { href: blob, download: 'factura-originala.pdf' }).click();
+  const extension = document.type === 'image/jpeg' ? '.jpg' : '.pdf';
+  h('a', { href: blob, download: 'factura-originala' + extension }).click();
   setTimeout(() => URL.revokeObjectURL(blob), 5000);
 }
 export async function invoice(app, id) {
   const [data, items] = await Promise.all([app.read('invoice', id), app.read('stock')]);
   if (!data) throw Error('Factură inexistentă.');
   const back = app.button('Înapoi la facturi', () => app.go('invoices'));
-  const original = app.button('Descarcă PDF-ul original', () => download(app, data.document_id));
+  const original = app.button('Descarcă originalul', () => download(app, data.document_id));
   if (data.status !== 'draft') return panel(data.legal_name + ' · ' + data.invoice_number,
     h('p', {}, status(data.status) + ' · ' + money(data.gross_total)),
     table(['Poziție','Cantitate','Unitate','Net','TVA','Încadrare'], list(data.lines).map(l =>

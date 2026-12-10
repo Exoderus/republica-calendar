@@ -148,6 +148,16 @@ test('migrations, engines and verified Google access in an isolated database', a
   assert.equal(verified.legal_name, draftInvoice.supplier_name);
   const original = (await db.query("select public.bar_read('document',$1) as result", [verified.document_id])).rows[0].result;
   assert.equal(original.body, pdf);
+  const invoiceScan = Buffer.from([255, 216, 255, 9, 255, 217]).toString('base64');
+  const jpgDraft = { ...draftInvoice, number: 'QA-JPG', file: invoiceScan, media_type: 'image/jpeg' };
+  const jpgInvoice = await write('invoice.save', jpgDraft);
+  assert.equal(await write('invoice.save', jpgDraft), jpgInvoice);
+  const jpgDetail = (await db.query("select public.bar_read('invoice',$1) as result", [jpgInvoice])).rows[0].result;
+  const jpgOriginal = (await db.query("select public.bar_read('document',$1) as result", [jpgDetail.document_id])).rows[0].result;
+  assert.deepEqual(jpgOriginal, { type: 'image/jpeg', body: invoiceScan });
+  assert.equal(await write('invoice.validate', { id: jpgInvoice }), 1);
+  await assert.rejects(write('invoice.save', { ...jpgDraft, file: pdf }), /JPEG/);
+  await assert.rejects(write('invoice.save', { ...jpgDraft, media_type: 'text/csv' }), /PDF sau JPG/);
   await assert.rejects(write('invoice.save', { ...draftInvoice, id: invoice }), { code: 'P0001' });
   assert.equal((await query("select public.bar_read('invoice-ai') as result")).rows[0].result, true);
   await assert.rejects(write('sales.approve', { id: report }), { code: 'P0001' });

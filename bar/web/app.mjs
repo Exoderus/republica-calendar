@@ -87,9 +87,8 @@ function signedOut(reason) {
       if (error) throw Error('Autentificarea Google nu este disponibilă momentan.');
     }, true))));
 }
-async function interpret(file) {
-  const body = await file();
-  const { data, error } = await client.functions.invoke('bar-invoice-ai', { body: { pdf: body } });
+async function interpret(file, mediaType) {
+  const { data, error } = await client.functions.invoke('bar-invoice-ai', { body: { file, media_type: mediaType } });
   if (error || !data?.invoice) {
     let detail = data;
     if (error?.context instanceof Response) {
