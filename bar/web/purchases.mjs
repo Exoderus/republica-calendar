@@ -123,9 +123,11 @@ export async function invoices(app, referenceId, forwardedFile) {
   const file = input(null, 'file', { accept: '.pdf,.jpg,.jpeg,application/pdf,image/jpeg' });
   let selected = forwardedFile;
   const fileName = h('p', {}, selected ? 'Fișier selectat: ' + selected.name : '');
+  const extractionStatus = h('p', { role: 'status', hidden: true });
   file.addEventListener('change', () => {
     selected = file.files[0];
     fileName.textContent = selected ? 'Fișier selectat: ' + selected.name : '';
+    extractionStatus.hidden = true;
   });
   const draft = editor(app, items);
   const references = list(data.evidence);
@@ -151,23 +153,40 @@ export async function invoices(app, referenceId, forwardedFile) {
     })),
     deliveryConfirmation(app, getInvoice, ({ invoice }) => app.go('invoice', invoice)));
   form.open = Boolean(referenceId);
+  const referencePanel = details('Preia datele dintr-o referință de cost',
+      field('Referință', reference), actions(app.button('Completează din referință', async () => {
+        await fillReference();
+        form.open = true;
+        app.message('Datele au fost preluate din referință. Confruntă-le cu originalul, apoi verifică încadrarea și TVA-ul deductibil.');
+      })), h('p', {}, 'Alege referința doar dacă numărul facturii coincide cu originalul.'));
   const uploadTitle = panel('Intrare în stoc din factură',
     field('Fișier original (max. 3 MiB)', file), fileName,
     actions(app.button('Extrage cu AI', async () => {
       const current = selected;
       const media = invoiceMedia(current);
-      const extracted = await app.interpret(await upload(current), media);
-      if (current !== selected) throw Error('Fișierul a fost schimbat în timpul extragerii.');
-      draft.fill(extracted);
-      form.open = true;
-      app.message('Verifică pozițiile și totalurile față de original înainte de salvare.');
-    }, true)),
-    references.length > 0 && details('Preia datele dintr-o referință de cost',
-      field('Referință', reference), actions(app.button('Completează din referință', async () => {
-        await fillReference();
+      if (current.size === 0 || current.size > 3 * 1024 * 1024) throw Error('Alege un document de până la 3 MiB.');
+      extractionStatus.hidden = false;
+      extractionStatus.textContent = 'Verific dacă factura a mai fost citită…';
+      try {
+        const match = await app.matchInvoiceScan(current).catch(() => null);
+        if (current !== selected) throw Error('Fișierul a fost schimbat. Pornește extracția pentru noul fișier.');
+        if (!match) extractionStatus.textContent = 'Se citește factura cu AI. Cererea se oprește după 55 de secunde.';
+        const extracted = match ?? await app.interpret(await upload(current), media);
+        if (current !== selected) throw Error('Fișierul a fost schimbat. Pornește extracția pentru noul fișier.');
+        if (!extracted?.lines?.length) throw Error('Documentul nu are poziții disponibile.');
+        draft.fill(extracted);
         form.open = true;
-        app.message('Datele au fost preluate din referință. Confruntă-le cu originalul, apoi verifică încadrarea și TVA-ul deductibil.');
-      })), h('p', {}, 'Alege referința doar dacă numărul facturii coincide cu originalul.')),
+        extractionStatus.textContent = match ? 'Scanare recunoscută. Am completat factura din referința existentă.' :
+          'Factura a fost citită. Verifică pozițiile și totalurile față de original înainte de salvare.';
+      } catch (error) {
+        if (current === selected) {
+          extractionStatus.textContent = error.message;
+          if (references.length) referencePanel.open = true;
+        }
+        throw error;
+      }
+    }, true)), extractionStatus,
+    references.length > 0 && referencePanel,
     form);
 
   return h('div', {}, uploadTitle,

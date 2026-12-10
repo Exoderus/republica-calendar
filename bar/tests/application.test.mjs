@@ -72,6 +72,7 @@ test('migrations, engines and verified Google access in an isolated database', a
   `);
   const query = statement => db.query(statement);
   await assert.rejects(query("select public.bar_read('session')"), { code: '42501' });
+  await assert.rejects(query("select public.bar_invoice_scan_match(repeat('a',64))"), { code: '42501' });
   await assert.rejects(query("select * from bar_private.products"), { code: '42501' });
   await db.exec("set role authenticated");
   await db.query("select set_config('request.jwt.claims',$1,false)", [JSON.stringify({
@@ -85,6 +86,7 @@ test('migrations, engines and verified Google access in an isolated database', a
   assert.equal((await query("select public.bar_read('session') as result")).rows[0].result.role, 'operations');
   await assert.rejects(query("select public.bar_read('finance')"), { code: '42501' });
   await assert.rejects(query("select public.bar_read('invoice-reference')"), { code: '42501' });
+  await assert.rejects(query("select public.bar_invoice_scan_match(repeat('a',64))"), { code: '42501' });
   await assert.rejects(query("select public.bar_write('sales.stage','{}')"), { code: '42501' });
   assert.equal((await query("select public.bar_read('stock') as result")).rows[0].result, null);
   await session(3);
@@ -217,6 +219,20 @@ test('migrations, engines and verified Google access in an isolated database', a
   assert.equal(await write('sales.approve_post', posting), 1);
   assert.equal(await write('sales.approve_post', posting), 0);
   assert.equal(await stockQty(), 21);
+  const evidence = 'c0000000-0000-0000-0000-000000000033';
+  await db.exec(`
+    reset role;
+    insert into bar_private.purchase_cost_evidence(id,supplier_id,invoice_number,invoice_date,source_ref,source_sha256,net_total,tax_total,gross_total)
+    select '${evidence}',id,'QA-REF','2020-01-02','test reference',repeat('a',64),9,1,10
+    from bar_private.suppliers where tax_id_normalized='12345678';
+    insert into bar_private.invoice_reference_scans values(repeat('b',64),'${evidence}');
+    set role authenticated;
+  `);
+  const scanMatch = async letter => (await db.query("select public.bar_invoice_scan_match(repeat($1,64)) as result",[letter])).rows[0].result;
+  assert.equal(await scanMatch('a'), evidence);
+  assert.equal(await scanMatch('b'), evidence);
+  assert.equal(await scanMatch('c'), null);
+
   await db.exec("reset role; update bar_private.members set active=false where email='ops@example.invalid'; set role authenticated;");
   await session(1);
   await assert.rejects(query("select public.bar_read('session')"), { code: '42501' });

@@ -93,18 +93,53 @@ function signedOut(reason) {
       if (error) throw Error('Autentificarea Google nu este disponibilă momentan.');
     }, true))));
 }
-async function interpret(file, mediaType) {
-  const { data, error } = await client.functions.invoke('bar-invoice-ai', { body: { file, media_type: mediaType } });
-  if (error || !data?.invoice) {
-    let detail = data;
-    if (error?.context instanceof Response) {
-      detail = await error.context.json().catch(() => null);
-    }
-    throw Error(detail?.error ?? 'Interpretarea AI este indisponibilă. Poți continua cu introducerea manuală.');
-  }
-  return data.invoice;
+function withDeadline(milliseconds, work, message) {
+  const controller = new AbortController();
+  let timer;
+  const deadline = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(Error(message));
+    }, milliseconds);
+  });
+  return Promise.race([work(controller.signal), deadline]).finally(() => clearTimeout(timer));
 }
-const app = { read, write, run, button, go, message, refresh: () => render(), interpret, financeAccess, openInvoiceFile };
+async function matchInvoiceScan(file) {
+  const bytes = await file.arrayBuffer();
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const fingerprint = Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
+  return withDeadline(5000, async signal => {
+    const { data, error } = await client.rpc('bar_invoice_scan_match', { p_sha256: fingerprint }).abortSignal(signal);
+    if (error) throw Error('Verificarea referinței este indisponibilă.');
+    if (!data) return null;
+    const reference = await client.rpc('bar_read', { p_view: 'invoice-reference', p_id: data }).abortSignal(signal);
+    if (reference.error) throw Error('Referința facturii este indisponibilă.');
+    return reference.data;
+  }, 'Verificarea referinței nu a răspuns în 5 secunde.');
+}
+async function interpret(file, mediaType) {
+  return withDeadline(55000, async signal => {
+    const { data: sessionData } = await client.auth.getSession();
+    const token = sessionData.session?.access_token;
+    if (!token) throw Error('Sesiunea a expirat. Autentifică-te din nou pentru a folosi extracția AI.');
+    const response = await fetch(BAR_URL + '/functions/v1/bar-invoice-ai', {
+      method: 'POST', signal,
+      headers: { authorization: 'Bearer ' + token, apikey: BAR_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ file, media_type: mediaType }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.invoice) {
+      throw Error(data?.error ?? (response.status === 401 ? 'Sesiunea a expirat. Autentifică-te din nou.' :
+        'Interpretarea AI este indisponibilă. Poți continua dintr-o referință de cost sau manual.'));
+    }
+    return data.invoice;
+  }, 'Extracția AI nu a răspuns în 55 de secunde. Poți reîncerca sau poți prelua datele dintr-o referință de cost.').catch(error => {
+    if (error instanceof TypeError) throw Error('Conexiunea cu serviciul de extracție a eșuat. Poți prelua datele dintr-o referință de cost sau reîncerca.');
+    throw error;
+  });
+}
+
+const app = { read, write, run, button, go, message, refresh: () => render(), interpret, matchInvoiceScan, financeAccess, openInvoiceFile };
 async function render() {
   if (!member) return;
   const stamp = ++renderId;
