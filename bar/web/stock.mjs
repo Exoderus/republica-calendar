@@ -1,3 +1,4 @@
+import { stockUnitLabel } from './invoice-units.mjs';
 import { actions, check, choice, details, field, group, h, input, list, localDay, materialChoices,
   money, numeric, optional, panel, status, table } from './ui.mjs';
 
@@ -160,17 +161,25 @@ export async function inventory(app) {
   const countedDay = input(localDay(), 'date', { max: localDay() });
   const countedTime = input(null, 'time');
   const eligible = materialChoices(items.filter(i => i.quantity == null));
+  const unitByItem = new Map(items.map(item => [item.id, item.base_unit]));
   let countId = crypto.randomUUID();
   function add() {
     const material = choice(eligible, null, 'Selectează');
     const amount = numeric('', { min: 0 });
     const value = numeric('', { min: 0 });
     const proof = input('');
-    const row = group(field('Materie primă', material), field('Cantitate măsurată', amount),
+    const countLabel = h('span', {}, 'Cantitate măsurată');
+    material.addEventListener('change', () => {
+      const unit = unitByItem.get(material.value);
+      countLabel.textContent = unit ? 'Cantitate măsurată (' + stockUnitLabel(unit) + ')' : 'Cantitate măsurată';
+      amount.step = unit === 'pcs' ? '1' : 'any';
+    });
+    const row = group(field('Materie primă', material), field(countLabel, amount),
       app.financeAccess() && [field('Valoare totală deschidere (lei)', value), field('Dovadă cost', proof)]);
     row.append(app.button('Elimină', () => row.remove()));
     row.read = () => {
       if (!material.value || amount.value === '') throw Error('Completează materia primă și cantitatea fiecărei poziții.');
+      if (!amount.checkValidity()) throw Error('Introdu cantitatea în unitatea afișată. Bucățile se introduc ca număr întreg.');
       return { stock_item_id: material.value, quantity: amount.value, opening_value_ron: optional(value), cost_evidence: proof.value };
     };
     lines.append(row);
@@ -230,13 +239,14 @@ export async function receiving(app) {
     if (generation !== loadId) return;
     const day = input(localDay(), 'date', { max: localDay() });
     const time = input(null, 'time');
-    const fields = rows.map(l => ({ ...l, qty: numeric('', { min: 0, max: l.pending, 'aria-label': 'Primit: ' + l.description }) }));
+    const fields = rows.map(l => ({ ...l, qty: numeric('', { min: 0, max: l.pending, step: l.base_unit === 'pcs' ? 1 : 'any', 'aria-label': 'Primit (' + stockUnitLabel(l.base_unit) + '): ' + l.description }) }));
     const receiptId = crypto.randomUUID();
     body.replaceChildren(table(['Poziție', 'De recepționat', 'Primit acum'], fields.map(l => [
-      l.description, l.pending + ' ' + l.base_unit, l.qty,
+      l.description, l.pending + ' ' + stockUnitLabel(l.base_unit), l.qty,
     ]), 'Factura nu mai are cantități de recepționat.'), rows.length && group(field('Data', day), field('Ora României', time)),
     rows.length && actions(app.button('Înregistrează recepția', async () => {
       if (!day.value || !time.value) throw Error('Completează data și ora recepției.');
+      if (fields.some(line => !line.qty.checkValidity())) throw Error('Verifică unitățile și cantitățile primite. Bucățile se introduc ca număr întreg.');
       await app.write('receipt.post', { id: receiptId, invoice: id, at: day.value + 'T' + time.value,
         lines: fields.filter(l => Number(l.qty.value) > 0).map(l => ({ line_id: l.id, quantity: l.qty.value })) });
       await app.refresh();

@@ -6,6 +6,18 @@ import { btree_gist } from '@electric-sql/pglite/contrib/btree_gist';
 import { parseCSV, normalizeSales } from '../web/sales-import.mjs';
 import { hasInvoiceFilename, looksLikeInvoice, matchPhotoProduct, parsePhotoText } from '../web/pos-photo-parse.mjs';
 
+import { invoicePieceCount } from '../web/invoice-units.mjs';
+
+test('purchase units convert packs only when the invoice bills a pack', () => {
+  assert.equal(invoicePieceCount(180, 'Buc', 'Sodă PET 0.5L (12) SGR'), 180);
+  assert.equal(invoicePieceCount(40, 'ST', 'Bere sticlă 0.5L (20)'), 40);
+  assert.equal(invoicePieceCount(6, 'PAC', 'Bere PAC (3+1) sticlă'), 24);
+  assert.equal(invoicePieceCount(6, 'bax', 'Produs cu ambalaj necunoscut'), null);
+  assert.equal(invoicePieceCount(6, 'PAC', 'Produs (3) (12)'), null);
+  assert.equal(invoicePieceCount(1, 'Buc', 'Butoi KEG 30L'), null);
+  assert.equal(invoicePieceCount(72, 'Buc', 'Garanție SGR PET'), null);
+});
+
 const sql = name => readFile(new URL(name, import.meta.url), 'utf8');
 
 test('CSV preserves codes, validates dates and currency precision', () => {

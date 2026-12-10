@@ -1,3 +1,4 @@
+import { invoicePieceCount, stockUnitLabel } from './invoice-units.mjs';
 import { actions, choice, details, field, group, h, input, list, materialChoices,
   money, numeric, optional, panel, status, table, upload } from './ui.mjs';
 
@@ -12,6 +13,7 @@ function invoiceMedia(file) {
 
 function editor(app, items, existing) {
   const materials = materialChoices(items);
+  const unitByItem = new Map(list(items).map(item => [item.id, item.base_unit]));
   const fields = {
     supplier_name: ['Furnizor', input(existing?.legal_name)], supplier_tax: ['CUI furnizor', input(existing?.tax_id_normalized)],
     number: ['Număr factură', input(existing?.invoice_number)], date: ['Data facturii', input(existing?.invoice_date, 'date')],
@@ -31,17 +33,50 @@ function editor(app, items, existing) {
       recoverable_tax_amount: ['TVA deductibil (lei)', numeric(data.recoverable_tax_amount)],
       line_kind: ['Încadrare', choice(lineKinds, data.line_kind ?? 'unclassified')],
       stock_item_id: ['Materie primă', choice(materials, data.stock_item_id, 'Selectează dacă intră în stoc')],
-      quantity_base: ['Cantitate în unitatea de bază', numeric(data.quantity_base)],
+      quantity_base: ['Cantitate pentru gestiune', numeric(data.quantity_base)],
     };
-    const position = details(data.description || 'Poziție nouă', group(Object.values(rowFields).map(([label, node]) => field(label, node))));
+    const material = rowFields.stock_item_id[1];
+    const kind = rowFields.line_kind[1];
+    const stockQuantity = rowFields.quantity_base[1];
+    const description = rowFields.description[1];
+    const documentQuantity = rowFields.quantity_document[1];
+    const documentUnit = rowFields.unit_document[1];
+    const quantityLabel = h('span');
+    const conversion = h('p');
+    const inputs = Object.entries(rowFields).map(([key, [title, node]]) =>
+      field(key === 'quantity_base' ? quantityLabel : title, node));
+    const position = details(data.description || 'Poziție nouă', conversion, group(inputs));
     const label = position.querySelector('summary');
-    rowFields.description[1].addEventListener('change', () => { label.textContent = rowFields.description[1].value || 'Poziție nouă'; });
+    let lastSuggested;
+    function suggest() {
+      const unit = unitByItem.get(material.value);
+      const usesStock = ['stock', 'stock_return'].includes(kind.value);
+      const count = ['deposit','expense','discount'].includes(kind.value) ? null :
+        invoicePieceCount(documentQuantity.value, documentUnit.value, description.value);
+      quantityLabel.textContent = 'Cantitate pentru gestiune' + (unit ? ' (' + stockUnitLabel(unit) + ')' : '');
+      stockQuantity.step = unit === 'pcs' ? '1' : 'any';
+      label.textContent = (description.value || 'Poziție nouă') + (count == null ? '' : ' · ' + count + ' buc.');
+      conversion.textContent = count == null ? '' : 'Echivalent în bucăți: ' + count;
+      conversion.hidden = count == null;
+      if (stockQuantity.value === '' || stockQuantity.value === lastSuggested) {
+        lastSuggested = usesStock && unit === 'pcs' && count != null ? String(count) : '';
+        stockQuantity.value = lastSuggested;
+      }
+    }
+    for (const control of [description, documentQuantity, documentUnit, material, kind]) {
+      control.addEventListener('change', suggest);
+    }
+    suggest();
     position.open = !data.description;
     position.append(actions(app.button('Elimină poziția', () => position.remove())));
     position.read = () => {
       const row = Object.fromEntries(Object.entries(rowFields).map(([key, [, node]]) => [key, optional(node)]));
       for (const key of ['description','quantity_document','unit_document','net_amount','tax_amount']) {
         if (row[key] == null || !row[key].trim()) throw Error('Completează descrierea, cantitatea, unitatea, netul și TVA-ul fiecărei poziții.');
+      }
+      if (['stock', 'stock_return'].includes(row.line_kind) && unitByItem.get(row.stock_item_id) === 'pcs' &&
+          row.quantity_base != null && !Number.isSafeInteger(Number(row.quantity_base))) {
+        throw Error('Cantitatea pentru gestiune trebuie să fie un număr întreg de bucăți.');
       }
       return row;
     };
@@ -63,7 +98,7 @@ function editor(app, items, existing) {
     return { ...data, id: existing?.id, lines: [...lines.children].map(node => node.read()) };
   };
   return { fill, read, view: h('div', {}, group(Object.values(fields).map(([label, node]) => field(label, node))),
-    h('h3', {}, 'Linii factură'), lines, actions(app.button('Adaugă poziție', () => add()))) };
+    h('h3', {}, 'Linii factură'), h('p', {}, 'În gestiune, băuturile ambalate se numără la sticlă, doză sau PET, în bucăți.'), lines, actions(app.button('Adaugă poziție', () => add()))) };
 }
 
 export async function invoices(app, referenceId, forwardedFile) {
