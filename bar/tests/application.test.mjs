@@ -111,6 +111,10 @@ test('migrations, engines and verified Google access in an isolated database', a
   const opening = 'b0000000-0000-0000-0000-000000000001';
   await write('count.save', { id: opening, kind: 'opening', at: openDate + 'T09:00', lines: [{ stock_item_id: itemId, quantity: 75 }] });
   await write('count.post', { id: opening, day: openDate });
+  const withoutSales = (await query("select public.bar_read('forecast') as result")).rows[0].result.items[0];
+  assert.equal(withoutSales.quantity, 75);
+  assert.equal(withoutSales.order_in_days, null);
+  assert.equal(withoutSales.order_quantity, null);
   await db.exec(`
     reset role;
     insert into bar_private.sales_day_coverage(business_day,scope_key,import_id,approved_by)
