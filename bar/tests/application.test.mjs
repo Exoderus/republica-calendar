@@ -74,6 +74,22 @@ test('migrations, engines and verified Google access in an isolated database', a
   const detail = (await db.query("select public.bar_read('sales-report',$1) as result", [report])).rows[0].result;
   assert.equal(detail.rows[0].classification, 'unresolved');
   assert.equal(detail.days.length, 1);
+  const pdf = Buffer.from('%PDF-1.7\n% Isolated test document').toString('base64');
+  const draftInvoice = { supplier_name: 'Local test supplier', supplier_tax: '12345678', number: 'QA-1',
+    date: '2020-01-02', net: '9', tax: '1', gross: '10', file: pdf, lines: [
+      { description: 'Local test expense', quantity_document: '1', unit_document: 'pcs',
+        net_amount: '9', tax_amount: '1', recoverable_tax_amount: '1', line_kind: 'expense' },
+    ] };
+  const invoice = await write('invoice.save', draftInvoice);
+  assert.equal(await write('invoice.save', draftInvoice), invoice);
+  assert.equal(await write('invoice.validate', { id: invoice }), 1);
+  const verified = (await db.query("select public.bar_read('invoice',$1) as result", [invoice])).rows[0].result;
+  assert.equal(verified.status, 'validated');
+  assert.equal(verified.legal_name, draftInvoice.supplier_name);
+  const original = (await db.query("select public.bar_read('document',$1) as result", [verified.document_id])).rows[0].result;
+  assert.equal(original.body, pdf);
+  await assert.rejects(write('invoice.save', { ...draftInvoice, id: invoice }), { code: 'P0001' });
+  assert.equal((await query("select public.bar_read('invoice-ai') as result")).rows[0].result, true);
   await assert.rejects(write('sales.approve', { id: report }), { code: 'P0001' });
   await db.exec("reset role; update bar_private.members set active=false where email='ops@example.invalid'; set role authenticated;");
   await session(1);

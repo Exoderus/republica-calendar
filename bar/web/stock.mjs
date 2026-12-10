@@ -2,7 +2,7 @@ import { actions, check, choice, details, field, group, h, input, list, localDay
   money, numeric, optional, panel, status, table } from './ui.mjs';
 
 export async function catalog(app) {
-  const data = await app.read('catalog');
+  const [data, stock] = await Promise.all([app.read('catalog'), app.read('stock')]);
   const products = list(data.products);
   const versions = list(data.recipes);
   const specs = list(data.specifications);
@@ -22,21 +22,54 @@ export async function catalog(app) {
   }
   search.addEventListener('input', filter);
   filter();
-  return h('div', {}, panel('Produse comerciale', field('Caută în nomenclator', search), result),
-    panel('Specificații din rețetarul V3', table(['Specificație', 'Pagină', 'Componente', 'Nemaptate', 'De verificat'],
+  const stockNames = new Map();
+  for (const item of list(stock)) {
+    const key = item.name.trim().toLocaleLowerCase('ro');
+    stockNames.set(key, [...(stockNames.get(key) ?? []), item]);
+  }
+  const duplicates = [...stockNames.values()].filter(items => items.length > 1).flat();
+  const materials = panel('Denumiri de materii prime de verificat', table(['Denumire', 'Cod', 'Unitate', 'Denumire confirmată'],
+    duplicates.map(item => {
+      const proposed = input(item.name, 'text', { 'aria-label': 'Denumire pentru ' + item.sku });
+      return [item.name, item.sku, item.base_unit, app.financeAccess() ? actions(proposed, app.button('Salvează', async () => {
+        if (!proposed.value.trim()) throw Error('Completează denumirea confirmată.');
+        await app.write('catalog.stock.rename', { id: item.id, name: proposed.value, expected: item.name });
+        await app.refresh();
+        app.message('Denumirea a fost actualizată.');
+      })) : '—'];
+    }), 'Nu există denumiri duplicate în nomenclator.'));
+  return h('div', {}, panel('Produse comerciale', field('Caută în nomenclator', search), result), materials,
+    panel('Specificații din rețetarul V3', table(['Specificație', 'Pagină', 'Componente', 'Neasociate', 'De verificat'],
       specs.map(s => [app.button(s.source_name, () => app.go('spec', s.id)), s.source_page, s.components,
         s.unmapped_components, s.candidate_components + s.special_handling_components > 0 ? 'Verifică detaliile' : '—']))));
 }
 
 export async function specification(app, id) {
-  const spec = await app.read('spec', id);
+  const [spec, catalog, stock] = await Promise.all([app.read('spec', id), app.read('catalog'), app.read('stock')]);
   if (!spec) throw Error('Specificație inexistentă.');
+  const editable = spec.status === 'draft' && app.financeAccess();
+  const product = choice(list(catalog.products).filter(p => p.active).map(p => [p.id, p.name + ' · ' + p.sku]),
+    spec.product_id, 'Produs încă neasociat');
+  const states = [['unmapped','Neasociat'], ['candidate','Propus'], ['approved','Confirmat'], ['not_stocked','Fără gestiune']];
+  const items = materialChoices(stock);
+  const rows = list(spec.lines).map(l => {
+    const item = choice(items, l.stock_item_id, 'Alege materia primă');
+    const state = choice(states, l.mapping_state);
+    const note = input(l.review_note, 'text', { 'aria-label': 'Justificare pentru ' + l.ingredient_name });
+    return { render: [l.ingredient_name, l.quantity, l.unit, l.notes, ...(editable ? [item, state, note] : [
+      items.find(([key]) => key === l.stock_item_id)?.[1], states.find(([key]) => key === l.mapping_state)?.[1], l.review_note,
+    ])], read: () => ({ id: l.id, stock_item_id: optional(item), state: state.value, note: note.value }) };
+  });
   return panel(spec.source_name,
     h('p', {}, 'Rețetar V3 · pagina ' + spec.source_page + (spec.yield_quantity ? ' · randament ' + spec.yield_quantity + ' ' + spec.yield_unit : '')),
     spec.notes && h('p', {}, spec.notes),
-    table(['Ingredient', 'Cantitate', 'Unitate', 'Observații'],
-      list(spec.lines).map(l => [l.ingredient_name, l.quantity, l.unit, l.notes])),
-    actions(app.button('Înapoi la nomenclator', () => app.go('catalog'))));
+    editable && field('Produs comercial', product),
+    table(['Ingredient', 'Cantitate', 'Unitate', 'Sursă', 'Materie primă', 'Mapare', 'Justificare'], rows.map(r => r.render)),
+    actions(app.button('Înapoi la nomenclator', () => app.go('catalog')),
+      editable && app.button('Salvează maparea', async () => {
+        await app.write('catalog.spec.map', { id, product: product.value, lines: rows.map(r => r.read()) });
+        app.message('Maparea din rețetarul V3 a fost salvată.');
+      }, true)));
 }
 
 export async function recipe(app, id) {
@@ -96,7 +129,7 @@ export async function inventory(app) {
           thresholds, shortage(i) ? Math.max(0, target(i) - Number(i.quantity)) + ' ' + i.base_unit : '—'];
         if (app.financeAccess()) row.push(money(i.value_ron));
         return row;
-      }), 'Nicio materie primă corespunde filtrului.'));
+      }), 'Nicio materie primă nu corespunde filtrului.'));
   }
   search.addEventListener('input', refresh);
   low.addEventListener('change', refresh);

@@ -74,6 +74,10 @@ function signedOut(reason) {
     h('p', {}, reason ?? 'Intră cu contul Google autorizat pentru Republica | Bar.'),
     button(reason ? 'Folosește alt cont' : 'Continuă cu Google', async () => {
       if (reason) await signOut();
+      const response = await fetch(BAR_URL + '/auth/v1/settings', { headers: { apikey: BAR_KEY } });
+      if (!response.ok) throw Error('Serviciul de autentificare nu răspunde.');
+      const settings = await response.json();
+      if (!settings.external?.google) throw Error('Autentificarea Google nu este încă activată pentru Bar.');
       const { error } = await client.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: location.origin + location.pathname, queryParams: { prompt: 'select_account' } },
@@ -84,7 +88,13 @@ function signedOut(reason) {
 async function interpret(file) {
   const body = await file();
   const { data, error } = await client.functions.invoke('bar-invoice-ai', { body: { pdf: body } });
-  if (error || !data?.invoice) throw Error(data?.error ?? 'Interpretarea AI este indisponibilă. Poți continua cu introducerea manuală.');
+  if (error || !data?.invoice) {
+    let detail = data;
+    if (error?.context instanceof Response) {
+      detail = await error.context.json().catch(() => null);
+    }
+    throw Error(detail?.error ?? 'Interpretarea AI este indisponibilă. Poți continua cu introducerea manuală.');
+  }
   return data.invoice;
 }
 const app = { read, write, run, button, go, message, refresh: () => render(), interpret, financeAccess };
