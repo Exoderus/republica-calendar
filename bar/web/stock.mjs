@@ -130,7 +130,7 @@ export async function recipe(app, id) {
     actions(app.button('Publică versiunea', () => save(true), true)));
 }
 
-export async function inventory(app) {
+export async function inventory(app, countToReview) {
   const [data, counts] = await Promise.all([app.read('stock'), app.read('counts')]);
   const items = list(data);
   const search = input('', 'search', { placeholder: 'Denumire sau cod' });
@@ -152,30 +152,32 @@ export async function inventory(app) {
           thresholds, shortage(i) ? Math.max(0, target(i) - Number(i.quantity)) + ' ' + i.base_unit : '—'];
         if (app.financeAccess()) row.push(money(i.value_ron));
         return row;
-      }), 'Nicio materie primă nu corespunde filtrului.'));
+      }), items.some(i => i.active) ? 'Niciun articol nu corespunde filtrului.' : 'Stocul va apărea aici după confirmarea inventarului sau a unei facturi.'));
   }
   search.addEventListener('input', refresh);
   low.addEventListener('change', refresh);
   refresh();
   const lines = h('div');
   const countedDay = input(localDay(), 'date', { max: localDay() });
-  const countedTime = input(null, 'time');
-  const eligible = materialChoices(items.filter(i => i.quantity == null));
+  const countedTime = input(new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date()), 'time');
+  const eligible = items.filter(i => i.quantity == null).map(i => [i.id, i.name + ' · ' + stockUnitLabel(i.base_unit)]);
   const unitByItem = new Map(items.map(item => [item.id, item.base_unit]));
-  let countId = crypto.randomUUID();
+  const countId = crypto.randomUUID();
   function add() {
-    const material = choice(eligible, null, 'Selectează');
+    const material = choice(eligible, null, 'Alege articolul numărat');
     const amount = numeric('', { min: 0 });
     const value = numeric('', { min: 0 });
     const proof = input('');
-    const countLabel = h('span', {}, 'Cantitate măsurată');
+    const countLabel = h('span', {}, 'Cantitate numărată');
     material.addEventListener('change', () => {
       const unit = unitByItem.get(material.value);
-      countLabel.textContent = unit ? 'Cantitate măsurată (' + stockUnitLabel(unit) + ')' : 'Cantitate măsurată';
+      countLabel.textContent = unit ? 'Cantitate numărată (' + stockUnitLabel(unit) + ')' : 'Cantitate numărată';
       amount.step = unit === 'pcs' ? '1' : 'any';
     });
-    const row = group(field('Materie primă', material), field(countLabel, amount),
-      app.financeAccess() && [field('Valoare totală deschidere (lei)', value), field('Dovadă cost', proof)]);
+    const row = group(field('Articol din stoc', material), field(countLabel, amount),
+      app.financeAccess() && [field('Valoare de deschidere (lei, opțional)', value), field('Dovadă cost (opțional)', proof)]);
     row.append(app.button('Elimină', () => row.remove()));
     row.read = () => {
       if (!material.value || amount.value === '') throw Error('Completează materia primă și cantitatea fiecărei poziții.');
@@ -184,11 +186,12 @@ export async function inventory(app) {
     };
     lines.append(row);
   }
-  add();
+  if (eligible.length) add();
   const countDay = input(localDay(), 'date', { max: localDay() });
   const review = h('div');
   async function reviewCount(row) {
     const data = await app.read('count', row.id);
+    countDay.value = localDay(new Date(row.counted_at));
     review.replaceChildren(h('h3', {}, 'Poziții inventariate'),
       table(['Materie primă', 'Cantitate', 'Unitate'], list(data).map(l => [l.name, l.counted_quantity, l.base_unit])),
       row.status === 'draft' && app.financeAccess() && group(field('Zi de deschidere', countDay)),
@@ -198,20 +201,25 @@ export async function inventory(app) {
         app.message('Inventarul de deschidere a fost confirmat.');
       }, true)));
   }
+  const saved = list(counts).find(row => row.id === countToReview);
+  if (saved) await reviewCount(saved);
   return h('div', {}, panel('Stoc și aprovizionare', group(field('Caută materie primă', search), field('Doar sub prag sau la prag', low)), display),
     panel('Inventar de deschidere',
       table(['Data inventarului', 'Stare', 'Detalii'], list(counts).map(c => [
         new Date(c.counted_at).toLocaleString('ro-RO', { timeZone: 'Europe/Bucharest' }), status(c.status),
         app.button('Vezi pozițiile', () => reviewCount(c)),
       ])), review,
-      details('Înregistrează o numărătoare', group(field('Data', countedDay), field('Ora României', countedTime)), lines,
+      eligible.length === 0 ? h('p', {}, 'Nu mai sunt articole din catalog fără stoc de deschidere.') :
+      details('Înregistrează o numărătoare', h('p', {}, 'Alege fiecare articol și introdu cantitatea numărată fizic. Cantitățile intră în stoc la confirmarea inventarului.'), group(field('Data', countedDay), field('Ora României', countedTime)), lines,
         actions(app.button('Adaugă poziție', add), app.button('Salvează numărătoarea', async () => {
           if (!countedDay.value || !countedTime.value) throw Error('Completează data și ora inventarului.');
-          await app.write('count.save', { id: countId, kind: 'opening', at: countedDay.value + 'T' + countedTime.value,
-            lines: [...lines.children].map(row => row.read()) });
-          countId = crypto.randomUUID();
-          await app.refresh();
-          app.message('Numărătoarea este salvată pentru confirmare.');
+          const countLines = [...lines.children].map(row => row.read());
+          if (!countLines.length) throw Error('Adaugă cel puțin un articol numărat.');
+          if (new Set(countLines.map(line => line.stock_item_id)).size !== countLines.length) {
+            throw Error('Notează cantitatea totală a fiecărui articol pe o singură poziție.');
+          }
+          await app.write('count.save', { id: countId, kind: 'opening', at: countedDay.value + 'T' + countedTime.value, lines: countLines });
+          app.go('stock', countId);
         }, true)))));
 }
 function thresholdForm(app, item) {
