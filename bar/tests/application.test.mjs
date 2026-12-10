@@ -176,6 +176,47 @@ test('migrations, engines and verified Google access in an isolated database', a
   await assert.rejects(write('invoice.save', { ...draftInvoice, id: invoice }), { code: 'P0001' });
   assert.equal((await query("select public.bar_read('invoice-ai') as result")).rows[0].result, true);
   await assert.rejects(write('sales.approve', { id: report }), { code: 'P0001' });
+  const bottle = 'c0000000-0000-0000-0000-000000000022';
+  const product = 'c0000000-0000-0000-0000-000000000023';
+  await db.exec(`
+    reset role;
+    insert into bar_private.stock_items(id,sku,name,dimension,base_unit,active)
+      values ('${bottle}','QA-BOTTLE','Test bottle','count','pcs',false);
+    insert into bar_private.categories(id,code,name)
+      values('c0000000-0000-0000-0000-000000000024','qa_drinks','QA Drinks');
+    insert into bar_private.products(id,category_id,sku,name,kind,active)
+      values ('${product}','c0000000-0000-0000-0000-000000000024','QA-DIRECT','Test beverage','direct',false);
+    set role authenticated;
+  `);
+  const receiving = { ...draftInvoice, number: 'QA-RECEIVING', date: openDate, at: openDate + 'T09:00',
+    file: Buffer.from('%PDF-1.7\n% Test received merchandise').toString('base64'),
+    lines: [{ ...draftInvoice.lines[0], description: '24 test bottles', line_kind: 'stock',
+      quantity_document: '24', quantity_base: '24', stock_item_id: bottle }] };
+  await assert.rejects(write('invoice.receive', receiving), /Lipsește stocul inițial/);
+  const receipts = { ...receiving, zero_opening: true };
+  const entry = await write('invoice.receive', receipts);
+  assert.equal(entry.received, true);
+  assert.deepEqual(await write('invoice.receive', receipts), { invoice: entry.invoice, received: false });
+  const stockQty = async () => (await query("select public.bar_read('stock') as result")).rows[0].result
+    .find(item => item.id === bottle).quantity;
+  assert.equal(await stockQty(), 24);
+  const today = (await query("select (now() at time zone 'Europe/Bucharest')::date::text as day")).rows[0].day;
+  const todayPhoto = await write('sales.stage', { ...photo,
+    file: Buffer.from([255,216,255,1,6,255,217]).toString('base64'),
+    rows: [{ row_no: 1, business_day: today, product_id: product, external_product_code: 'QA-DIRECT', quantity: '3', gross_ron: '8' }],
+  });
+  const photoReport = (await db.query("select public.bar_read('sales-report',$1) as result", [todayPhoto])).rows[0].result;
+  assert.equal(photoReport.source_media, 'image/jpeg');
+  const posting = { id: todayPhoto, rows: [{ id: photoReport.rows[0].id, product_id: product, classification: 'commercial',
+    stock_effect: 'consume', consumption_day: today }],
+    days: [{ day: today, declared_zero: false, gross: '8' }],
+  };
+  await assert.rejects(write('sales.approve_post', posting), /Unmapped product/);
+  assert.equal(await stockQty(), 24);
+  posting.rows[0].stock_item_id = bottle;
+  assert.equal(await write('sales.approve_post', posting), 1);
+  assert.equal(await write('sales.approve_post', posting), 0);
+  assert.equal(await stockQty(), 21);
   await db.exec("reset role; update bar_private.members set active=false where email='ops@example.invalid'; set role authenticated;");
   await session(1);
   await assert.rejects(query("select public.bar_read('session')"), { code: '42501' });

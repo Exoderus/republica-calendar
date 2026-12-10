@@ -56,9 +56,11 @@ const classes = [
 const effects = [['review', 'De verificat'], ['consume', 'Consumă'], ['none', 'Fără consum']];
 
 export async function salesReport(app, id) {
-  const [report, data] = await Promise.all([app.read('sales-report', id), app.read('catalog')]);
+  const [report, data, materials] = await Promise.all([app.read('sales-report', id), app.read('catalog'), app.read('stock')]);
   if (!report) throw Error('Raport inexistent.');
   const editable = ['draft', 'review'].includes(report.status);
+  const fromPhoto = report.source_media === 'image/jpeg';
+  const bottles = list(materials).filter(item => item.active && item.base_unit === 'pcs').map(item => [item.id, item.name]);
   const source = h('div');
   const viewPhoto = app.button('Vezi fotografia din arhivă', async () => {
     const document = await app.read('document', report.document_id);
@@ -78,9 +80,19 @@ export async function salesReport(app, id) {
     const consumed = input(row.consumption_day, 'date', { 'aria-label': 'Zi consum pentru poziția ' + row.row_no });
     const vat = numeric(row.vat_ron, { 'aria-label': 'TVA pentru poziția ' + row.row_no });
     const alias = check();
+    const stockItem = choice(bottles, null, 'Folosește rețeta publicată');
+    stockItem.setAttribute('aria-label', 'O bucată din stoc pentru poziția ' + row.row_no);
+    function suggestSale() {
+      if (!fromPhoto || !bySku.get(product.value.trim()) || Number(row.quantity) <= 0 || Number(row.gross_ron) < 0 || kind.value !== 'unresolved') return;
+      kind.value = 'commercial';
+      effect.value = 'consume';
+      consumed.value = row.business_day;
+    }
+    product.addEventListener('change', suggestSale);
+    suggestSale();
     effect.addEventListener('change', () => { consumed.value = effect.value === 'consume' ? row.business_day : ''; });
     return { row, render: editable ? [
-      row.business_day, row.external_product_code, row.quantity, money(row.gross_ron), vat, product, kind, effect, consumed, reason, alias,
+      row.business_day, row.external_product_code, row.quantity, money(row.gross_ron), vat, product, kind, effect, consumed, reason, alias, stockItem,
     ] : [
       row.business_day, row.external_product_code, row.quantity, money(row.gross_ron), money(row.vat_ron),
       byId.get(row.product_id)?.name, classes.find(([key]) => key === row.classification)?.[1],
@@ -89,7 +101,7 @@ export async function salesReport(app, id) {
       const match = bySku.get(product.value.trim());
       if (product.value.trim() && !match) throw Error('Cod intern necunoscut la poziția ' + row.row_no + '.');
       return { id: row.id, product_id: match?.id ?? null, classification: kind.value, stock_effect: effect.value,
-        reason: reason.value, consumption_day: optional(consumed), vat_ron: optional(vat), save_alias: alias.checked };
+        reason: reason.value, consumption_day: optional(consumed), vat_ron: optional(vat), save_alias: alias.checked, stock_item_id: optional(stockItem) };
     } };
   });
   const days = list(report.days).map(day => {
@@ -119,7 +131,7 @@ export async function salesReport(app, id) {
     index = Math.max(0, Math.min(Math.ceil(posRows.length / 50) - 1, index + offset));
     pageLabel.textContent = 'Pagina ' + (index + 1) + ' din ' + Math.max(1, Math.ceil(posRows.length / 50));
     page.replaceChildren(table(['Zi','Cod POS','Cantitate','Brut','TVA','Produs','Clasă','Stoc','Zi consum','Motiv',
-      ...(editable ? ['Reține codul'] : [])], posRows.slice(index * 50, (index + 1) * 50).map(r => r.render)));
+      ...(editable ? ['Reține codul', '1 buc. din stoc (asociere nouă)'] : [])], posRows.slice(index * 50, (index + 1) * 50).map(r => r.render)));
   }
   showPage(0);
   const save = () => app.write('sales.review', { id, rows: posRows.map(r => r.read()), days: days.map(d => d.read()) });
@@ -140,13 +152,16 @@ export async function salesReport(app, id) {
       actions(app.button('Pagina precedentă', () => showPage(-1)), pageLabel, app.button('Pagina următoare', () => showPage(1))), page),
     panel('Controlul zilelor', table(['Zi','Vânzări zero','Control brut','Control TVA','Notă', ...(editable ? [] : ['Consum'])], days.map(d => d.render)),
       editable && actions(app.button('Salvează revizia', async () => { await save(); app.message('Revizia a fost salvată.'); }))),
-    editable && panel('Aprobă raportul', group(field('Am verificat încadrarea, stocul și totalurile', approval),
+    editable && panel('Descarcă vânzările din stoc', group(field(fromPhoto ? 'Raportul este de la închidere. Am verificat produsele, cantitățile și totalurile.' : 'Am verificat produsele, cantitățile și totalurile.', approval),
       field('Înlocuiește zilele aprobate anterior', replace), field('Motiv de înlocuire', reason)),
-      actions(app.button('Aprobă zilele', async () => {
+      actions(app.button('Confirmă vânzările și scade din stoc', async () => {
         if (!approval.checked) throw Error('Confirmă că ai verificat raportul.');
-        await save();
-        await app.write('sales.approve', { id, replace: replace.checked, reason: reason.value });
+        const dayRows = days.map(d => d.read());
+        if (fromPhoto) for (const day of dayRows) {
+          if (day.gross == null && !day.note.trim()) day.note = 'Pozițiile au fost confirmate din fotografia de închidere.';
+        }
+        await app.write('sales.approve_post', { id, rows: posRows.map(r => r.read()), days: dayRows, replace: replace.checked, reason: reason.value });
         await app.refresh();
-        app.message('Raportul este aprobat. Consumul se înregistrează pe fiecare zi.');
+        app.message('Vânzările au fost înregistrate și scăzute din stoc.');
       }, true))));
 }

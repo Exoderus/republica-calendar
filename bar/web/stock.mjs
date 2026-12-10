@@ -225,12 +225,12 @@ function thresholdForm(app, item) {
     }))];
 }
 
-export async function receiving(app) {
+export async function receiving(app, invoiceId) {
   const invoices = list(await app.read('receipt-list'));
-  const selected = choice(invoices.map(i => [i.id, i.legal_name + ' · ' + i.invoice_number]), null, 'Selectează factura validată');
+  const selected = choice(invoices.map(i => [i.id, i.legal_name + ' · ' + i.invoice_number]), invoiceId, 'Selectează factura validată');
   const body = h('div');
   let loadId = 0;
-  selected.addEventListener('change', () => app.run(async () => {
+  const updateReceipt = () => app.run(async () => {
     const id = selected.value;
     const generation = ++loadId;
     body.replaceChildren();
@@ -244,7 +244,9 @@ export async function receiving(app) {
     body.replaceChildren(table(['Poziție', 'De recepționat', 'Primit acum'], fields.map(l => [
       l.description, l.pending + ' ' + stockUnitLabel(l.base_unit), l.qty,
     ]), 'Factura nu mai are cantități de recepționat.'), rows.length && group(field('Data', day), field('Ora României', time)),
-    rows.length && actions(app.button('Înregistrează recepția', async () => {
+    rows.length && actions(app.button('Preia cantitățile rămase', () => {
+      for (const line of fields) line.qty.value = line.pending;
+    }), app.button('Înregistrează recepția', async () => {
       if (!day.value || !time.value) throw Error('Completează data și ora recepției.');
       if (fields.some(line => !line.qty.checkValidity())) throw Error('Verifică unitățile și cantitățile primite. Bucățile se introduc ca număr întreg.');
       await app.write('receipt.post', { id: receiptId, invoice: id, at: day.value + 'T' + time.value,
@@ -252,6 +254,8 @@ export async function receiving(app) {
       await app.refresh();
       app.message('Recepția a fost înregistrată în gestiune.');
     }, true)));
-  }));
+  });
+  selected.addEventListener('change', updateReceipt);
+  if (selected.value) await updateReceipt();
   return panel('Recepție pe baza unei facturi validate', field('Factură', selected), body);
 }

@@ -173,7 +173,7 @@ export function photoImport(app, catalog) {
     h('details', {}, h('summary', {}, 'Textul citit automat'), field('Text', recognized)),
     field('Am confruntat cantitățile și sumele cu fotografia', verified), actions(app.button('Salvează pentru revizie', save, true)));
   return panel('Fotografie raport de vânzări',
-    h('p', {}, 'Fotografiază raportul pe produse după închiderea casei, cu denumirile, cantitățile și valorile brute. Poți salva raportul în aceeași seară și îl poți aproba începând de a doua zi.'),
+    h('p', {}, 'Fotografiază raportul pe produse după închiderea casei, cu denumirile, cantitățile și valorile brute. Poți confirma poza în aceeași seară sau poți încărca mai târziu câte o poză pentru fiecare zi.'),
     group(field('Fotografie', file), field('Zi de vânzări', day), field('Sistem POS', provider)),
     actions(scan, manual, app.button('Încarcă o factură', () => app.go('invoices'))),
     invoiceSwitch, picture, editor);

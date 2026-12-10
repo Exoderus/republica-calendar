@@ -1,5 +1,5 @@
 import { invoicePieceCount, stockUnitLabel } from './invoice-units.mjs';
-import { actions, choice, details, field, group, h, input, list, materialChoices,
+import { actions, check, choice, details, field, group, h, input, list, localDay,
   money, numeric, optional, panel, status, table, upload } from './ui.mjs';
 
 const lineKinds = [['unclassified','De încadrat'], ['stock','Stoc'], ['expense','Cheltuială'],
@@ -12,7 +12,7 @@ function invoiceMedia(file) {
 }
 
 function editor(app, items, existing) {
-  const materials = materialChoices(items);
+  const materials = list(items).map(i => [i.id, i.name + ' · ' + stockUnitLabel(i.base_unit)]);
   const unitByItem = new Map(list(items).map(item => [item.id, item.base_unit]));
   const fields = {
     supplier_name: ['Furnizor', input(existing?.legal_name)], supplier_tax: ['CUI furnizor', input(existing?.tax_id_normalized)],
@@ -50,6 +50,7 @@ function editor(app, items, existing) {
     let lastSuggested;
     function suggest() {
       const unit = unitByItem.get(material.value);
+      if (material.value && kind.value === 'unclassified') kind.value = 'stock';
       const usesStock = ['stock', 'stock_return'].includes(kind.value);
       const count = ['deposit','expense','discount'].includes(kind.value) ? null :
         invoicePieceCount(documentQuantity.value, documentUnit.value, description.value);
@@ -101,6 +102,22 @@ function editor(app, items, existing) {
     h('h3', {}, 'Linii factură'), h('p', {}, 'În gestiune, băuturile ambalate se numără la sticlă, doză sau PET, în bucăți.'), lines, actions(app.button('Adaugă poziție', () => add()))) };
 }
 
+function deliveryConfirmation(app, getInvoice, after) {
+  const day = input(localDay(), 'date', { max: localDay() });
+  const hour = input(new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Europe/Bucharest', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(new Date()), 'time');
+  const zero = check();
+  return details('Recepționează marfa integral', group(field('Data primirii', day), field('Ora primirii', hour)),
+    field('Confirm că articolele fără inventar de deschidere aveau stoc zero înainte de primire', zero),
+    actions(app.button('Confirmă factura și intrarea în stoc', async () => {
+      if (!day.value || !hour.value) throw Error('Completează data și ora primirii.');
+      const invoice = await getInvoice();
+      const result = await app.write('invoice.receive', { ...invoice, at: day.value + 'T' + hour.value, zero_opening: zero.checked });
+      await after(result);
+    }, true)));
+}
+
 export async function invoices(app, referenceId, forwardedFile) {
   const [data, items] = await Promise.all([app.read('invoices'), app.read('stock')]);
   const file = input(null, 'file', { accept: '.pdf,.jpg,.jpeg,application/pdf,image/jpeg' });
@@ -121,16 +138,20 @@ export async function invoices(app, referenceId, forwardedFile) {
     draft.fill(values);
   }
   if (referenceId && reference.value) await fillReference();
+  async function getInvoice() {
+    const values = draft.read();
+    const current = selected;
+    values.media_type = invoiceMedia(current);
+    values.file = await upload(current);
+    return values;
+  }
   const form = details('Datele și pozițiile facturii', draft.view,
     actions(app.button('Salvează ciorna și originalul', async () => {
-      const values = draft.read();
-      const current = selected;
-      values.media_type = invoiceMedia(current);
-      values.file = await upload(current);
-      app.go('invoice', await app.write('invoice.save', values));
-    }, true)));
+      app.go('invoice', await app.write('invoice.save', await getInvoice()));
+    })),
+    deliveryConfirmation(app, getInvoice, ({ invoice }) => app.go('invoice', invoice)));
   form.open = Boolean(referenceId);
-  const uploadTitle = panel('Încarcă o factură PDF sau JPG',
+  const uploadTitle = panel('Intrare în stoc din factură',
     field('Fișier original (max. 3 MiB)', file), fileName,
     actions(app.button('Extrage cu AI', async () => {
       const current = selected;
@@ -175,7 +196,12 @@ export async function invoice(app, id) {
     h('p', {}, status(data.status) + ' · ' + money(data.gross_total)),
     table(['Poziție','Cantitate','Unitate','Net','TVA','Încadrare'], list(data.lines).map(l =>
       [l.description,l.quantity_document,l.unit_document,money(l.net_amount),money(l.tax_amount),
-        lineKinds.find(([kind]) => kind === l.line_kind)?.[1]])), actions(back, original));
+        lineKinds.find(([kind]) => kind === l.line_kind)?.[1]])), actions(back, original,
+        app.button('Vezi cantitățile rămase de primit', () => app.go('receipts', id))),
+    data.status === 'validated' && deliveryConfirmation(app, () => ({ id }), async result => {
+      await app.refresh();
+      app.message(result.received ? 'Marfa a intrat în stoc.' : 'Factura nu mai are marfă de recepționat.');
+    }));
   const draft = editor(app, items, data);
   async function save(validate) {
     await app.write('invoice.save', draft.read());
@@ -186,7 +212,11 @@ export async function invoice(app, id) {
     app.message(validate ? 'Factura este validată și disponibilă pentru recepție.' : 'Ciorna a fost salvată.');
   }
   return panel(data.legal_name + ' · ' + data.invoice_number, actions(back, original), draft.view,
-    actions(app.button('Salvează ciorna', () => save(false)), app.button('Verifică totalurile și validează', () => save(true), true)));
+    actions(app.button('Salvează ciorna', () => save(false)), app.button('Validează pentru recepție parțială', () => save(true))),
+    deliveryConfirmation(app, draft.read, async result => {
+      await app.refresh();
+      app.message(result.received ? 'Marfa a intrat în stoc.' : 'Factura nu are poziții de stoc rămase.');
+    }));
 }
 export async function evidence(app, id) {
   const data = await app.read('evidence', id);
