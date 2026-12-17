@@ -763,13 +763,13 @@ function dossierHtml(e) {
   h += `<div class="sec"><h4>Sarcini <small>${done} din ${tasks.length} gata</small></h4>`;
   h += tasks.map(t => taskHtml(t, false)).join('') || '<div class="hint">Nicio sarcină încă. Bifează necesarul logistic (Editează) sau adaugă una de mână.</div>';
   h += `<div id="taskAddBox"></div><button class="mini" id="taskAddBtn">+ Sarcină</button></div>`;
-  if (mods.includes('tehnic') || rider.length) {
+  if ((mods.includes('tehnic')&&customTech(e)) || rider.length) {
     const act = rider.filter(r => r.stare !== 'Anulat');
     const cost = act.reduce((a, r) => a + (Number(r.cost) || 0), 0), pret = act.reduce((a, r) => a + (Number(r.pret) || 0), 0);
     h += `<div class="sec"><h4>Rider tehnic <small>${act.length === 1 ? "1 echipament" : act.length + " echipamente"}</small></h4>`;
     h += rider.map(r => `<div class="rid ${r.stare === 'Anulat' ? 'cancel' : ''}" data-rid="${esc(r.id)}"><div class="top"><b>${esc(shown(r.echipament))}${r.cantitate ? ' × ' + esc(r.cantitate) : ''}</b><span class="badge b-Confirmat">${esc(r.stare)}</span></div>
       <div class="sub">${esc(r.sursa)}${r.partener ? ' · ' + esc(shown(r.partener)) : ''}${S.data.user.finance?' · cost '+lei(r.cost)+' · preț '+lei(r.pret)+' · marjă '+lei((Number(r.pret)||0)-(Number(r.cost)||0)):''}</div></div>`).join('');
-    h += `<div id="riderBox"></div><button class="mini" id="riderAddBtn">+ Echipament</button>`;
+    h += `<div id="riderBox"></div>${customTech(e)?'<button class="mini" id="riderAddBtn">+ Echipament</button>':''}`;
     if (act.length && S.data.user.finance) h += `<div class="tot" style="margin-top:8px"><div>Cost la noi</div><div>${lei(cost)}</div><div>Preț Organizator</div><div>${lei(pret)}</div><div class="sum">Marjă rider</div><div class="sum ${pret - cost < 0 ? 'neg' : ''}">${lei(pret - cost)}</div></div>`;
     h += `</div>`;
   }
@@ -927,7 +927,7 @@ function openForm(e, prefill) {
     <label for="f_participanti">Număr persoane estimate</label><input id="f_participanti" type="number" min="0" step="1" value="${f('participanti')}" placeholder="Necunoscut"><div class="hint">Estimare pentru pregătirea și personalul barului; actualizează când ai informații noi.</div>
     <div class="box">
       <div class="boxh">Orar tehnic, montaj și demontaj</div>
-      <label for="f_technicalMode">Necesar tehnic</label><select id="f_technicalMode" ${e&&!S.data.user.manager&&e.responsabil!==S.data.user.name?'disabled':''}>${technicalModeOptions(technicalMode(v)||(isNew||isHold(v)?'fara_tehnic':''))}</select><div class="hint">Dacă nu necesită tehnic, nu se generează sarcini de rider, echipamente sau probă de sunet. Siguranța, accesul și montajul rămân separate.</div>
+      <label for="f_technicalMode">Necesar tehnic</label><select id="f_technicalMode" ${e&&!S.data.user.manager&&e.responsabil!==S.data.user.name?'disabled':''}>${technicalModeOptions(technicalMode(v)||(isNew||isHold(v)?'fara_tehnic':''))}</select><div class="hint">Basic: pregătește kitul omul de tură. Echipamente solicitate: rider și suport tehnic. Echipament propriu: coordonarea accesului și montajului. Siguranța rămâne obligatorie.</div>
       <div class="row2">
         <div><label>Vin la montaj de la</label><input id="f_montaj" type="time" value="${f('montaj')}"></div>
         <div><label>Montaj din ziua (dacă e mai devreme)</label><input id="f_montajData" type="date" value="${f('montajData')}"></div>

@@ -128,8 +128,19 @@ function migrateOperationsV2() {
 }
 function taskOpen_(t) {return !['Gata','Anulată','Nu se aplică'].includes(t.stare);}
 function splitIds_(s) {return String(s||'').split(',').map(x=>x.trim()).filter(Boolean);}
-const TECH_MODES=['fara_tehnic','tehnic_organizator','tehnic_republica'];
+const TECH_MODES=['fara_tehnic','tehnic_basic','tehnic_republica','tehnic_organizator'];
 const TECH_EXEMPT_REASON='Automat: evenimentul nu necesită tehnic.';
+const TECH_MODE_REASON='Automat: necesarul tehnic selectat nu include această sarcină.';
+const TECH_BASIC_CODE='TECH_BASIC',TECH_OWN_CODE='TECH_OWN_COORD';
+function technicalTemplates_(templates){
+ const virtual=[
+  {cod:TECH_BASIC_CODE,modul:'tehnic',sarcina:'Pregătește kitul tehnic basic Republica înainte de eveniment',responsabil:DE_TURA,zile:0,critica:true,scope:'eveniment',dependsOn:'',prioritate:'Critică',anchor:'eveniment'},
+  {cod:TECH_OWN_CODE,modul:'tehnic',sarcina:'Coordonează accesul, montajul și demontajul echipamentului organizatorului',responsabil:'@responsabil',zile:1,critica:true,scope:'eveniment',dependsOn:'',prioritate:'Critică',anchor:'eveniment'}
+ ];return templates.concat(virtual.filter(t=>!templates.some(x=>x.cod===t.cod)));
+}
+function autoTechExempt_(t){return [TECH_EXEMPT_REASON,TECH_MODE_REASON].includes(t.motiv);}
+function customTech_(e){return !technicalMode_(e)||technicalMode_(e)==='tehnic_republica';}
+function technicalReason_(e){return technicalMode_(e)==='fara_tehnic'?TECH_EXEMPT_REASON:TECH_MODE_REASON;}
 function technicalMode_(e){return String(e?.module||'').split(',').map(x=>x.trim()).find(x=>TECH_MODES.includes(x))||'';}
 function withTechnicalMode_(module,mode){return [...String(module||'').split(',').map(x=>x.trim()).filter(x=>x&&!TECH_MODES.includes(x)),...(mode?[mode]:[])].join(',');}
 function stageTechTask_(t){
@@ -137,11 +148,16 @@ function stageTechTask_(t){
  if(/siguranta|securitate|evacuare|acces public|capacitate|incendiu/.test(title))return false;
  return ['echipament','tehnician'].includes(m)||m==='tehnic'&&/rider|echipament|proba.*sunet|sunet.*proba|soundcheck|tehnicien|tehnician|test.*(?:sunet|lumini)|sonorizare|lumini/.test(title);
 }
-function techApplicable_(e,t){return technicalMode_(e)!=='fara_tehnic'||!stageTechTask_(t);}
+function techApplicable_(e,t){
+ const mode=technicalMode_(e),code=t.cod||t.sablon;
+ if(code===TECH_BASIC_CODE)return mode==='tehnic_basic';
+ if(code===TECH_OWN_CODE)return mode==='tehnic_organizator';
+ return customTech_(e)||!stageTechTask_(t);
+}
 function requiredTasks_(ev,all,templates) {
   const relevant=all.filter(t=>t.eventId===ev.id || (ev.productionId && t.productionId===ev.productionId));
-  const req=templates.filter(t=>t.critica && modsOf_(ev).includes(t.modul)&&techApplicable_(ev,t));
-  return req.map(tp=>relevant.find(t=>t.sablon===tp.cod && t.stare!=='Anulată') || {id:'',sarcina:tp.sarcina,stare:'De făcut',sablon:tp.cod,termen:'',critica:'DA'}).concat(relevant.filter(t=>t.critica==='DA' && !t.sablon && t.motiv!==TECH_EXEMPT_REASON));
+  const req=technicalTemplates_(templates).filter(t=>t.critica && modsOf_(ev).includes(t.modul)&&techApplicable_(ev,t));
+  return req.map(tp=>relevant.find(t=>t.sablon===tp.cod && t.stare!=='Anulată'&&(![TECH_BASIC_CODE,TECH_OWN_CODE].includes(tp.cod)||t.eventId===ev.id)) || {id:'',sarcina:tp.sarcina,stare:'De făcut',sablon:tp.cod,termen:'',critica:'DA'}).concat(relevant.filter(t=>t.critica==='DA' && !t.sablon && !autoTechExempt_(t)));
 }
 function dependencyBlockers_(task,all) {
   return splitIds_(task.dependsOn).filter(id=>!all.some(t=>t.id===id && ['Gata','Nu se aplică'].includes(t.stare)));
@@ -159,7 +175,7 @@ function taskDeadline_(tp,ev) {
 }
 /** Existing completed tasks and manual overrides remain intact. Shared template tasks are generated once per production. */
 function syncOperationsTasks_(pairs) {
-  const templates=readTemplates_(), all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM), events=readAll_(false);
+  const templates=technicalTemplates_(readTemplates_()), all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM), events=readAll_(false);
   const changed=new Map(),created=[],now=stamp_(),user=currentUser_();
   const live=e=>e.arhivat!=='DA' && e.status!==STATUS_ANULAT;
   const mark=t=>{t.modificatDe=user;t.modificatLa=now;changed.set(t.id,t);};
@@ -183,9 +199,9 @@ function syncOperationsTasks_(pairs) {
         all.push(nt);created.push(nt);return;
       }
       if(!t)return;
-      const noTech=active&&!want&&stageTechTask_(tp)&&(shared?group.length===0&&technicalMode_(ev)==='fara_tehnic':technicalMode_(ev)==='fara_tehnic');
-      if(want&&(t.stare===T_CANCEL||t.stare==='Nu se aplică'&&t.motiv===TECH_EXEMPT_REASON)){t.stare=T_OPEN;if(t.motiv===TECH_EXEMPT_REASON)t.motiv='';mark(t);}
-      if(noTech&&taskOpen_(t)){t.stare='Nu se aplică';t.motiv=TECH_EXEMPT_REASON;mark(t);}
+      const noTech=active&&!want&&!techApplicable_(ev,tp)&&(!shared||group.length===0);
+      if(want&&(t.stare===T_CANCEL||t.stare==='Nu se aplică'&&autoTechExempt_(t))){t.stare=T_OPEN;if(autoTechExempt_(t))t.motiv='';mark(t);}
+      if(noTech&&taskOpen_(t)){t.stare='Nu se aplică';t.motiv=technicalReason_(ev);mark(t);}
       else if(!want&&taskOpen_(t)){t.stare=T_CANCEL;mark(t);}
       if(want&&shared&&t.eventId!==anchor.id){t.eventId=anchor.id;mark(t);}
       if(want&&taskOpen_(t)){
@@ -196,8 +212,8 @@ function syncOperationsTasks_(pairs) {
     });
     // Exempt only the standard tasks generated by contract analysis, not manually entered obligations.
     mine.filter(t=>!t.sablon&&stageTechTask_(t)&&CONTRACT_OPERATIONS.some(o=>['rider','equipment','soundcheck'].includes(o.key)&&contractOpNorm_(o.title)===contractOpNorm_(t.sarcina))&&String(t.note||'').startsWith('Generată automat după analiza contractului.')).forEach(t=>{
-      if(active&&technicalMode_(ev)==='fara_tehnic'&&taskOpen_(t)){t.stare='Nu se aplică';t.motiv=TECH_EXEMPT_REASON;mark(t);}
-      else if(active&&technicalMode_(ev)!=='fara_tehnic'&&t.stare==='Nu se aplică'&&t.motiv===TECH_EXEMPT_REASON){t.stare=T_OPEN;t.motiv='';mark(t);}
+      if(active&&!techApplicable_(ev,t)&&taskOpen_(t)){t.stare='Nu se aplică';t.motiv=technicalReason_(ev);mark(t);}
+      else if(active&&techApplicable_(ev,t)&&t.stare==='Nu se aplică'&&autoTechExempt_(t)){t.stare=T_OPEN;t.motiv='';mark(t);}
     });
     if(!active)mine.filter(t=>!t.sablon&&taskOpen_(t)).forEach(t=>{t.stare=T_CANCEL;mark(t);});
     // Resolve template dependencies to stable task IDs after generation; missing codes stay blocking.
@@ -1147,7 +1163,7 @@ function contractTasksCreate_(eventId,docId,expectedModified,items,reviewId){
    if(!proposal||proposal.informational||proposal.topic&&contractDutyInformational_(proposal)||selected.has(item.key))return {error:'Sarcină recomandată invalidă sau duplicată.'};
    selected.add(item.key);
    const topic=CONTRACT_OPERATIONS.find(x=>x.key===(proposal.topic||proposal.key));
-   if(technicalMode_(e)==='fara_tehnic'&&['rider','equipment','soundcheck'].includes(topic?.key))return {error:'Selectează necesarul tehnic înainte de a genera această sarcină.'};
+   if(!customTech_(e)&&['rider','equipment','soundcheck'].includes(topic?.key))return {error:'Selectează necesarul tehnic înainte de a genera această sarcină.'};
    const taskTitle=proposal.party==='locatar'&&!/^(verifică|rezervă \d+ locuri pentru Republica)/i.test(proposal.title)?'Verifică îndeplinirea obligației organizatorului: '+proposal.title:proposal.title;
    const live=all.find(t=>t.stare!==T_CANCEL&&(t.eventId===e.id||e.productionId&&t.productionId===e.productionId)&&(t.id===proposal.existing?.id||(contractOpNorm_(t.sarcina)===contractOpNorm_(proposal.title)||contractOpNorm_(t.sarcina)===contractOpNorm_(taskTitle))||!proposal.topic&&topic.match.test(contractOpNorm_(t.sarcina))));
    const evidence=review?contractOperationalText_(proposal.party?contractDutyNote_(proposal,{party:proposal.party}).evidence:proposal.evidence,350):'';
@@ -1202,6 +1218,7 @@ function contractAutoTemplate_(tp,e,mods){
  return true;
 }
 function contractAutoTaskPlan_(target,events,templates,modules,lists,all,data,today,docId=''){
+ templates=technicalTemplates_(templates);
  const result={created:[],updated:[],existing:[],warnings:[],events:[],resolved:[],pending:[],urgentCount:0,urgentIds:[]};
  if(!contractAutoEligible_(target,today)){result.warnings.push('Automatizarea se aplică numai evenimentelor confirmate, de astăzi înainte.');return result;}
  const group=events.filter(e=>contractAutoEligible_(e,today)&&(e.id===target.id||target.productionId&&e.productionId===target.productionId||e.id===(target.sharedContractId||target.id)||e.sharedContractId===(target.sharedContractId||target.id))).sort((a,b)=>(a.data+(a.start||'')).localeCompare(b.data+(b.start||'')));
@@ -1269,7 +1286,7 @@ function contractAutoTaskPlan_(target,events,templates,modules,lists,all,data,to
  const moduleApplicable=o=>mods.includes(o.module)||o.key==='bar'&&mods.includes('cinema')||o.key==='tickets'&&e.vizibil==='Public'||o.key==='access'&&mods.includes('personal');
  for(const p of plan){
   const o=CONTRACT_OPERATIONS.find(x=>x.key===(p.topic||p.key));
-  if(o&&technicalMode_(e)==='fara_tehnic'&&['rider','equipment','soundcheck'].includes(o.key)){if(p.topic||['explicit','partial'].includes(p.status)){result.pending.push(p);warning('Contractul indică posibile cerințe tehnice. Verifică și schimbă necesarul tehnic înainte de generare.');}continue;}
+  if(o&&!customTech_(e)&&['rider','equipment','soundcheck'].includes(o.key)){if(p.topic||['explicit','partial'].includes(p.status)){result.pending.push(p);warning('Contractul indică posibile cerințe tehnice. Verifică și schimbă necesarul tehnic înainte de generare.');}continue;}
   if(!o||!moduleApplicable(o)&&!p.topic){if(p.topic||['explicit','partial'].includes(p.status))result.pending.push(p);continue;}
   if(!p.topic&&p.key==='protocol'&&p.status==='missing')continue;
   if(!p.topic&&p.status==='unclear'){result.pending.push(p);continue;}

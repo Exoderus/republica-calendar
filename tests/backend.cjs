@@ -784,7 +784,7 @@ test('no technical requirements omit only relevant automatic tasks, preserve saf
  assert.equal(ev("fixtureTasks.map(t=>t.sablon).join(',')"),'S');
  assert.equal(ev("dependencyBlockers_(fixtureTasks[0],fixtureTasks).length"),0);
  assert.equal(ev("requiredTasks_(fixtureEvents[0],fixtureTasks,fixtureTemplates).length"),1);
- ev("var oldNoTech=fixtureEvents[0];fixtureEvents=[{...oldNoTech,module:'tehnic,personal,tehnic_organizator'}];syncOperationsTasks_([{ev:fixtureEvents[0],prev:oldNoTech}])");
+ ev("var oldNoTech=fixtureEvents[0];fixtureEvents=[{...oldNoTech,module:'tehnic,personal,tehnic_republica'}];syncOperationsTasks_([{ev:fixtureEvents[0],prev:oldNoTech}])");
  assert.equal(ev("fixtureTasks.length"),3);
  assert.equal(ev("dependencyBlockers_(fixtureTasks.find(t=>t.sablon==='S'),fixtureTasks).length"),1);
  ev("var prevTech=fixtureEvents[0];fixtureEvents=[oldNoTech];syncOperationsTasks_([{ev:oldNoTech,prev:prevTech}])");
@@ -793,6 +793,20 @@ test('no technical requirements omit only relevant automatic tasks, preserve saf
  assert.equal(ev("techApplicable_(oldNoTech,{modul:'cinema',sarcina:'Test proiecție film'})"),true);
  ev("fixtureEvents=[prevTech];syncOperationsTasks_([{ev:prevTech,prev:oldNoTech}])");
  assert.equal(ev("fixtureTasks.filter(t=>t.stare==='De făcut').length"),3);
+ // The basic kit is per event, only the shift person is assigned; no rider is opened.
+ ev("var basic={...prevTech,module:'tehnic,personal,tehnic_basic'};fixtureEvents=[basic];syncOperationsTasks_([{ev:basic,prev:prevTech}]);syncOperationsTasks_([{ev:basic,prev:basic}])");
+ assert.equal(ev("fixtureTasks.filter(t=>t.stare==='De făcut').map(t=>t.sablon).sort().join(',')"),'S,TECH_BASIC');
+ assert.equal(ev("fixtureTasks.find(t=>t.sablon==='TECH_BASIC').responsabil"),'Omul de tură');
+ assert.equal(ev("fixtureTasks.filter(t=>t.sablon==='TECH_BASIC').length"),1);
+ assert.equal(ev("requiredTasks_(basic,fixtureTasks,fixtureTemplates).length"),2);
+ ev("var own={...basic,module:'tehnic,personal,tehnic_organizator'};fixtureEvents=[own];syncOperationsTasks_([{ev:own,prev:basic}])");
+ assert.equal(ev("fixtureTasks.filter(t=>t.stare==='De făcut').map(t=>t.sablon).sort().join(',')"),'S,TECH_OWN_COORD');
+ assert.equal(ev("fixtureTasks.find(t=>t.sablon==='TECH_OWN_COORD').responsabil"),'Ioana');
+ ev("fixtureEvents=[basic];syncOperationsTasks_([{ev:basic,prev:own}])");
+ assert.equal(ev("fixtureTasks.find(t=>t.sablon==='TECH_BASIC').stare"),'De făcut');
+ assert.equal(ev("fixtureTasks.find(t=>t.sablon==='TECH_OWN_COORD').stare"),'Nu se aplică');
+ ev("fixtureEvents=[oldNoTech];syncOperationsTasks_([{ev:oldNoTech,prev:basic}])");
+ assert.equal(ev("fixtureTasks.filter(t=>t.stare==='De făcut').map(t=>t.sablon).join(',')"),'S');
  ev("fixtureTasks=oldTasksTech;fixtureEvents=oldEventsTech;fixtureTemplates=oldTplTech;readAll_=oldReadTech;readTable_=oldTableTech;readTemplates_=oldTemplatesTech;writeTableRow_=oldWriteTech;appendTableRows_=oldAppendTech");
 });
 console.log(checks.length+' backend checks passed');
