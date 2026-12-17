@@ -949,7 +949,7 @@ function openForm(e, prefill) {
       <label>Contact tehnic organizator (nume, telefon)</label><input id="f_contactTehnic" value="${f('contactTehnic')}" placeholder="omul lor de sunet / lumini">
     </div>
     <div id="optBox"><label>Rezervare temporară valabilă până la</label><input id="f_optiunePana" type="date" value="${f('optiunePana')}"><div class="hint">Minim ${ZILE_OPTIUNE} zile. Nu se anulează singură: cu 3 zile înainte de termen responsabilul primește mail să confirme cu clientul, și tot așa zilnic până se decide.</div></div>
-    <label>Producție (opțional)</label><select id="f_productionId">${productionOptions(v.productionId)}</select><label>Responsabil</label><select id="f_responsabil">${opts(L.responsabili, v.responsabil, '—')}</select>
+    <input type="hidden" id="f_productionId" value="${f('productionId')}"><label>Responsabil</label><select id="f_responsabil">${opts(L.responsabili, v.responsabil, '—')}</select>
     <div class="row2">
       <div><label>Client / organizator</label><input id="f_client" value="${f('client')}" placeholder="firma sau persoana"></div>
       <div><label>Persoană de contact</label><input id="f_contact" value="${f('contact')}" placeholder="nume, telefon, email"></div>

@@ -8,6 +8,17 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.goto('http://127.0.0.1:8765');await page.locator('h1').filter({hasText:'Panou de comandă'}).waitFor();
  console.log('dashboard',await page.locator('.ops-card').count());await page.screenshot({path:'/tmp/republica-dashboard.png',fullPage:true});
 
+ // Production selection is no longer visible in either event form; existing groups survive.
+ await page.evaluate(()=>openForm(null));
+ assert.equal(await page.locator('#qProduction').getAttribute('type'),'hidden');
+ await page.locator('#qFull').click();
+ assert.equal(await page.locator('#f_productionId').getAttribute('type'),'hidden');
+ assert.equal(await page.locator('#f_productionId').inputValue(),'');
+ assert(await page.evaluate(()=>[...$('f_sharedContractId').options].filter(o=>o.value).every(o=>{const x=S.data.events.find(e=>e.id===o.value);return x&&x.data>=S.data.now&&!isFilmEvent(x);})));
+ await page.evaluate(()=>{closeSheet();openForm(S.data.events.find(e=>e.id==='DE1'));});
+ assert.equal(await page.locator('#f_productionId').inputValue(),'DP1');
+ assert.equal(await page.evaluate(()=>readForm(S.data.events.find(e=>e.id==='DE1')).productionId),'DP1');
+ await page.evaluate(()=>closeSheet());
  // New staffing module is isolated: editing/cancelling a bar allocation cannot change the event list.
  const beforeBar=await page.evaluate(()=>JSON.stringify(S.data.events));
  await page.locator('[data-view="ture"]').click();

@@ -12,6 +12,24 @@ const e=s=>vm.runInContext(s,ctx);
  assert(!e("isFilmEvent({tip:'Concert',spatiu:'Sala mare'})"));
  assert(!e("isFilmEvent({tip:'Proiecție film',_montaj:'2026-12-03'})"));
 
+ // Contract parent selection excludes films and historical/invalid candidates,
+ // but never clears the already associated contract on edit.
+ e(`var parentRows=[
+ {id:'past',tip:'Concert',data:'2026-12-01',start:'19:00',status:'Confirmat'},
+ {id:'film',tip:'Proiecție film',data:'2026-12-03',start:'18:00',status:'Confirmat'},
+ {id:'today',tip:'Concert',data:'2026-12-02',start:'18:00',status:'Confirmat'},
+ {id:'future',tip:'Concert',data:'2026-12-04',start:'18:00',status:'Opțiune'},
+ {id:'cancel',tip:'Concert',data:'2026-12-04',start:'18:00',status:'Anulat'},
+ {id:'archive',tip:'Concert',data:'2026-12-04',start:'18:00',arhivat:'DA'},
+ {id:'child',tip:'Concert',data:'2026-12-04',start:'18:00',sharedContractId:'future'},
+ {id:'hold',tip:'Închiriere sală',data:'2026-12-04',start:'18:00',optiunePana:'2026-12-03T18:00:00.000Z'},
+ {id:'block',tip:'Blocaj',data:'2026-12-04',start:'18:00'},
+ {id:'setup',tip:'Concert',data:'2026-12-04',start:'18:00',_montaj:true}
+ ];`);
+ assert.equal(e("contractParentOptions(parentRows,{},'2026-12-02').map(x=>x.id).join(',')"),'today,future');
+ assert.equal(e("contractParentOptions(parentRows,{id:'today',sharedContractId:'past'},'2026-12-02').map(x=>x.id).join(',')"),'past,future');
+ assert(e("contractParentOptions(parentRows,{sharedContractId:'film'},'2026-12-02').some(x=>x.id==='film')"));
+ assert(e("contractParentOptions(parentRows,{sharedContractId:'missing'},'2026-12-02').some(x=>x.id==='missing')"));
  // Managerial counts distinguish a routine cinema showing from a curated film event.
  e("var countRows=[{tip:'Proiecție film',status:'Confirmat'},{tip:'Film tematic',status:'Confirmat'},{tip:'Concert',status:'Opțiune'},{tip:'Concert',status:'Anulat'},{tip:'Concert',status:'Confirmat',arhivat:'DA'},{tip:'Blocaj',status:'Confirmat'},{tip:'Concert',_montaj:'2026-12-03',status:'Confirmat'}]");
  assert.equal(e("managerialCalendarCounts(countRows).events.total"),2);
