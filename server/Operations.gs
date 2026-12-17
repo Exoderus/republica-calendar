@@ -72,15 +72,15 @@ function publicFeed_(month) {
 }
 function publicProgram_(month) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(month))) return {error:'Lună invalidă'};
-  const events = readAll_(false).filter(e=>e.arhivat!=='DA' && e.status==='Confirmat' && e.vizibil==='Public' && e.aprobatPublicare==='DA' && e.data.slice(0,7)===month && publicComplete_(e))
-    .sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start)).map(e=>({id:e.id,titlu:e.titluPublic||e.titlu,data:e.data,start:e.start,sfarsit:e.sfarsit,acces:e.acces,spatiu:e.spatiu,tip:e.tip,descriere:e.descrierePublic,afis:e.afis,bilete:safeUrl_(e.bilLink)?e.bilLink:''}));
+  const events = readAll_(false).filter(e=>e.arhivat!=='DA' && e.status==='Confirmat' && e.vizibil==='Public' && e.aprobatPublicare==='DA' && e.data.slice(0,7)<=month && (e.dataSfarsit||e.data).slice(0,7)>=month && publicComplete_(e))
+    .sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start)).map(e=>({id:e.id,titlu:e.titluPublic||e.titlu,data:e.data,dataSfarsit:e.dataSfarsit||e.data,start:e.start,sfarsit:e.sfarsit,acces:e.acces,spatiu:e.spatiu,tip:e.tip,descriere:e.descrierePublic,afis:e.afis,bilete:safeUrl_(e.bilLink)?e.bilLink:''}));
   return {version:2,month:month,events:events};
 }
 function redactEvent_(e) {
   if (!e) return e;
   // Projection staff receive only scheduling and operational identifiers, never client/contact or free-text notes.
   if(USER_.taskOnly) {
-    const keys=['id','titlu','tip','spatiu','data','start','sfarsit','montaj','montajData','demontaj','acces','proba','status','responsabil','participanti','deschide','inchide','probaResponsabil','optiunePana','module','productionId','arhivat','vizibil','aprobatPublicare','barInterval','rentalStart','rentalEnd'];
+    const keys=['id','titlu','tip','spatiu','data','dataSfarsit','start','sfarsit','montaj','montajData','demontaj','acces','proba','status','responsabil','participanti','deschide','inchide','probaResponsabil','optiunePana','module','productionId','arhivat','vizibil','aprobatPublicare','barInterval','rentalStart','rentalEnd'];
     return Object.fromEntries(keys.filter(k=>Object.prototype.hasOwnProperty.call(e,k)).map(k=>[k,e[k]]));
   }
   if(USER_.finance) return e;
@@ -343,7 +343,7 @@ function templateWarning_() {
   catch(e) { return 'Șabloane: '+String(e.message||e); }
 }
 function workflowChanged_(a,b) {
-  return ['data','start','sfarsit','montaj','montajData','demontaj','deschide','inchide','proba','acces','status','module','productionId','responsabil','probaResponsabil','echipOrg','sprijinTehnic','participanti','spatiu','tip'].some(k=>String(a[k]||'')!==String(b[k]||''));
+  return ['data','dataSfarsit','start','sfarsit','montaj','montajData','demontaj','deschide','inchide','proba','acces','status','module','productionId','responsabil','probaResponsabil','echipOrg','sprijinTehnic','participanti','spatiu','tip'].some(k=>String(a[k]||'')!==String(b[k]||''));
 }
 /** Archive/cancel existing tasks without attempting template generation. Keep completed work and shared tasks needed by another show. */
 function cancelExistingTasks_(ev) {
@@ -504,7 +504,7 @@ function contractScopeApply_(req){
    // Same event validator and overlap protection used by the normal edit form.
    const err=validate_(sourceEdit);if(err)return {error:err};
    const projected=currentAll.map(e=>plan.changes.find(x=>x.id===e.id)||e);
-   if(fields.some(k=>['data','start','sfarsit','montaj','montajData','demontaj','proba','acces','rentalStart','rentalEnd'].includes(k))){
+   if(fields.some(k=>['data','dataSfarsit','start','sfarsit','montaj','montajData','demontaj','proba','acces','rentalStart','rentalEnd'].includes(k))){
     const conflicts=findConflicts_(sourceEdit,projected,[source.id]);if(conflicts.length)return {error:'Există suprapuneri de spațiu sau personal. Verifică orele în formularul de editare înainte de salvare.'};
    }
    if(sourceEdit.aprobatPublicare==='DA'&&fields.some(k=>['titlu','data','start','sfarsit','acces'].includes(k)&&String(sourceEdit[k])!==String(source[k])))sourceEdit.aprobatPublicare='';
@@ -1476,7 +1476,7 @@ function aiContext_(d,mode,eventId,user){
  const ids=new Set(events.map(e=>e.id)),activeIds=new Set(d.events.filter(e=>e.status!=='Anulat').map(e=>e.id)),productions=new Set(events.map(e=>e.productionId).filter(Boolean));
  const allTasks=d.tasks.filter(t=>(ids.has(t.eventId)||productions.has(t.productionId)||(!single&&!t.eventId)||(mode==='brief'&&t.responsabil===user.name&&activeIds.has(t.eventId)&&taskOpen_(t)&&t.termen&&t.termen<=d.now))&&(!user.taskOnly||t.responsabil===user.name));
  const tasks=allTasks.filter(t=>taskOpen_(t)||single).sort((a,b)=>(a.termen||'9999').localeCompare(b.termen||'9999')).slice(0,200);
- const fields=['id','titlu','tip','spatiu','data','start','sfarsit','montaj','montajData','demontaj','proba','acces','status','responsabil','participanti','optiunePana','module'];
+ const fields=['id','titlu','tip','spatiu','data','dataSfarsit','start','sfarsit','montaj','montajData','demontaj','proba','acces','status','responsabil','participanti','optiunePana','module'];
  const context={today:d.now,person:user.name,mode,calendarCounts:aiCalendarCounts_(scoped),calendarMonthly:aiCalendarMonthly_(d.events),window:single?'Eveniment selectat':d.now+' – '+until,events:events.map(e=>aiSelect_(e,fields.concat(mode==='communication'?['titluPublic','descrierePublic']:[],mode==='tasks'?['tehnic','echipOrg']:[]))),tasks:tasks.map(t=>({...aiSelect_(t,['id','eventId','sarcina','responsabil','termen','stare','prioritate','critica','dependsOn']),blocked:dependencyBlockers_(t,d.tasks).length>0})),truncated:allTasks.filter(t=>taskOpen_(t)||single).length>tasks.length,ownOpen:allTasks.filter(t=>t.responsabil===user.name&&taskOpen_(t)).length};
  if(!user.accounting)context.barStaffing=aiBarContext_(d,[d.now,addDays_(d.now,1),...events.map(e=>e.data)].slice(0,20),'');
  if(mode==='brief')context.overdueEvents=d.events.filter(e=>!ids.has(e.id)&&tasks.some(t=>t.eventId===e.id)).map(e=>aiSelect_(e,['id','titlu','data','spatiu']));
@@ -1599,7 +1599,7 @@ function aiChatContext_(d,req,user,history){
  const events=ordered.slice(0,domains.length?60:100),ids=new Set(events.map(e=>e.id)),productions=new Set(events.map(e=>e.productionId).filter(Boolean));
  const allTasks=d.tasks.filter(t=>(ids.has(t.eventId)||productions.has(t.productionId)||!t.eventId||t.responsabil===user.name&&taskOpen_(t)&&t.termen&&t.termen<=d.now&&active.some(e=>e.id===t.eventId))&&(!user.taskOnly||t.responsabil===user.name));
  const tasks=(has('tasks')?allTasks:[]).filter(t=>taskOpen_(t)||target.has(t.eventId)).sort((a,b)=>Number(target.has(b.eventId))-Number(target.has(a.eventId))||Number(b.responsabil===user.name)-Number(a.responsabil===user.name)||(a.termen||'9999').localeCompare(b.termen||'9999')).slice(0,domains.length?100:240);
- const fields=['id','titlu','tip','spatiu','data','start','sfarsit','montaj','montajData','demontaj','proba','acces','status','responsabil','participanti','optiunePana','module'];
+ const fields=['id','titlu','tip','spatiu','data','dataSfarsit','start','sfarsit','montaj','montajData','demontaj','proba','acces','status','responsabil','participanti','optiunePana','module'];
  const context={today:d.now,person:user.name,capabilities:aiModes_(user),selectedEventId:selected?.id||'',calendarCounts:aiCalendarCounts_(ordered),calendarMonthly:aiCalendarMonthly_(d.events,month),window:month||d.now+' – '+until+' · plus evenimentele identificate explicit',events:events.map(e=>aiSelect_(e,fields.concat(user.publish?['titluPublic','descrierePublic']:[],target.has(e.id)&&!user.taskOnly?['tehnic','echipOrg']:[]))),tasks:tasks.map(t=>({...aiSelect_(t,['id','eventId','sarcina','responsabil','termen','stare','prioritate','critica','dependsOn']),blocked:dependencyBlockers_(t,d.tasks).length>0})),truncated:ordered.length>events.length||has('tasks')&&allTasks.filter(t=>taskOpen_(t)||target.has(t.eventId)).length>tasks.length,ownOpen:allTasks.filter(t=>t.responsabil===user.name&&taskOpen_(t)).length};
  if(!user.accounting&&has('bar'))context.barStaffing=aiBarContext_(d,[...aiBarDates_(req.question,d.now),...active.filter(e=>target.has(e.id)).map(e=>e.data)].slice(0,20),month);
  context.overdueEvents=active.filter(e=>!ids.has(e.id)&&tasks.some(t=>t.eventId===e.id)).map(e=>aiSelect_(e,['id','titlu','data','spatiu']));
@@ -2172,7 +2172,7 @@ function migrateMultipleDocuments(){
   try{
     const ss=ss_(),doc=ss.getSheetByName('Documente'),ev=ss.getSheetByName(SHEET_EV);
     if(!doc||!ev)throw Error('Lipsesc foile obligatorii.');
-    const specs=[[doc,DOCUMENT_EXT_COLS,DOCUMENT_COLS.length],[ev,COLS,COLS.length-1]];
+    const specs=[[doc,DOCUMENT_EXT_COLS,DOCUMENT_COLS.length],[ev,COLS,COLS.indexOf('faraContractMotiv')]];
     for(const [sh,cols,base] of specs){
       if(sh.getMaxColumns()<base)throw Error('Antete existente incomplete: '+sh.getName());
       for(let j=base;j<Math.min(cols.length,sh.getMaxColumns());j++){

@@ -12,6 +12,12 @@ const e=s=>vm.runInContext(s,ctx);
  assert(!e("isFilmEvent({tip:'Concert',spatiu:'Sala mare'})"));
  assert(!e("isFilmEvent({tip:'Proiecție film',_montaj:'2026-12-03'})"));
 
+ const fest={id:'fest',data:'2027-06-10',dataSfarsit:'2027-06-21',start:'10:00',sfarsit:'22:00',spatiu:'Sala mare',status:'Confirmat'};
+ e('var festival='+JSON.stringify(fest));assert.equal(e("eventInterval(festival)[1]-eventInterval(festival)[0]"),11*1440+12*60);
+ assert.equal(e("eventDayCopies([festival],'2027-06-01','2027-06-30').length"),12);
+ assert.equal(e("eventDayCopies([festival],'2027-06-20','2027-06-22').map(x=>x.id+':'+x._dayRange).join(',')"),'fest:Toată ziua,fest:00:00–22:00');
+ assert.equal(e("eventDayCopies([festival],'2027-06-22','2027-06-24').length"),0);
+ assert.equal(e("programDocumentState({id:'other',data:'2027-06-20',start:'03:00',sfarsit:'04:00',spatiu:'Sala mare',status:'Confirmat'},[festival]).conflicts.length"),1);
  // Contract parent selection excludes films and historical/invalid candidates,
  // but never clears the already associated contract on edit.
  e(`var parentRows=[

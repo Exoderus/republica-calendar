@@ -33,10 +33,10 @@ const COLS = ['id', 'titlu', 'tip', 'spatiu', 'data', 'start', 'sfarsit', 'monta
   'tehnic', 'bar', 'note', 'creatDe', 'creatLa', 'modificatDe', 'modificatLa', 'arhivat', 'optiunePana',
   'module', 'barInterval', 'pachetBar', 'bilPlatforma', 'bilLink', 'capacitate', 'bilVandute', 'spectatoriReali', 'consumBar', 'feedback',
   'deschide', 'inchide', 'echipOrg', 'configurare', 'contactTehnic', 'acces', 'proba', 'montajData',
-  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride', 'contractRef', 'contractDate', 'commissionRate', 'faraContractMotiv'];
+  'titluPublic', 'descrierePublic', 'afis', 'vizibil', 'aprobatPublicare', 'adusDe', 'sprijinTehnic', 'productionId', 'probaResponsabil', 'sharedContractId', 'rentalStart', 'rentalEnd', 'paymentTerms', 'invoiceSent', 'invoiceDueOverride', 'contractRef', 'contractDate', 'commissionRate', 'faraContractMotiv', 'dataSfarsit'];
 
 const LABELS = {
-  titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data', start: 'Ora început',
+  titlu: 'Titlu', tip: 'Tip', spatiu: 'Spațiu', data: 'Data de început', dataSfarsit: 'Data de sfârșit', start: 'Ora început',
   sfarsit: 'Ora sfârșit', montaj: 'Montaj de la', demontaj: 'Demontaj până la', status: 'Status',
   responsabil: 'Responsabil', client: 'Client / partener', contact: 'Contact',
   participanti: 'Participanți estimați', valoare: 'Valoare contract (lei)', avans: 'Avans contractual (lei)',
@@ -212,11 +212,12 @@ function saveEvent(input, opts) {
     const holdRequest = opts.holdHours !== undefined;
     if (holdRequest) {
       if (![24,48,72].includes(opts.holdHours) || existing && !holdStamp_(existing.optiunePana) || opts.repeat) return {error:'Durată HOLD invalidă.'};
+      if (proposed.dataSfarsit>proposed.data&&!proposed.sfarsit) return {error:'Completează ora finală a rezervării de mai multe zile.'};
       if (!validDate_(proposed.data) || !validTime_(proposed.start)) return {error:'Alege data și ora de început.'};
       const until = holdDeadline_(proposed.data, proposed.start, opts.holdHours);
       if (!until) return {error:'HOLD-ul trebuie să fie pentru o programare viitoare.'};
       Object.assign(proposed,{titlu:String(proposed.titlu||'').trim()||'HOLD – ofertă transmisă',tip:'Închiriere sală',status:STATUS_OPTIUNE,optiunePana:until,vizibil:'Privat',aprobatPublicare:'',module:'',productionId:'',sfarsit:proposed.sfarsit||holdEnd_(proposed.start)});
-      if(proposed.sfarsit===proposed.start) return {error:'Ora finală trebuie să difere de început.'};
+      if(proposed.sfarsit===proposed.start&&!(proposed.dataSfarsit>proposed.data)) return {error:'Ora finală trebuie să difere de început.'};
     } else if (existing && holdStamp_(existing.optiunePana)) {
       // A regular edit cannot silently change the expiry or reactivate an expired hold.
       if (proposed.status===STATUS_OPTIUNE) {
@@ -268,7 +269,7 @@ function saveEvent(input, opts) {
       const merged = Object.assign({}, cur, ev, { modificatDe: user, modificatLa: now });
       // aprobarea pentru publicare cade dacă se schimbă ce vede publicul după ce a fost aprobat
       if (cur.aprobatPublicare === 'DA' && merged.aprobatPublicare === 'DA' &&
-          ['titluPublic', 'titlu', 'descrierePublic', 'afis', 'data', 'start', 'sfarsit', 'acces', 'tip', 'spatiu', 'bilLink', 'status', 'vizibil'].some(k => String(cur[k] || '') !== String(merged[k] || ''))) {
+          ['titluPublic', 'titlu', 'descrierePublic', 'afis', 'data', 'dataSfarsit', 'start', 'sfarsit', 'acces', 'tip', 'spatiu', 'bilLink', 'status', 'vizibil'].some(k => String(cur[k] || '') !== String(merged[k] || ''))) {
         merged.aprobatPublicare = ''; changes.push('Aprobat pentru publicare: DA → — (s-a schimbat ce vede publicul)');
       }
       writeRow_(sh, cur._row, merged);
@@ -288,7 +289,7 @@ function saveEvent(input, opts) {
     const rows = [];
     let conflicts = [];
     dates.forEach(d => {
-      const copy = Object.assign({}, ev, { data: d, invoiceSent:'', invoiceDueOverride:'' });
+      const copy = Object.assign({}, ev, { data: d, dataSfarsit:ev.dataSfarsit ? addDays_(d,daysBetween_(ev.data,ev.dataSfarsit)) : '', invoiceSent:'', invoiceDueOverride:'' });
       applySeriesContract_(copy,rows,repeatScope);
       if (ev.montajData) copy.montajData = addDays_(d, -daysBetween_(ev.montajData, ev.data));
       if (copy.optiunePana && !holdStamp_(copy.optiunePana) && copy.optiunePana > d) copy.optiunePana = d;
@@ -401,7 +402,7 @@ function rowToEv_(r) {
   const e = {};
   COLS.forEach((k, i) => {
     let v = r[i];
-    if (k === 'data' || k === 'optiunePana' || k === 'montajData' || k==='invoiceSent' || k==='invoiceDueOverride' || k==='contractDate') v = normDate_(v);
+    if (k === 'data' || k === 'dataSfarsit' || k === 'optiunePana' || k === 'montajData' || k==='invoiceSent' || k==='invoiceDueOverride' || k==='contractDate') v = normDate_(v);
     else if (['start', 'sfarsit', 'montaj', 'demontaj','proba','acces','rentalStart','rentalEnd'].indexOf(k) >= 0) v = normTime_(v);
     else if (NUMERIC.indexOf(k) >= 0) v = (v === '' || v === null) ? '' : Number(String(v).replace(/\s/g, '').replace(',', '.')) || 0;
     else if (v instanceof Date) v = Utilities.formatDate(v, TZ, 'yyyy-MM-dd HH:mm:ss');
@@ -681,6 +682,8 @@ function clean_(input) {
     ev[k] = v;
   });
   ev.data = normDate_(ev.data);
+  ev.dataSfarsit=normDate_(ev.dataSfarsit);
+  if(ev.dataSfarsit===ev.data)ev.dataSfarsit='';
   // Opțiunea (rezervarea temporară) are mereu o dată de expirare; celelalte statusuri nu
   if (ev.status === STATUS_OPTIUNE) {
     ev.optiunePana = normDate_(ev.optiunePana) || addDays_(Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd'), ZILE_OPTIUNE);
@@ -702,11 +705,13 @@ function clean_(input) {
 function validate_(ev) {
   if (!ev.titlu) return 'Lipsește titlul.';
   if (!validDate_(ev.data)) return 'Data nu e validă.';
+  if (ev.dataSfarsit && (!validDate_(ev.dataSfarsit)||ev.dataSfarsit<ev.data)) return 'Data de sfârșit trebuie să fie în aceeași zi sau după început.';
+  if (ev.dataSfarsit && !ev.sfarsit) return 'Completează ora de sfârșit pentru un eveniment de mai multe zile.';
   if (!ev.spatiu) return 'Alege spațiul.';
   if (!ev.start) return 'Lipsește ora de început.';
-  if(ev.tip===CINEMA_TYPE && (ev.spatiu!=='Sala mare'||!ev.sfarsit||ev.sfarsit===ev.start)) return 'Proiecția necesită Sala mare și o oră de final diferită de început.';
+  if(ev.tip===CINEMA_TYPE && (ev.spatiu!=='Sala mare'||!ev.sfarsit||!ev.dataSfarsit&&ev.sfarsit===ev.start)) return 'Proiecția necesită Sala mare și o oră de final diferită de început.';
   const dateFields=['optiunePana','montajData','invoiceSent','invoiceDueOverride','contractDate'];
-  if(!!ev.rentalStart!==!!ev.rentalEnd||ev.rentalStart&&ev.rentalStart===ev.rentalEnd)return 'Ocuparea contractuală necesită ambele ore, distincte.';
+  if(!!ev.rentalStart!==!!ev.rentalEnd||ev.rentalStart&&ev.rentalStart===ev.rentalEnd&&!ev.dataSfarsit)return 'Ocuparea contractuală necesită ambele ore, distincte.';
   if(ev.invoiceSent&&ev.invoiceSent>Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd'))return 'Transmiterea facturii nu poate fi în viitor.';
   if(ev.invoiceDueOverride&&(!ev.invoiceSent||ev.invoiceDueOverride<ev.invoiceSent))return 'Scadența precedă transmiterea facturii.';
   if (dateFields.some(k => ev[k] && !validDate_(ev[k]) && !(k==='optiunePana' && holdStamp_(ev[k])))) return 'Dată invalidă.';
@@ -761,7 +766,7 @@ function newId_(existing) {
 }
 
 function summary_(e) {
-  return [e.data, e.start + (e.sfarsit ? '–' + e.sfarsit : ''), e.spatiu, e.tip, e.status, e.responsabil]
+  return [e.data+(e.dataSfarsit?' – '+e.dataSfarsit:''), e.start + (e.sfarsit ? '–' + e.sfarsit : ''), e.spatiu, e.tip, e.status, e.responsabil]
     .filter(Boolean).join(' · ');
 }
 
@@ -792,14 +797,18 @@ function interval_(e,ignoreRental=false) {
   if (s === null) s = toMin_(e.acces) === null ? st : Math.min(st,toMin_(e.acces));
   else if (e.montajData) sBase = dayNum_(e.montajData) * 1440;
   else if (s > st) s = st; // montaj trecut după start în aceeași zi: îl tratăm ca start
-  let f = toMin_(e.demontaj);
-  if (f === null) f = toMin_(e.sfarsit);
-  if (f === null) f = st + 120;
-  if (f <= st) f += 24 * 60; // trece de miezul nopții
+  const last = e.dataSfarsit && e.dataSfarsit>e.data ? dayNum_(e.dataSfarsit)*1440 : base;
+  if(last===base){let f=toMin_(e.demontaj)??toMin_(e.sfarsit)??st+120;if(f<=st)f+=1440;const r=toMin_(e.rentalStart),z=toMin_(e.rentalEnd);return !ignoreRental&&r!==null&&z!==null&&r!==z?[Math.min(sBase+s,base+r),Math.max(base+f,base+z+(z<r?1440:0))]:[sBase+s,base+f];}
+  let showEnd=toMin_(e.sfarsit);
+  if(showEnd===null)showEnd=st+120;
+  if(last===base&&showEnd<=st)showEnd+=1440;
+  let finish=last+showEnd;
+  const teardown=toMin_(e.demontaj);
+  if(teardown!==null){let d=last+teardown;while(d<finish)d+=1440;finish=d;}
   const rentalStart=toMin_(e.rentalStart),rentalEnd=toMin_(e.rentalEnd);
-  // A contractual window never shortens real operational occupancy.
-  if(!ignoreRental&&rentalStart!==null&&rentalEnd!==null&&rentalStart!==rentalEnd)return [Math.min(sBase+s,base+rentalStart),Math.max(base+f,base+rentalEnd+(rentalEnd<rentalStart?1440:0))];
-  return [sBase + s, base + f];
+  // A contractual window never shortens actual occupancy; its end is on the final day.
+  if(!ignoreRental&&rentalStart!==null&&rentalEnd!==null&&(last>base||rentalStart!==rentalEnd))return [Math.min(sBase+s,base+rentalStart),Math.max(finish,last+rentalEnd+(last===base&&rentalEnd<rentalStart?1440:0))];
+  return [sBase+s,finish];
 }
 
 function spacesClash_(a, b) {
@@ -819,9 +828,10 @@ function staffWindows_(e,templates,tasks) {
   }
   if (e.probaResponsabil && toMin_(e.proba) !== null) out.push({who:e.probaResponsabil,rol:'probă',s:base+toMin_(e.proba),f:base+Math.max(st,toMin_(e.proba)+1)});
   if (e.inchide && e.inchide !== DE_TURA && toMin_(e.demontaj) !== null) {
-    let fin = toMin_(e.sfarsit); if (fin === null) fin = st + 120; if (fin <= st) fin += 1440;
-    let d = toMin_(e.demontaj); if (d <= st) d += 1440;
-    out.push({ who: e.inchide, rol: 'demontaj', s: base + fin, f: base + Math.max(d, fin + 1) });
+    const last=e.dataSfarsit&&e.dataSfarsit>e.data?dayNum_(e.dataSfarsit)*1440:base;
+    let fin=toMin_(e.sfarsit);if(fin===null)fin=st+120;if(last===base&&fin<=st)fin+=1440;
+    let d=toMin_(e.demontaj);while(d<fin)d+=1440;
+    out.push({who:e.inchide,rol:'demontaj',s:last+fin,f:last+Math.max(d,fin+1)});
   }
   return out;
 }
@@ -845,24 +855,22 @@ function findConflicts_(ev, all, excludeIds) {
   const templates=hasCinema?readTemplates_():[], tasks=hasCinema?readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM):[];
   const mine = staffWindows_(ev,templates,tasks);
   const people = mine.length ? all.filter(o =>
-    excludeIds.indexOf(o.id) < 0 && o.arhivat !== 'DA' && o.status !== STATUS_ANULAT &&
-    Math.abs(daysBetween_(o.data, ev.data)) <= 8
+    excludeIds.indexOf(o.id) < 0 && o.arhivat !== 'DA' && o.status !== STATUS_ANULAT
   ).map(o => {
     const hit = [];
     staffWindows_(o,templates,tasks).forEach(w => mine.forEach(m => { if (w.who === m.who && w.s < m.f && m.s < w.f) hit.push(m.who + ' e la ' + m.rol + ' aici și la ' + w.rol + ' acolo'); }));
-    return hit.length ? { id: o.id, titlu: o.titlu, data: o.data, start: o.start, sfarsit: o.sfarsit, spatiu: o.spatiu, status: o.status, responsabil: o.responsabil, optiunePana: o.optiunePana, motiv: hit.join('; ') } : null;
+    return hit.length ? { id: o.id, titlu: o.titlu, data: o.data, dataSfarsit:o.dataSfarsit, start: o.start, sfarsit: o.sfarsit, spatiu: o.spatiu, status: o.status, responsabil: o.responsabil, optiunePana: o.optiunePana, motiv: hit.join('; ') } : null;
   }).filter(Boolean) : [];
   return all.filter(o =>
     excludeIds.indexOf(o.id) < 0 &&
     o.arhivat !== 'DA' &&
     o.status !== STATUS_ANULAT &&
-    Math.abs(daysBetween_(o.data, ev.data)) <= 8 &&
     spacesClash_(o.spatiu, ev.spatiu) &&
     (() => { const [[s,f],[os,of]]=pair(o), b=buffer(o); return os < f + b && s < of + b; })()
   ).map(o => {
     const [[s,f],[os,of]]=pair(o);
     const r = {
-      id: o.id, titlu: o.titlu, data: o.data, start: o.start, sfarsit: o.sfarsit,
+      id: o.id, titlu: o.titlu, data: o.data, dataSfarsit:o.dataSfarsit, start: o.start, sfarsit: o.sfarsit,
       spatiu: o.spatiu, status: o.status, responsabil: o.responsabil, optiunePana: o.optiunePana
     };
     if (!(os < f && s < of)) r.pauza = 'Între ele rămân mai puțin de ' + buffer(o) + ' minute pentru curățenie și pregătire';

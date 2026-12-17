@@ -634,6 +634,21 @@ test('expired legacy date-only options no longer block a room; current and confi
  assert.equal(ev("findConflicts_(claimRoom,[{...holdNow,status:'Confirmat',optiunePana:'2026-12-01'}],[]).length"),1);
  assert.equal(ev("findConflicts_(claimRoom,[{...holdNow,status:'Anulat',optiunePana:'2026-12-01'}],[]).length"),0);
 });
+test('multi-day event holds the room continuously, including conflicts more than 8 days after start',()=>{
+ ev("var previousBuffer=PAUZA_;PAUZA_=30;var festival={id:'festival',titlu:'Festival',tip:'Închiriere sală',spatiu:'Sala mare',data:'2027-06-10',dataSfarsit:'2027-06-21',start:'10:00',sfarsit:'22:00',status:'Confirmat'};var booking={...festival,id:'booking',data:'2027-06-20',dataSfarsit:'',start:'03:00',sfarsit:'04:00'}");
+ assert.equal(ev("interval_(festival)[1]-interval_(festival)[0]"),11*1440+12*60);
+ assert.equal(ev("findConflicts_(booking,[festival],[]).length"),1);
+ assert.equal(ev("findConflicts_(festival,[booking],[]).length"),1);
+ assert.equal(ev("findConflicts_({...booking,data:'2027-06-21',start:'22:15',sfarsit:'23:00'},[festival],[]).length"),1);
+ assert.equal(ev("findConflicts_({...booking,data:'2027-06-21',start:'22:30',sfarsit:'23:30'},[festival],[]).length"),0);
+ assert.equal(ev("findConflicts_(booking,[{...festival,status:'Anulat'}],[]).length"),0);
+ assert.equal(ev("findConflicts_(booking,[{...festival,status:'Opțiune',optiunePana:'2026-12-01'}],[]).length"),0);
+ assert.match(ev("validate_({...festival,dataSfarsit:'2027-06-09'})"),/Data de sfârșit/);
+ assert.match(ev("validate_({...festival,sfarsit:''})"),/ora de sfârșit/);
+ assert.equal(ev("rowToEv_(toRow_(festival)).dataSfarsit"),'2027-06-21');
+ assert.equal(ev("workflowChanged_(festival,{...festival,dataSfarsit:'2027-06-20'})"),true);
+ ev("PAUZA_=previousBuffer")
+});
 test('invoice metadata, permissions, document scope and no receipt mutations',()=>{
  ev("invoiceSnapshot_=originalInvoiceSnapshot");
  assert.equal(ev("actionAllowed_({finance:true,financeWrite:true,accounting:true},'invoice_upload')"),true);
