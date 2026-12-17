@@ -167,6 +167,7 @@ function getData() {
     const all = readAll_(false);
     const events = all.filter(e => e.arhivat !== 'DA');
     const docReady=documentSchemaReady_();
+    syncUploadedContractTasks_(all);
     if(docReady) syncDocumentArrears_(all);
     events.forEach(e => delete e._row);
     return redactData_({
@@ -941,7 +942,7 @@ function dailyRun(o) {
   o = (o && o.onlyTo !== undefined) ? o : {};
   USER_ = { email: 'automat', name: 'Calendar (automat)' };
   const today = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
-  if (!o.dryCancel) {expireHolds_(); if(documentSchemaReady_()){const lock=LockService.getScriptLock();lock.waitLock(20000);try{syncDocumentArrears_(readAll_(false));}finally{lock.releaseLock();}}}
+  if (!o.dryCancel) {expireHolds_(); const lock=LockService.getScriptLock();lock.waitLock(20000);try{const events=readAll_(false);syncUploadedContractTasks_(events);if(documentSchemaReady_())syncDocumentArrears_(events);}finally{lock.releaseLock();}}
   let backupError='';
   if (!o.dryCancel && PropertiesService.getScriptProperties().getProperty('OPERATIONS_ENABLE_BACKUP') === 'yes') {
     try { backup_(today); } catch(e) { backupError=String(e); console.error('Backup eșuat: '+backupError); }

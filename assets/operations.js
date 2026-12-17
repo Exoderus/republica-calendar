@@ -618,7 +618,7 @@ function openContractUpload(e){
   try{
    const base64=await pdfFromFile(f);
    await perform('contract_upload',{eventId:e.id,filename:f.name,base64},r=>{
-    mergeById(S.data.documents,[r.row]);v2.detailTab='Documente';openDetail(e.id);toast(r.duplicate?'Acest contract era deja încărcat.':'Contract salvat în dosarul Drive.');
+    mergeById(S.data.documents,[r.row]);mergeById(S.data.tasks,r.tasks||[]);render();v2.detailTab='Documente';openDetail(e.id);toast(r.duplicate?'Acest contract era deja încărcat.':'Contract salvat în dosarul Drive.');
    });
   }catch(err){toast(err.message||'Încărcarea a eșuat.');}
   finally{button.disabled=false;button.textContent='Încarcă PDF';}

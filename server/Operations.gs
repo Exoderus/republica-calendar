@@ -747,8 +747,9 @@ function contractUpload_(eventId,filename,base64){
     if(!file)file=folder.createFile(Utilities.newBlob(bytes,'application/pdf',hash+' — '+name));
     const url='https://drive.google.com/file/d/'+file.getId()+'/view';
     const all=documentRows_(),existing=all.find(x=>managedContract_(x)&&x.eventId===id&&x.url===url);
-    if(existing)return {ok:true,row:strip_(existing),duplicate:true};
-    return persistEntity_('Documente',DOCUMENT_COLS,[],{eventId:id,productionId:'',tip:'Contract',titlu:CONTRACT_PREFIX+name,url},all);
+    const result=existing?{ok:true,row:strip_(existing),duplicate:true}:persistEntity_('Documente',DOCUMENT_COLS,[],{eventId:id,productionId:'',tip:'Contract',titlu:CONTRACT_PREFIX+name,url},all);
+    if(result.ok)result.tasks=syncUploadedContractTasks_(readAll_(false));
+    return result;
   }finally{lock.releaseLock();}
 }
 function contractFile_(eventId,docId){
@@ -2009,6 +2010,30 @@ function documentLatest_(rows){
   });
   return [...map.values()];
 }
+// Business rule: an uploaded contract PDF is the signed contract for operational readiness.
+// A shared production is not proof of a shared contract; every covered show must have its own
+// registered PDF or an explicitly linked financial principal with one.
+function syncUploadedContractTasks_(events,docs=documentRows_()){
+  const covered=new Set(docs.filter(managedContract_).map(d=>d.eventId));
+  if(!covered.size)return [];
+  const active=events.filter(e=>e.arhivat!=='DA'&&e.status!==STATUS_ANULAT);
+  const byId=new Map(active.map(e=>[e.id,e]));
+  const all=readTable_(SHEET_TASKS,TASK_COLS,TASK_NUM),changed=[];
+  const hasContract=e=>covered.has(e.id)||!!(e.sharedContractId&&covered.has(e.sharedContractId));
+  for(const t of all){
+    if(!taskOpen_(t)||String(t.modul||'').trim().toLowerCase()!=='contract'||
+      String(t.sarcina||'').trim().toLowerCase()!=='contract semnat'||dependencyBlockers_(t,all).length)continue;
+    const event=byId.get(t.eventId);
+    if(!event)continue;
+    const scope=t.productionId?active.filter(e=>e.productionId===t.productionId&&(e.id===event.id||modsOf_(e).includes('contract'))):[event];
+    if(!scope.length||!scope.every(hasContract))continue;
+    t.stare=T_DONE;t.modificatDe='Calendar (automat)';t.modificatLa=stamp_();
+    writeTableRow_(SHEET_TASKS,TASK_COLS,TASK_NUM,t._row,t);
+    log_(t.modificatDe,'Sarcină finalizată automat',t.eventId,t.sarcina,'Contract PDF încărcat în dosar');
+    changed.push(strip_(t));
+  }
+  return changed;
+}
 function documentCompleteness_(events,docs,legacyInvoices){
   return events.map(e=>{
     const owner=events.find(x=>x.id===e.sharedContractId)||e;
@@ -2111,7 +2136,8 @@ function documentUpload_(req){
       e.invoiceSent=proposedSent;e.invoiceDueOverride=proposedDue;e.modificatLa=stamp_();e.modificatDe=currentUser_();writeRow_(ss_().getSheetByName(SHEET_EV),e._row,e);
       log_(currentUser_(),'Scadență factură',e.id,e.titlu,proposedSent+' / '+proposedDue);
     }
-    const tasks=syncDocumentArrears_(readAll_(false));
+    const events=readAll_(false);
+    const tasks=syncUploadedContractTasks_(events).concat(syncDocumentArrears_(events));
     return {ok:true,row,duplicate:!!old,event:redactEvent_(strip_(e)),tasks};
   }finally{lock.releaseLock();}
 }
