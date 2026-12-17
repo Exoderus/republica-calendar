@@ -626,6 +626,14 @@ test('active HOLD blocks occupancy, expired HOLD does not, and neither is a mana
  assert.equal(ev("findConflicts_(claimRoom,[{...holdNow,optiunePana:new Date(Date.now()-1).toISOString()}],[]).length"),0);
  assert.equal(ev("aiCalendarCounts_([holdNow,claimRoom]).events.total"),1);
 });
+test('expired legacy date-only options no longer block a room; current and confirmed options still do',()=>{
+ const count=d=>ev("findConflicts_(claimRoom,[{...holdNow,optiunePana:'"+d+"'}],[]).length");
+ assert.equal(count('2026-12-01'),0);
+ assert.equal(count('2026-12-02'),1);
+ assert.equal(count('2026-12-03'),1);
+ assert.equal(ev("findConflicts_(claimRoom,[{...holdNow,status:'Confirmat',optiunePana:'2026-12-01'}],[]).length"),1);
+ assert.equal(ev("findConflicts_(claimRoom,[{...holdNow,status:'Anulat',optiunePana:'2026-12-01'}],[]).length"),0);
+});
 test('invoice metadata, permissions, document scope and no receipt mutations',()=>{
  ev("invoiceSnapshot_=originalInvoiceSnapshot");
  assert.equal(ev("actionAllowed_({finance:true,financeWrite:true,accounting:true},'invoice_upload')"),true);

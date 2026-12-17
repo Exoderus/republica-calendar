@@ -273,6 +273,12 @@ openDetail=function(id){
   bindNav(root.querySelector('.production-detail'));
  }
  root.querySelectorAll('.section-tabs button').forEach(b=>b.addEventListener('click',()=>v2.detailTab=b.dataset.section));if(actions){root.appendChild(actions);actions.classList.add('sticky-actions');}
+ if(actions&&canWrite()&&e.status!=='Anulat'&&(isManager()||e.responsabil===S.data.user.name)){
+  actions.insertAdjacentHTML('beforeend',action('dCancel','Anulează evenimentul','warn'));
+  $('dCancel').onclick=()=>{if(!confirm('Anulezi „'+shown(e.titlu)+'” din '+longDate(e.data)+'? Sala se eliberează, sarcinile deschise se anulează; documentele și istoricul rămân.'))return;
+   perform('save',{event:{id:e.id,status:'Anulat'},opts:{expectedModified:e.modificatLa}},r=>{if(r.staleEdit){replaceEvent(r.current);toast('Evenimentul a fost modificat între timp. Verifică și încearcă din nou.');return openDetail(e.id);}if(r.needsConfirm||!r.events?.length)return toast('Anularea nu a fost confirmată de server.');r.events.forEach(replaceEvent);mergeById(S.data.tasks,r.tasks);render();openDetail(e.id);toast('Eveniment anulat · sala eliberată');});
+  };
+ }
  if(!isManager()&&$('dArch'))$('dArch').hidden=true;
  if(!canWrite()){['dEdit','dDup','dArch','taskAddBtn','modsEdit','riderAddBtn'].forEach(k=>{if($(k))$(k).hidden=true;});root.querySelectorAll('[data-rid],#modsView').forEach(el=>{el.onclick=null;});}
  if($('taskAddBtn'))$('taskAddBtn').onclick=()=>newTask(id);

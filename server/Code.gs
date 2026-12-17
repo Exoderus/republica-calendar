@@ -834,8 +834,9 @@ let PAUZA_ = null;
 function pauza_() { if (PAUZA_ === null) { try { PAUZA_ = readLists_().pauza; } catch (e) { PAUZA_ = 0; } } return PAUZA_; }
 
 function findConflicts_(ev, all, excludeIds) {
-  all=all.filter(o=>!holdExpired_(o));
-  if (ev.status === STATUS_ANULAT || ev.arhivat==='DA' || holdExpired_(ev)) return [];
+  const today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd');
+  all=all.filter(o=>!bookingOptionExpired_(o,today));
+  if (ev.status === STATUS_ANULAT || ev.arhivat==='DA' || bookingOptionExpired_(ev,today)) return [];
   const sharedWindow=o=>ev.data===o.data&&ev.spatiu===o.spatiu&&((ev.sharedContractId&&ev.sharedContractId===(o.sharedContractId||o.id))||(o.sharedContractId&&o.sharedContractId===ev.id));
   const pair=o=>[interval_(ev,sharedWindow(o)),interval_(o,sharedWindow(o))];
   const B = pauza_();
@@ -956,6 +957,8 @@ function dailyRun(o) {
 /** Termenul unei opțiuni noi: cel puțin ZILE_OPTIUNE zile de azi, dar nu după ziua evenimentului. */
 function holdStamp_(value) { return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(String(value||'')) && Number.isFinite(Date.parse(value)); }
 function holdExpired_(e, now=Date.now()) { return e.status===STATUS_OPTIUNE && holdStamp_(e.optiunePana) && Date.parse(e.optiunePana)<=now; }
+// Legacy date-only options expire after their final local calendar day; they remain visible for follow-up.
+function bookingOptionExpired_(e,today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')) { return holdExpired_(e) || e.status===STATUS_OPTIUNE && !!e.optiunePana && !holdStamp_(e.optiunePana) && validDate_(e.optiunePana) && e.optiunePana<today; }
 function holdEnd_(start) { const m=(toMin_(start)+120)%1440;return pad_(Math.floor(m/60))+':'+pad_(m%60); }
 function holdDeadline_(date,start,hours,now=Date.now()) {
   if (![24,48,72].includes(hours)||!validDate_(date)||!validTime_(start)) return '';
