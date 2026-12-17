@@ -776,4 +776,23 @@ test('V3 HOLD proposal is a validated draft, never a reservation',()=>{
  assert.equal(ev("aiHoldDraft_(v3Hold,'Ce evenimente avem?',v3D,v3User)"),null);
  assert.equal(ev("aiFinanceDirectAnswer_('Ce evenimente avem de încasat în decembrie?',v3D,v3User,[])"),null);
 });
+test('no technical requirements omit only relevant automatic tasks, preserve safety and dependencies, restore when needed',()=>{
+ ev(`var oldTasksTech=fixtureTasks,oldEventsTech=fixtureEvents,oldTplTech=fixtureTemplates,oldReadTech=readAll_,oldTableTech=readTable_,oldTemplatesTech=readTemplates_,oldWriteTech=writeTableRow_,oldAppendTech=appendTableRows_;
+ fixtureTasks=[];fixtureEvents=[{id:'without',status:'Confirmat',data:'2027-01-03',module:'tehnic,personal,fara_tehnic',responsabil:'Ioana'}];fixtureTemplates=[{cod:'R',modul:'tehnic',sarcina:'Rider primit de la Organizator și introdus',responsabil:'Ioana',zile:7,critica:true},{cod:'E',modul:'tehnic',sarcina:'Echipamente confirmate',responsabil:'Bogdan',zile:4,critica:true,dependsOn:'R'},{cod:'S',modul:'tehnic',sarcina:'Verificare de siguranță',responsabil:'Bogdan',zile:1,critica:true,dependsOn:'E'}];
+ readAll_=()=>fixtureEvents;readTemplates_=()=>fixtureTemplates;readTable_=(sheet)=>sheet===SHEET_TASKS?fixtureTasks.map((t,i)=>({...t,_row:i+2})):[];appendTableRows_=(name,cols,num,rows)=>fixtureTasks.push(...rows.map(x=>({...x})));writeTableRow_=(n,c,nu,row,o)=>fixtureTasks[row-2]={...o};
+ syncOperationsTasks_([{ev:fixtureEvents[0],prev:null}]);`);
+ assert.equal(ev("fixtureTasks.map(t=>t.sablon).join(',')"),'S');
+ assert.equal(ev("dependencyBlockers_(fixtureTasks[0],fixtureTasks).length"),0);
+ assert.equal(ev("requiredTasks_(fixtureEvents[0],fixtureTasks,fixtureTemplates).length"),1);
+ ev("var oldNoTech=fixtureEvents[0];fixtureEvents=[{...oldNoTech,module:'tehnic,personal,tehnic_organizator'}];syncOperationsTasks_([{ev:fixtureEvents[0],prev:oldNoTech}])");
+ assert.equal(ev("fixtureTasks.length"),3);
+ assert.equal(ev("dependencyBlockers_(fixtureTasks.find(t=>t.sablon==='S'),fixtureTasks).length"),1);
+ ev("var prevTech=fixtureEvents[0];fixtureEvents=[oldNoTech];syncOperationsTasks_([{ev:oldNoTech,prev:prevTech}])");
+ assert.equal(ev("fixtureTasks.filter(t=>t.stare==='Nu se aplică').length"),2);
+ assert.equal(ev("dependencyBlockers_(fixtureTasks.find(t=>t.sablon==='S'),fixtureTasks).length"),0);
+ assert.equal(ev("techApplicable_(oldNoTech,{modul:'cinema',sarcina:'Test proiecție film'})"),true);
+ ev("fixtureEvents=[prevTech];syncOperationsTasks_([{ev:prevTech,prev:oldNoTech}])");
+ assert.equal(ev("fixtureTasks.filter(t=>t.stare==='De făcut').length"),3);
+ ev("fixtureTasks=oldTasksTech;fixtureEvents=oldEventsTech;fixtureTemplates=oldTplTech;readAll_=oldReadTech;readTable_=oldTableTech;readTemplates_=oldTemplatesTech;writeTableRow_=oldWriteTech;appendTableRows_=oldAppendTech");
+});
 console.log(checks.length+' backend checks passed');

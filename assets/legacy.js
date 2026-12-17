@@ -704,9 +704,10 @@ function readyBadge(e) {
   const txt = cls === 'ok' ? 'Pregătit' : cls === 'bad' && r.late ? 'Întârziat ' + r.gata + '/' + r.total : 'În pregătire ' + r.gata + '/' + r.total;
   return `<span class="ready ${cls}" title="Verificări critice: ${r.gata} din ${r.total} gata${r.late ? ', ' + r.late + ' trecute de termen' : ''}">${txt}</span>`;
 }
-function modsOf(e) { return String(e.module || '').split(',').map(x => x.trim()).filter(Boolean); }
+function modsOf(e) { return String(e.module || '').split(',').map(x => x.trim()).filter(x=>x&&!TECH_MODES.includes(x)); }
+function technicalModeOptions(value){return (value?'':'<option value="">De clarificat (configurație existentă)</option>')+Object.entries(TECH_LABELS).map(([k,label])=>'<option value="'+esc(k)+'" '+(k===value?'selected':'')+'>'+esc(label)+'</option>').join('');}
 function modName(c) { const m = (S.data.modules || []).find(x => x.cod === c); return m ? m.nume : c; }
-function tasksOf(id) { const e=S.data.events.find(x=>x.id===id); return (S.data.tasks || []).filter(t => t.eventId === id || (e?.productionId && t.productionId===e.productionId)); }
+function tasksOf(id) { const e=S.data.events.find(x=>x.id===id); return (S.data.tasks || []).filter(t => t.eventId === id || (e?.productionId && t.productionId===e.productionId&&techApplicable(e,t))); }
 function riderOf(id) { return (S.data.rider || []).filter(r => r.eventId === id); }
 function taskLate(t) { return isOpenTask(t) && t.termen && t.termen < S.data.now; }
 function mergeById(arr, items) { (items || []).forEach(it => { const i = arr.findIndex(x => x.id === it.id); if (i >= 0) arr[i] = it; else arr.push(it); }); }
@@ -926,6 +927,7 @@ function openForm(e, prefill) {
     <label for="f_participanti">Număr persoane estimate</label><input id="f_participanti" type="number" min="0" step="1" value="${f('participanti')}" placeholder="Necunoscut"><div class="hint">Estimare pentru pregătirea și personalul barului; actualizează când ai informații noi.</div>
     <div class="box">
       <div class="boxh">Orar tehnic, montaj și demontaj</div>
+      <label for="f_technicalMode">Necesar tehnic</label><select id="f_technicalMode" ${e&&!S.data.user.manager&&e.responsabil!==S.data.user.name?'disabled':''}>${technicalModeOptions(technicalMode(v)||(isNew||isHold(v)?'fara_tehnic':''))}</select><div class="hint">Dacă nu necesită tehnic, nu se generează sarcini de rider, echipamente sau probă de sunet. Siguranța, accesul și montajul rămân separate.</div>
       <div class="row2">
         <div><label>Vin la montaj de la</label><input id="f_montaj" type="time" value="${f('montaj')}"></div>
         <div><label>Montaj din ziua (dacă e mai devreme)</label><input id="f_montajData" type="date" value="${f('montajData')}"></div>
@@ -1089,6 +1091,7 @@ function readForm(e) {
   ['start','sfarsit','montaj','demontaj','proba','acces'].forEach(k => { if (o[k] !== undefined) { const n = normTime(o[k]); o[k] = n === null ? o[k] : n; } });
   o.titlu = $('f_titlu').value;
   if ($('modsBox')) o.module = Array.from($('modsBox').querySelectorAll('input:checked')).map(i => i.value).join(',');
+  if($('f_technicalMode'))o.module=withTechnicalMode(o.module,$('f_technicalMode').value);
   if (o.status !== 'Opțiune') o.optiunePana = '';
   if (o.vizibil === 'Privat') o.aprobatPublicare = '';
   if (!o.montaj) o.deschide = '';
@@ -1155,6 +1158,7 @@ function restoreForm(html, values, e) {
   $('fSave').onclick = () => submit(e, false);
   const mods = String(values.module || '').split(',');
   if ($('modsBox')) $('modsBox').querySelectorAll('input').forEach(i => i.checked = mods.includes(i.value));
+  if($('f_technicalMode'))$('f_technicalMode').value=technicalMode(values)||'fara_tehnic';
   bindOptBox();
   bindMods(false, values);
 }

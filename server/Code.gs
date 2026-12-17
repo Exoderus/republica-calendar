@@ -229,6 +229,15 @@ function saveEvent(input, opts) {
     if(!financeCanConfirm_(USER_)) ['invoiceSent','invoiceDueOverride'].forEach(k=>proposed[k]=existing?existing[k]:'');
     if (!USER_.publish) proposed.aprobatPublicare = existing ? existing.aprobatPublicare : '';
     if(proposed.spatiu==='Sala mare') proposed.configurare = existing && existing.spatiu==='Sala mare' ? existing.configurare : '';
+    // New bookings default to no stage-technical services; legacy bookings retain their existing workflow.
+    if(!holdRequest&&(!existing||holdStamp_(existing.optiunePana))&&!technicalMode_(proposed))proposed.module=withTechnicalMode_(proposed.module,'fara_tehnic');
+    const beforeTech=technicalMode_(existing),nextTech=technicalMode_(proposed);
+    if(existing&&!holdRequest&&beforeTech!==nextTech&&!USER_.manager&&existing.responsabil!==USER_.name)return {error:'Doar responsabilul evenimentului sau managerul poate modifica necesarul tehnic.'};
+    if(existing&&!holdRequest&&beforeTech!==nextTech&&!nextTech&&!holdStamp_(existing.optiunePana))return {error:'Alege o opțiune pentru necesarul tehnic.'};
+    if(nextTech==='fara_tehnic'&&!holdRequest){
+      if(proposed.proba||/^Da/.test(String(proposed.sprijinTehnic||''))||/^(Parțial|Nu)/.test(String(proposed.echipOrg||'')))return {error:'Există cerințe tehnice completate. Clarifică necesarul tehnic înainte de salvare.'};
+      if(existing&&readTable_(SHEET_RIDER,RIDER_COLS,RIDER_NUM).some(r=>r.eventId===existing.id&&r.stare!=='Anulat'))return {error:'Există echipamente active în rider. Anulează-le sau selectează necesar tehnic.'};
+    }
     ev = clean_(proposed);
     const err = validate_(ev); if (err) return {error:err};
     const scopeError=contractScopeError_(ev,existing,all,financeRead_()); if(scopeError)return {error:scopeError};
@@ -567,6 +576,7 @@ function newSimpleId_(prefix, existing) {
 function modsOf_(ev) {
   const m = String(ev.module || '').split(',').map(x => x.trim()).filter(Boolean);
   if(ev.tip===CINEMA_TYPE && !m.includes('cinema')) m.push('cinema');
+  if(['tehnic_organizator','tehnic_republica'].includes(technicalMode_(ev))&&!m.includes('tehnic'))m.push('tehnic');
   // dacă au oră de montaj sau demontaj, cineva trebuie să deschidă și să închidă
   if ((ev.montaj || ev.demontaj) && m.indexOf('montaj') < 0) m.push('montaj');
   // dacă închiriază echipamente de la noi, cineva trebuie să le pregătească; altfel modulul dispare
@@ -636,7 +646,9 @@ function riderSave(input) {
       note: safeText_(input.note), modificatDe: currentUser_(), modificatLa: stamp_()
     };
     if (!o.echipament || !o.eventId) return { error: 'Scrie echipamentul.' };
-    if (!readAll_(false).some(e => e.id === o.eventId && e.arhivat !== 'DA' && e.status !== STATUS_ANULAT)) return {error:'Eveniment indisponibil.'};
+    const event=readAll_(false).find(e=>e.id===o.eventId&&e.arhivat!=='DA'&&e.status!==STATUS_ANULAT);
+    if(!event)return {error:'Eveniment indisponibil.'};
+    if(technicalMode_(event)==='fara_tehnic'&&o.stare!=='Anulat')return {error:'Selectează mai întâi necesarul tehnic al evenimentului.'};
     if (o.cantitate !== '' && (!Number.isFinite(o.cantitate) || o.cantitate <= 0)) return {error:'Cantitate invalidă.'};
     if (input.id) {
       const cur = all.find(x => x.id === input.id);

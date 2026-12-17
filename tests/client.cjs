@@ -18,6 +18,11 @@ const e=s=>vm.runInContext(s,ctx);
  assert.equal(e("eventDayCopies([festival],'2027-06-20','2027-06-22').map(x=>x.id+':'+x._dayRange).join(',')"),'fest:Toată ziua,fest:00:00–22:00');
  assert.equal(e("eventDayCopies([festival],'2027-06-22','2027-06-24').length"),0);
  assert.equal(e("programDocumentState({id:'other',data:'2027-06-20',start:'03:00',sfarsit:'04:00',spatiu:'Sala mare',status:'Confirmat'},[festival]).conflicts.length"),1);
+ assert.equal(e("technicalMode({module:'tehnic,fara_tehnic'})"),'fara_tehnic');
+ assert.equal(e("withTechnicalMode('tehnic,fara_tehnic','tehnic_republica')"),'tehnic,tehnic_republica');
+ assert(!e("techApplicable({module:'fara_tehnic'},{modul:'tehnic',sarcina:'Rider primit de Organizator'})"));
+ assert(e("techApplicable({module:'fara_tehnic'},{modul:'tehnic',sarcina:'Verificare de siguranță'})"));
+ assert(e("techApplicable({module:'fara_tehnic'},{modul:'cinema',sarcina:'Test proiecție'})"));
  // Attendance estimates are optional and distinct from capacity or actual ticket sales.
  assert.equal(e("estimatedPeople({participanti:'',capacitate:700,bilVandute:42})"),null);
  assert.equal(e("estimatedPeople({participanti:0})"),0);
