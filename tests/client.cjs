@@ -23,6 +23,11 @@ const e=s=>vm.runInContext(s,ctx);
  assert(!e("techApplicable({module:'fara_tehnic'},{modul:'tehnic',sarcina:'Rider primit de Organizator'})"));
  assert(e("techApplicable({module:'fara_tehnic'},{modul:'tehnic',sarcina:'Verificare de siguranță'})"));
  assert(e("techApplicable({module:'fara_tehnic'},{modul:'cinema',sarcina:'Test proiecție'})"));
+ assert(e("techApplicable({module:'tehnic_basic'},{cod:'TECH_BASIC'})"));
+ assert(!e("techApplicable({module:'tehnic_basic'},{modul:'tehnic',sarcina:'Echipamente confirmate'})"));
+ assert(!e("techApplicable({module:'tehnic_organizator'},{cod:'TECH_BASIC'})"));
+ assert(e("techApplicable({module:'tehnic_organizator'},{cod:'TECH_OWN_COORD'})"));
+ assert(!e("techApplicable({module:'tehnic_republica'},{cod:'TECH_OWN_COORD'})"));
  // Attendance estimates are optional and distinct from capacity or actual ticket sales.
  assert.equal(e("estimatedPeople({participanti:'',capacitate:700,bilVandute:42})"),null);
  assert.equal(e("estimatedPeople({participanti:0})"),0);

@@ -65,12 +65,14 @@ function taskMatchesState(t,filter,today){
 
 function isPublishable(e){return e.status==='Confirmat'&&e.vizibil==='Public'&&e.aprobatPublicare==='DA'&&!!e.descrierePublic&&safeHttps(e.afis)&&(!splitIds(e.module).includes('bilete')||safeHttps(e.bilLink));}
 // Empty is unknown, not zero. Never substitute room capacity or ticket sales.
-const TECH_MODES=['fara_tehnic','tehnic_organizator','tehnic_republica'];
-const TECH_LABELS={fara_tehnic:'Nu necesită tehnic',tehnic_organizator:'Tehnic asigurat de organizator',tehnic_republica:'Tehnic asigurat integral sau parțial de Republica'};
+const TECH_MODES=['fara_tehnic','tehnic_basic','tehnic_republica','tehnic_organizator'];
+const TECH_LABELS={fara_tehnic:'Nu necesită tehnic',tehnic_basic:'Kit tehnic basic Republica',tehnic_republica:'Echipamente tehnice solicitate',tehnic_organizator:'Organizatorul vine cu echipamentul propriu'};
 function technicalMode(e){return String(e?.module||'').split(',').map(x=>x.trim()).find(x=>TECH_MODES.includes(x))||'';}
 function withTechnicalMode(module,mode){return [...String(module||'').split(',').map(x=>x.trim()).filter(x=>x&&!TECH_MODES.includes(x)),...(mode?[mode]:[])].join(',');}
 function stageTechTask(t){const title=String(t.sarcina||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();if(/siguranta|securitate|evacuare|acces public|capacitate|incendiu/.test(title))return false;return ['echipament','tehnician'].includes(t.modul)||t.modul==='tehnic'&&/rider|echipament|proba.*sunet|sunet.*proba|soundcheck|tehnicien|tehnician|test.*(?:sunet|lumini)|sonorizare|lumini/.test(title);}
-function techApplicable(e,t){return technicalMode(e)!=='fara_tehnic'||!stageTechTask(t);}
+function techApplicable(e,t){const mode=technicalMode(e),code=t.cod||t.sablon;if(code==='TECH_BASIC')return mode==='tehnic_basic';if(code==='TECH_OWN_COORD')return mode==='tehnic_organizator';return !mode||mode==='tehnic_republica'||!stageTechTask(t);}
+function customTech(e){const mode=technicalMode(e);return !mode||mode==='tehnic_republica';}
+function autoTechExempt(t){return ['Automat: evenimentul nu necesită tehnic.','Automat: necesarul tehnic selectat nu include această sarcină.'].includes(t.motiv);}
 function estimatedPeople(e){const v=e?.participanti;if(v===null||v===undefined||String(v).trim()==='')return null;const n=Number(v);return Number.isSafeInteger(n)&&n>=0?n:null;}
 function estimateLabel(e){const n=estimatedPeople(e);return n===null?'Estimare necompletată':n+' persoane estimate';}
 function estimatedTraffic(events){return events.reduce((a,e)=>{const n=estimatedPeople(e);if(n===null)a.missing++;else{a.known++;a.total+=n;}return a;},{known:0,missing:0,total:0});}
