@@ -31,7 +31,25 @@ assert.equal(ev("documentException_({eventId:'e1',expectedModified:'1',enabled:t
 assert.equal(ev("documentException_({eventId:'e1',expectedModified:'1',enabled:true,reason:'Aprobat fără contract'}).ok"),true);
 assert.equal(ev("documentCompleteness_(rows,docs,legacy)[0].missingContract"),false);
 assert.equal(ev("documentException_({eventId:'e1',expectedModified:event.modificatLa,enabled:false}).ok"),true);
+ev(`var signedTask=(id,eventId,extra={})=>({id,eventId,modul:'contract',sarcina:'Contract semnat',responsabil:'Ioana',stare:'De făcut',...extra});
+tasks=[signedTask('t1','e1'),signedTask('t2','e4'),signedTask('t3','e2'),signedTask('t4','e1',{sarcina:'Avans încasat'}),signedTask('t5','e1',{stare:'Nu se aplică'}),signedTask('t6','e1',{stare:'Anulată'})];
+docs.push({eventId:'e1',tip:'Contract',titlu:'Link simplu',url:'https://example.test/contract.pdf'});
+syncUploadedContractTasks_(rows);
+`);
+assert.equal(ev("tasks[0].stare"),'De făcut');ev("docs=[]");
 assert.equal(ev("upload('Contract','contract 378.pdf',pdf1).row.titlu"),'contract 378.pdf');
+assert.equal(ev("tasks.map(x=>x.stare).join(',')"),'Gata,Gata,De făcut,De făcut,Nu se aplică,Anulată');
+assert.equal(ev("syncUploadedContractTasks_(rows).length"),0);
+ev("tasks.push(signedTask('historical','e1'));");
+assert.equal(ev("syncUploadedContractTasks_(rows).length"),1);
+assert.equal(ev("tasks.find(t=>t.id==='historical').stare"),'Gata');
+// Production grouping alone cannot imply financial sharing.
+ev("rows.push({...event,id:'p1',productionId:'p',module:'contract'},{...event,id:'p2',productionId:'p',module:'contract'});tasks.push(signedTask('shared','p1',{productionId:'p'}));docs.push({id:'pd',eventId:'p1',tip:'Contract',documentKey:'contract'});");
+assert.equal(ev("syncUploadedContractTasks_(rows).length"),0);
+ev("rows.find(e=>e.id==='p2').sharedContractId='p1'");
+assert.equal(ev("syncUploadedContractTasks_(rows).length"),1);assert.equal(ev("tasks.find(t=>t.id==='shared').stare"),'Gata');
+ev("rows=rows.filter(e=>!e.productionId);docs=docs.filter(d=>d.id!=='pd');tasks=[]");
+
 assert.equal(ev("upload('Anexă','anexa 2.pdf',pdf2,'Anexa 2').ok"),true);
 assert.equal(ev("upload('Anexă','anexa revizuită.pdf',pdf3,'2').ok"),true);
 assert.equal(ev("upload('Anexă','anexa revizuită.pdf',pdf3,'2').duplicate"),true);
