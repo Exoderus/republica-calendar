@@ -66,7 +66,27 @@ function taskMatchesState(t,filter,today){
 function isPublishable(e){return e.status==='Confirmat'&&e.vizibil==='Public'&&e.aprobatPublicare==='DA'&&!!e.descrierePublic&&safeHttps(e.afis)&&(!splitIds(e.module).includes('bilete')||safeHttps(e.bilLink));}
 function actualDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s||''))return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
 function actualTime(s){return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s||'');}
-function eventInterval(e,ignoreRental=false){let start=dayN(e.montajData||e.data)*1440+(minOf(e.montaj)??minOf(e.acces)??minOf(e.start)??0);const base=dayN(e.data)*1440,st=minOf(e.start)??0;let fin=minOf(e.demontaj)??minOf(e.sfarsit)??st+120;if(fin<=st)fin+=1440;const r=minOf(e.rentalStart),z=minOf(e.rentalEnd);return !ignoreRental&&r!==null&&z!==null&&r!==z?[Math.min(start,base+r),Math.max(base+fin,base+z+(z<r?1440:0))]:[start,base+fin];}
+function eventInterval(e,ignoreRental=false){
+ const base=dayN(e.data)*1440,st=minOf(e.start)??0,last=e.dataSfarsit&&e.dataSfarsit>e.data?dayN(e.dataSfarsit)*1440:base;
+ const m=minOf(e.montaj),ac=minOf(e.acces),start=m!==null?(e.montajData?dayN(e.montajData)*1440+m:base+Math.min(m,st)):base+Math.min(ac??st,st);
+ if(last===base){let f=minOf(e.demontaj)??minOf(e.sfarsit)??st+120;if(f<=st)f+=1440;const r=minOf(e.rentalStart),z=minOf(e.rentalEnd);return !ignoreRental&&r!==null&&z!==null&&r!==z?[Math.min(start,base+r),Math.max(base+f,base+z+(z<r?1440:0))]:[start,base+f];}
+ let fin=minOf(e.sfarsit)??st+120;if(last===base&&fin<=st)fin+=1440;let finish=last+fin;
+ const teardown=minOf(e.demontaj);if(teardown!==null){let d=last+teardown;while(d<finish)d+=1440;finish=d;}
+ const r=minOf(e.rentalStart),z=minOf(e.rentalEnd);return !ignoreRental&&r!==null&&z!==null&&(last>base||r!==z)?[Math.min(start,base+r),Math.max(finish,last+z+(last===base&&z<r?1440:0))]:[start,finish];
+}
+// Day projections are display-only: all entries keep the original ID and financial record.
+function eventCoversDay(e,day){return e.data<=day&&(e.dataSfarsit||e.data)>=day;}
+function eventDayCopies(events,from,to){
+ return events.flatMap(e=>{
+  if(e._montaj||!e.dataSfarsit||e.dataSfarsit<=e.data)return (!from||e.data>=from)&&(!to||e.data<=to)?[e]:[];
+  const start=from&&from>e.data?from:e.data,end=to&&to<e.dataSfarsit?to:e.dataSfarsit;
+  if(start>end)return [];
+  const out=[];for(let day=start;day<=end;day=addDaysIso(day,1)){
+    out.push({...e,data:day,_originalData:e.data,_dayRange:day===e.data?e.start+'–24:00':day===e.dataSfarsit?'00:00–'+e.sfarsit:'Toată ziua',start:day===e.data?e.start:'00:00',sfarsit:day===e.dataSfarsit?e.sfarsit:'24:00'});
+  }return out;
+ }).sort((a,b)=>(a.data+(a.start||'')).localeCompare(b.data+(b.start||'')));
+}
+
 function timeLabel(n){n=((n%1440)+1440)%1440;return String(Math.floor(n/60)).padStart(2,'0')+':'+String(n%60).padStart(2,'0');}
 function maxConcurrent(rows,start,end){const marks=[];rows.forEach(r=>{const a=r.start>start?r.start:start,b=r.end<end?r.end:end;if(a<b){marks.push([a,+r.cantitate]);marks.push([b,-r.cantitate]);}});marks.sort((a,b)=>a[0].localeCompare(b[0])||a[1]-b[1]);let current=0,max=0;marks.forEach(m=>{current+=m[1];max=Math.max(current,max);});return max;}
 
