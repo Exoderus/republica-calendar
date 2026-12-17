@@ -64,6 +64,10 @@ function taskMatchesState(t,filter,today){
 }
 
 function isPublishable(e){return e.status==='Confirmat'&&e.vizibil==='Public'&&e.aprobatPublicare==='DA'&&!!e.descrierePublic&&safeHttps(e.afis)&&(!splitIds(e.module).includes('bilete')||safeHttps(e.bilLink));}
+// Empty is unknown, not zero. Never substitute room capacity or ticket sales.
+function estimatedPeople(e){const v=e?.participanti;if(v===null||v===undefined||String(v).trim()==='')return null;const n=Number(v);return Number.isSafeInteger(n)&&n>=0?n:null;}
+function estimateLabel(e){const n=estimatedPeople(e);return n===null?'Estimare necompletată':n+' persoane estimate';}
+function estimatedTraffic(events){return events.reduce((a,e)=>{const n=estimatedPeople(e);if(n===null)a.missing++;else{a.known++;a.total+=n;}return a;},{known:0,missing:0,total:0});}
 function actualDate(s){if(!/^\d{4}-\d{2}-\d{2}$/.test(s||''))return false;const d=new Date(s+'T00:00:00Z');return !isNaN(d)&&d.toISOString().slice(0,10)===s;}
 function actualTime(s){return /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(s||'');}
 function eventInterval(e,ignoreRental=false){

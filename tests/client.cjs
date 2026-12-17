@@ -18,6 +18,13 @@ const e=s=>vm.runInContext(s,ctx);
  assert.equal(e("eventDayCopies([festival],'2027-06-20','2027-06-22').map(x=>x.id+':'+x._dayRange).join(',')"),'fest:Toată ziua,fest:00:00–22:00');
  assert.equal(e("eventDayCopies([festival],'2027-06-22','2027-06-24').length"),0);
  assert.equal(e("programDocumentState({id:'other',data:'2027-06-20',start:'03:00',sfarsit:'04:00',spatiu:'Sala mare',status:'Confirmat'},[festival]).conflicts.length"),1);
+ // Attendance estimates are optional and distinct from capacity or actual ticket sales.
+ assert.equal(e("estimatedPeople({participanti:'',capacitate:700,bilVandute:42})"),null);
+ assert.equal(e("estimatedPeople({participanti:0})"),0);
+ assert.equal(e("estimatedPeople({participanti:'125'})"),125);
+ assert.equal(e("estimatedPeople({participanti:'12.5'})"),null);
+ assert.equal(e("estimatedPeople({participanti:-1})"),null);
+ assert.equal(e("JSON.stringify(estimatedTraffic([{participanti:'100'},{participanti:0},{participanti:''}]))"),'{"known":2,"missing":1,"total":100}');
  // Contract parent selection excludes films and historical/invalid candidates,
  // but never clears the already associated contract on edit.
  e(`var parentRows=[

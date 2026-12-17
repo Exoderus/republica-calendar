@@ -206,7 +206,7 @@ function cardHtml(e) {
     <div class="body">
       <div class="time">${esc(e._montaj ? 'de la ' + e.start : timeRange(e))} · ${esc(e.spatiu)}${e._montaj ? ' <span class="badge b-Montaj">Montaj pentru ' + esc(shortDay(e._montaj)) + '</span>' : statusBadge(e)}</div>
       <div class="title">${esc(shown(e.titlu))}</div>
-      <div class="meta">${esc([e.tip, e.responsabil, shown(e.client)].filter(Boolean).join(' · '))}</div>
+      <div class="meta">${esc([e.tip, e.responsabil, shown(e.client),!isBlock(e)&&estimateLabel(e)].filter(Boolean).join(' · '))}</div>
       ${e._montaj ? '' : progHtml(e)}${readyBadge(e)}
     </div></div>`;
 }
@@ -619,7 +619,7 @@ $('ov').onclick = e => { if (e.target === $('ov')) closeSheet(); };
 const FIELDS = [
   ['tip','Tip'],['spatiu','Spațiu'],['data','Data de început'],['dataSfarsit','Data de sfârșit'],['start','Ora început'],['sfarsit','Ora sfârșit'],
   ['status','Status'],['optiunePana','Opțiune valabilă până la'],['responsabil','Responsabil'],
-  ['client','Client / partener'],['contact','Contact'],['adusDe','Contact adus de'],['sprijinTehnic','Sprijin tehnic la montaj'],['participanti','Participanți estimați'],
+  ['client','Client / partener'],['contact','Contact'],['adusDe','Contact adus de'],['sprijinTehnic','Sprijin tehnic la montaj'],['participanti','Număr persoane estimate'],
   ['valoare','Valoare (lei)'],['avans','Avans contractual (lei)'],['pachetBar','Pachet bar inclus (lei)'],['barInterval','Bar: interval'],
   ['bilPlatforma','Bilete: platformă'],['bilLink','Bilete: link'],['capacitate','Capacitate'],['bilVandute','Bilete vândute'],
   ['tehnic','Necesar tehnic / de închiriat de la noi'],['bar','Bar și consum'],['note','Note'],
@@ -923,6 +923,7 @@ function openForm(e, prefill) {
       <div><label>Tip</label><select id="f_tip">${opts(L.tipuri, v.tip, '—')}</select></div>
       <div><label>Status</label><select id="f_status">${L.statusuri.concat(L.statusuri.includes(v.status) ? [] : [v.status]).map(x => `<option value="${esc(x)}" ${x === v.status ? 'selected' : ''}>${esc(x === 'Opțiune' ? 'Opțiune (propusă, neconfirmată)' : x)}</option>`).join('')}</select></div>
     </div>
+    <label for="f_participanti">Număr persoane estimate</label><input id="f_participanti" type="number" min="0" step="1" value="${f('participanti')}" placeholder="Necunoscut"><div class="hint">Estimare pentru pregătirea și personalul barului; actualizează când ai informații noi.</div>
     <div class="box">
       <div class="boxh">Orar tehnic, montaj și demontaj</div>
       <div class="row2">
@@ -986,7 +987,6 @@ function openForm(e, prefill) {
         <div><label>Avans contractual (lei)</label><input id="f_avans" inputmode="decimal" value="${f('avans')}"><div class="hint">Nu reprezintă încasare. Contabilitatea confirmă separat.</div></div>
       </div>
       <label>Pachet bar inclus pentru Organizator (lei)</label><input id="f_pachetBar" inputmode="decimal" value="${f('pachetBar')}">
-      <label>Participanți estimați</label><input id="f_participanti" inputmode="numeric" value="${f('participanti')}">
       <label>Bar și consum</label><textarea id="f_bar">${f('bar')}</textarea>
     </details>
     ${!isNew ? `<details ${['spectatoriReali','consumBar','feedback'].some(k => v[k] !== '' && v[k] != null) ? 'open' : ''}><summary>După eveniment</summary>
@@ -1104,6 +1104,7 @@ function submit(e, force) {
   if(input.dataSfarsit>input.data&&!input.sfarsit)return toast('Completează ora de sfârșit pentru evenimentul de mai multe zile.');
   if (!input.spatiu) return toast('Alege spațiul.');
   if (!input.start) return toast('Lipsește ora de început.');
+  if(input.participanti!==''&&estimatedPeople(input)===null)return toast('Introdu un număr întreg, pozitiv sau zero, de persoane estimate.');
   const badT = ['start','sfarsit','montaj','demontaj','proba','acces'].find(k => input[k] && !actualTime(input[k]));
   if (badT) return toast('Verifică ora „' + input[badT] + '”. Scrie de forma 19:30.', 4000);
   if (input.status === 'Opțiune' && (!e || e.status !== 'Opțiune') && (!input.optiunePana || input.optiunePana < optMin(input.data))) {
