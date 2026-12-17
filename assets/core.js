@@ -14,6 +14,17 @@ function holdDeadline(date,start,hours,now=Date.now()){
  for(let j=0;j<3;j++){const p=Object.fromEntries(fmt.formatToParts(new Date(instant)).map(x=>[x.type,x.value]));instant+=target-Date.parse(p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute+':00Z');}
  return instant<=now?'':new Date(Math.min(now+hours*3600000,instant)).toISOString();
 }
+// New contract associations use active non-film events from today onward.
+// An already selected contract remains available, regardless of its date/category.
+function contractParentOptions(rows,current,today,archived=[]){
+ const selected=current.sharedContractId||'';
+ const eligible=(rows||[]).filter(x=>x.id&&x.id!==current.id&&(x.id===selected||
+   (!x.sharedContractId&&x.status!=='Anulat'&&x.arhivat!=='DA'&&!x._montaj&&!isFilmEvent(x)&&!isHold(x)&&!/^Blocaj/i.test(x.tip||'')&&actualDate(x.data)&&x.data>=today)));
+ if(selected&&!eligible.some(x=>x.id===selected)){
+   eligible.push((archived||[]).find(x=>x.id===selected)||{id:selected,titlu:'Contract deja asociat',data:'',start:''});
+ }
+ return eligible.sort((a,b)=>(a.data+a.start).localeCompare(b.data+b.start));
+}
 function managerialCalendarCounts(rows){
  const events={total:0,confirmed:0,options:0,other:0},screenings={total:0,confirmed:0,options:0,other:0};
  for(const e of rows||[]){
