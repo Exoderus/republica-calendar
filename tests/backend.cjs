@@ -809,4 +809,31 @@ test('no technical requirements omit only relevant automatic tasks, preserve saf
  assert.equal(ev("fixtureTasks.filter(t=>t.stare==='De făcut').map(t=>t.sablon).join(',')"),'S');
  ev("fixtureTasks=oldTasksTech;fixtureEvents=oldEventsTech;fixtureTemplates=oldTplTech;readAll_=oldReadTech;readTable_=oldTableTech;readTemplates_=oldTemplatesTech;writeTableRow_=oldWriteTech;appendTableRows_=oldAppendTech");
 });
+test('historical preparation is removed from active scope without losing post-event or shared work',()=>{ev("var histEvents=[{id:'old',data:'2026-12-03',status:'Confirmat'},{id:'today',data:'2026-12-18',status:'Confirmat'},{id:'fest',data:'2026-12-10',dataSfarsit:'2026-12-21',status:'Confirmat'},{id:'cancel',data:'2026-12-20',status:'Anulat'},{id:'p1',productionId:'p',data:'2026-12-03',status:'Confirmat'},{id:'p2',productionId:'p',data:'2026-12-20',status:'Confirmat'}];");
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',sablon:'S11',termen:'2026-11-23'},histEvents,'2026-12-18')"),false);
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',sablon:'S16',termen:'2026-11-23'},histEvents,'2026-12-18')"),false);
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',sablon:'S17',termen:'2026-12-05'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',sablon:'DOC_RESTANT:invoice'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',modul:'dupa',sablon:'S23'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',sablon:'CIN05'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',termen:'2026-12-20'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({eventId:'old',termen:'2026-12-02'},histEvents,'2026-12-18')"),false);
+ assert.equal(ev("operationalTaskInScope_({eventId:'today',sablon:'S11'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({eventId:'fest',sablon:'S11'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({eventId:'cancel',sablon:'S11'},histEvents,'2026-12-18')"),false);
+ assert.equal(ev("operationalTaskInScope_({eventId:'p1',productionId:'p',sablon:'S11'},histEvents,'2026-12-18')"),true);
+ assert.equal(ev("operationalTaskInScope_({termen:'2026-12-01'},histEvents,'2026-12-18')"),true);
+});
+test('daily email omits past preparation and preserves separate financial follow-up',()=>{
+ const emails=[],sandbox=vm.createContext({console,Date,Map,Set,Math,JSON,Number,String,Array,Object,Utilities:{formatDate:()=> '2026-12-18'},MailApp:{sendEmail:x=>emails.push(x)}});
+ vm.runInContext(fs.readFileSync('server/Code.gs','utf8')+'\n'+fs.readFileSync('server/Operations.gs','utf8'),sandbox);
+ vm.runInContext(`
+ readAll_=()=>[{id:'old',data:'2026-12-03',titlu:'Old show',start:'18:30',status:'Confirmat'},{id:'future',data:'2026-12-19',titlu:'Future show',status:'Confirmat'},{id:'oldopt',data:'2026-12-02',titlu:'Old option',status:'Opțiune',optiunePana:'2026-12-01'}];
+ readTable_=()=>[{eventId:'old',sablon:'S11',sarcina:'Old rider',responsabil:'Ioana',termen:'2026-11-23',stare:'De făcut',critica:'DA'},{eventId:'old',sablon:'S17',sarcina:'Final invoice',responsabil:'Ioana',termen:'2026-12-05',stare:'De făcut'},{eventId:'future',sablon:'S11',sarcina:'Future rider',responsabil:'Ioana',termen:'2026-12-15',stare:'De făcut',critica:'DA'}];
+ readTemplates_=()=>[];team_=()=>[{name:'Mihai',role:'Manager',email:'manager@example.com'},{name:'Ioana',role:'Comercial',email:'event@example.com'}];barDigestRows_=()=>[];barDigestLines_=()=>[];
+ sendDigests_('2026-12-18',[],'','');
+ `,sandbox);
+ assert.equal(emails.length,2);
+ for(const mail of emails){assert(!mail.htmlBody.includes('Old rider'));assert(!mail.htmlBody.includes('Old option'));assert(mail.htmlBody.includes('Future rider'));assert(mail.htmlBody.includes('Financiar · după eveniment'));assert(mail.htmlBody.includes('Final invoice'));}
+});
 console.log(checks.length+' backend checks passed');
