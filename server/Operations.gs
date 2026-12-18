@@ -2240,8 +2240,8 @@ function nbKey_(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f
 function nbNameKey_(x){return nbKey_(x).replace(/ (s r l|srl|s a|sa|s r l d|srld)$/,'').trim();}
 function nbEmail_(x){return String(x||'').trim().toLowerCase();}
 function nbPhone_(x){return String(x||'').replace(/\D/g,'').replace(/^(0040|40)(?=\d{9}$)/,'0');}
-function nbEligible_(u){return !!u&&!u.readonly&&!u.accounting&&!u.taskOnly&&(u.manager||NB_PEOPLE.includes(nbKey_(u.name))||u.role==='Comercial');}
-function nbMembers_(){return team_().filter(p=>{const key=nbKey_(p.name);return p.role!=='Proiecție'&&p.role!=='Contabilitate'&&(NB_PEOPLE.includes(key)||['Manager','Comercial'].includes(p.role));}).map(p=>({name:p.name,email:nbEmail_(p.email)}));}
+function nbEligible_(u){return !!u&&!u.readonly&&!u.accounting&&!u.taskOnly&&NB_PEOPLE.includes(nbKey_(u.name));}
+function nbMembers_(){return team_().filter(p=>{const key=nbKey_(p.name);return p.role!=='Proiecție'&&p.role!=='Contabilitate'&&NB_PEOPLE.includes(key);}).map(p=>({name:p.name,email:nbEmail_(p.email)}));}
 function nbReady_(){const sh=ss_().getSheetByName(NB_SHEET);return !!sh&&sh.getLastRow()>=1&&sh.getMaxColumns()>=NB_COLS.length&&sh.getRange(1,1,1,NB_COLS.length).getDisplayValues()[0].every((v,i)=>v===NB_COLS[i]);}
 function migrateNewBusiness(){
  const lock=LockService.getScriptLock();lock.waitLock(30000);

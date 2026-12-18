@@ -52,6 +52,13 @@ assert(run('plan({...act(),stage:"În negociere"},diana).payload'));
 assert.equal(run("state().history.filter(h=>h.first).length"),1);
 assert.equal(run('actionAllowed_(viewer,"new_business")'),false);
 assert.equal(run('actionAllowed_(mara,"new_business")'),true);
+assert.equal(run("nbEligible_({name:'Alina',role:'Comercial',email:'alina@example.test'})"),false);
+assert.equal(run("nbEligible_({name:'Other Manager',manager:true})"),false);
+assert.equal(run("nbEligible_({name:'Ioana',role:'Comercial'})"),true);
+assert.equal(run("nbEligible_({name:'MATEI JR.',role:'Comunicare'})"),true);
+assert.equal(run("nbEligible_({name:'Mihai',manager:true,readonly:true})"),false);
+run("team_=()=>[...members,{name:'Alina',role:'Comercial',email:'alina@example.test'},{name:'Matei Jr',role:'Comunicare',email:'mateijr@example.test'},{name:'Ioana',role:'Comercial',email:'ioana@example.test'}]");
+assert.equal(run("nbMembers_().map(x=>x.name).sort().join(',')"),'Diana,Ioana,Mara,Matei Jr,Mihai');
 // Exercise server path with replay, lock and idempotent retry, without touching calendar.
 run(`
 var locked=false,flushed=0,writes=0;
