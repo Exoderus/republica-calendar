@@ -58,6 +58,8 @@ render=function(){
  document.body.classList.toggle('no-finance',!S.data.user.finance);
  document.body.classList.toggle('accounting-only',!!S.data.user.accounting);
  if(S.data.user.accounting&&S.view!=='downloads')S.view='financiar';
+ const nbTab=document.querySelector('[data-view=newbusiness]');if(nbTab){nbTab.hidden=!S.data.newBusiness?.ready;const pending=S.data.newBusiness?.help?.filter(h=>!h.closed&&h.targets.includes(String(S.data.user.email||'').toLowerCase())&&!h.responses.some(r=>r.author===String(S.data.user.email||'').toLowerCase())).length||0;nbTab.textContent='New Business'+(pending?' ('+pending+')':'');}
+ if(S.view==='newbusiness'&&!S.data.newBusiness?.ready)S.view='acasa';
  if(!S.data.user.finance&&S.view==='financiar')S.view='acasa';
  document.body.classList.toggle('no-publish',!S.data.user.publish);
  document.body.classList.toggle('manager',!!S.data.user.manager);
@@ -70,7 +72,7 @@ render=function(){
  $('filters').style.display=standard?'':'none';$('q').style.display=S.view==='agenda'?'':'none';
  if(!CONFIG.demo)$('environmentBanner').textContent='OPERATIONS V2 · '+(S.data.templateWarning|| (S.data.version===2?'serviciu configurat':'backend incompatibil'));
  if(standard)renderFilters();
- const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance,downloads:renderDownloads,ai:renderAi,ture:renderBar};
+ const views={acasa:renderHome,agenda:renderAgenda,sapt:renderWeek,luna:renderMonth,sarcini:renderTasks,cinema:renderCinema,productii:renderProductions,resurse:renderResources,publicare:renderPublishing,management:renderManagement,financiar:renderFinance,downloads:renderDownloads,ai:renderAi,ture:renderBar,newbusiness:renderNewBusiness};
  (views[S.view]||renderHome)();
 };
 renderHome=function(){

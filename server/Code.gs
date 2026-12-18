@@ -74,6 +74,7 @@ function doPost(e) {
     USER_ = me;
     if (req.action === 'bootstrap') return json_(getData());
     if (!actionAllowed_(me,req.action)) return json_({ error: 'forbidden', message: 'Nu ai dreptul de a efectua această operațiune.' });
+    if (req.action === 'new_business') return json_(nbAction_(req));
     if (req.action === 'bar_offer') return json_(barOffer_(req));
     if (req.action === 'bar_save') return json_(barSave_(req));
     if (req.action === 'bar_reply') return json_(barChange_(req,false));
@@ -171,7 +172,7 @@ function getData() {
     if(docReady) syncDocumentArrears_(all);
     events.forEach(e => delete e._row);
     return redactData_({
-      version: 2, documentReady:docReady, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
+      version: 2, newBusiness:nbSnapshot_(), documentReady:docReady, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
       ...(USER_.finance ? {commissionRates:true, ...invoiceSnapshot_(), ...signatureSnapshot_(), financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
       lists: readLists_(),
       ...(USER_.manager ? {cinemaSync:eventbookSyncSummary_()} : {}),
