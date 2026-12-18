@@ -15,7 +15,7 @@ const {chromium}=require('playwright'),assert=require('node:assert/strict');
  });
  await page.getByRole('button',{name:'Lună',exact:true}).click();
  await page.locator('.pill[data-id="DE4"] .doc-calendar-pending').waitFor();
- assert(await page.locator('.legend').getByText('Documente restante',{exact:true}).isVisible());
+ assert.match(await page.locator('.legend').innerText(),/Documente restante/);
  await page.evaluate(()=>{S.data.documentCompleteness[0].invoiceOverdue=true;renderMonth();});
  assert.equal(await page.locator('.pill[data-id="DE4"] .doc-calendar-risk:not(.doc-calendar-pending)').count(),1);
  await page.evaluate(()=>{S.data.documentCompleteness[0].invoiceOverdue=false;openDetail('DE4');});
