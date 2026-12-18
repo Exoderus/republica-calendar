@@ -110,7 +110,7 @@ async function api(action, extra) {
   if (CONFIG.demo) return demoApi(action,extra||{});
   const pl = jwtPayload(TOKEN) || {};
   if (!TOKEN || (pl.exp && pl.exp * 1000 < Date.now() + 30000)) { store.del(AUTH_KEY); startLogin(true); throw new Error('expired'); }
-  const r = await fetch(CONFIG.SERVICE_URL, { method: 'POST', body: JSON.stringify(Object.assign({ token: TOKEN, action }, extra || {})) });
+  const r = await fetch(CONFIG.SERVICE_URL, { method: 'POST', body: JSON.stringify(Object.assign({ token: TOKEN, action, nbFlow:2 }, extra || {})) });
   const j = await r.json();
   if (j && j.error === 'unauthorized') { store.del(AUTH_KEY); startLogin(true); throw new Error('expired'); }
   if (j && j.error === 'not_member') { loginScreen('Contul Google' + (j.email ? ' ' + j.email : '') + ' nu este autorizat. Alege un cont autorizat sau contactează administratorul platformei.'); store.del(AUTH_KEY); throw new Error('not_member'); }

@@ -72,9 +72,9 @@ function doPost(e) {
     const me = member_(who.email);
     if (!me) return json_({ error: 'not_member', email: who.email });
     USER_ = me;
-    if (req.action === 'bootstrap') return json_(getData());
+    if (req.action === 'bootstrap') {const data=getData();if(req.nbFlow!==2&&data.newBusiness)data.newBusiness={ready:false};return json_(data);}
     if (!actionAllowed_(me,req.action)) return json_({ error: 'forbidden', message: 'Nu ai dreptul de a efectua această operațiune.' });
-    if (req.action === 'new_business') return json_(nbAction_(req));
+    if (req.action === 'new_business') return json_(req.nbFlow===2?nbAction_(req):{error:'Actualizează aplicația (reîncarcă pagina) pentru New Business.'});
     if (req.action === 'bar_offer') return json_(barOffer_(req));
     if (req.action === 'bar_save') return json_(barSave_(req));
     if (req.action === 'bar_reply') return json_(barChange_(req,false));

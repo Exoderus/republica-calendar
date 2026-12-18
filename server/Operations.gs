@@ -2265,7 +2265,7 @@ function nbReplay_(rows){
    const item=p[key],i=state[key].findIndex(x=>x.id===item.id);
    if(i<0)state[key].push(item);else state[key][i]=item;
   }
-  state.history.push({id:r.id,actor:r.actor,actorName:r.actorName,at:r.at,action:r.action,orgId:p.orgId||'',oppId:p.oppId||'',helpId:p.helpId||'',detail:p.detail||'',channel:p.channel||'',first:p.first===true,stage:p.stage||''});
+  state.history.push({id:r.id,actor:r.actor,actorName:r.actorName,at:r.at,action:r.action,orgId:p.orgId||'',oppId:p.oppId||'',helpId:p.helpId||'',detail:p.detail||'',channel:p.channel||'',first:p.first===true,stage:p.stage||'',approached:p.approached||''});
  }
  return state;
 }
@@ -2276,71 +2276,97 @@ function nbSnapshot_(){
  return {ready:true,members:nbMembers_(),...nbRead_()};}catch(e){console.error('New Business unavailable',e);return {ready:false};}
 }
 function nbString_(v,max=1000){return String(v==null?'':v).trim().slice(0,max);}
+// Linked opportunities inherit the organizer owner; unlinked ones have their own exclusive owner.
+function nbResponsible_(state,opp){return opp&&(opp.orgId?state.organizations.find(x=>x.id===opp.orgId):opp);}
+function nbApproach_(h){return !!h.channel&&h.channel!=='Actualizare internă'&&(h.action==='activity'||h.action==='opportunity');}
 function nbPlan_(state,req,user,members,events,at,id){
  const fail=error=>({error}),mode=req.mode,me=nbEmail_(user.email),text=nbString_;
- const org=state.organizations.find(x=>x.id===req.orgId),opp=state.opportunities.find(x=>x.id===req.oppId);
- const member=mail=>members.find(x=>x.email===mail),owner=org&&org.owner===me,manager=!!user.manager;
+ const opp=state.opportunities.find(x=>x.id===req.oppId),org=state.organizations.find(x=>x.id===(opp?opp.orgId:req.orgId));
+ const member=mail=>members.find(x=>x.email===mail),manager=!!user.manager,principal=opp?nbResponsible_(state,opp):org,owner=principal?.owner===me;
  const payload={orgId:org?.id||'',oppId:opp?.id||'',detail:''};
  if(!nbEligible_(user)||!me||!member(me))return fail('Acces New Business refuzat.');
+ const current=()=>opp&&opp.revision===req.revision&&(!opp.orgId||org&&org.revision===req.orgRevision);
+ const orgData=(existing,fields)=>{
+  const name=text(fields.name,180),email=nbEmail_(text(fields.email,180)),phone=text(fields.phone,60),contact=text(fields.contact,180);
+  if(!name||!nbNameKey_(name))return fail('Completează numele organizatorului.');
+  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail('Email invalid.');
+  if(phone&&nbPhone_(phone).length<7)return fail('Telefon invalid.');
+  const duplicate=state.organizations.find(x=>x.id!==existing?.id&&(nbNameKey_(x.name)===nbNameKey_(name)||email&&nbEmail_(x.email)===email||phone&&nbPhone_(x.phone)===nbPhone_(phone)));
+  if(duplicate)return fail('Organizator deja înregistrat: '+duplicate.name+' · '+(duplicate.ownerName||'nepreluat')+'. Folosește fișa existentă.');
+  return {item:{...existing,id:existing?.id||id,name,email,phone,contact,notes:text(fields.notes),owner:existing?.owner||'',ownerName:existing?.ownerName||'',revision:id}};
+ };
+ const activity=(fields,item,initial=false)=>{
+  const stage=text(fields.stage,40),channel=text(fields.channel,40),detail=text(fields.detail,2000),approached=text(fields.approached,180),next=text(fields.next,400),due=text(fields.due,10);
+  const closed=['Contract semnat','Renunțat / pierdut'].includes(stage),reason=text(fields.reason,500);
+  if(!NB_STAGES.includes(stage)||stage==='Identificat'||!['Telefon','Email','Întâlnire','WhatsApp','Alt canal','Actualizare internă'].includes(channel)||!detail||channel!=='Actualizare internă'&&!approached||!closed&&(!next||!validDate_(due))||stage==='Renunțat / pierdut'&&!reason)return fail('Completează persoana abordată, canalul, rezultatul, etapa și următorul pas cu termen (sau motivul pierderii).');
+  if(initial&&['Opțiune','Contract semnat','Renunțat / pierdut'].includes(stage))return fail('Înregistrează întâi oportunitatea, apoi actualizează etapa.');
+  const related=h=>h.oppId===item.id||!!item.orgId&&(h.orgId===item.orgId||state.opportunities.some(x=>x.id===h.oppId&&x.orgId===item.orgId));
+  if(channel==='Actualizare internă'&&!state.history.some(h=>related(h)&&nbApproach_(h)))return fail('Înregistrează întâi o abordare efectivă.');
+  if(stage==='Opțiune'&&(!item.eventId||!events.some(e=>e.id===item.eventId&&['Opțiune','Confirmat'].includes(e.status)&&e.arhivat!=='DA'&&!holdExpired_(e))))return fail('Creează rezervarea în Calendar și asociaz-o mai întâi.');
+  if(stage==='Contract semnat'&&(!item.eventId||!events.some(e=>e.id===item.eventId&&e.status==='Confirmat'&&e.arhivat!=='DA')))return fail('Asociază întâi evenimentul confirmat din Calendar.');
+  payload.opportunities={...item,stage,next:closed?'':next,due:closed?'':due,lostReason:stage==='Renunțat / pierdut'?reason:'',approached:approached||item.approached||'',revision:id};
+  payload.channel=channel;payload.stage=stage;payload.approached=approached;payload.first=channel!=='Actualizare internă'&&!state.history.some(h=>related(h)&&nbApproach_(h));
+  payload.detail=detail+(reason?' · Motiv: '+reason:'');return null;
+ };
  if(mode==='organization'){
   if(req.orgId&&!org)return fail('Organizator inexistent.');
   if(org&&!owner&&!manager)return fail('Doar owner-ul sau managerul poate modifica organizatorul.');
   if(org&&org.revision!==req.revision)return fail('Date modificate între timp. Reîncarcă.');
-  const name=text(req.name,180),email=nbEmail_(text(req.email,180)),phone=text(req.phone,60),contact=text(req.contact,180);
-  if(!name||!nbNameKey_(name))return fail('Completează numele organizatorului.');
-  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail('Email invalid.');
-  if(phone&&nbPhone_(phone).length<7)return fail('Telefon invalid.');
-  const duplicate=state.organizations.find(x=>x.id!==org?.id&&(nbNameKey_(x.name)===nbNameKey_(name)||email&&nbEmail_(x.email)===email||phone&&nbPhone_(x.phone)===nbPhone_(phone)));
-  if(duplicate)return fail('Organizator deja înregistrat: '+duplicate.name+' · '+(duplicate.ownerName||'nepreluat')+'. Folosește fișa existentă.');
-  payload.organizations={...org,id:org?.id||id,name,email,phone,contact,notes:text(req.notes),owner:org?.owner||'',ownerName:org?.ownerName||'',revision:id};
-  payload.orgId=payload.organizations.id;payload.detail=org?'Date organizator actualizate':'Organizator identificat: '+name;
- }else if(mode==='claim'||mode==='transfer'){
-  if(!org||org.revision!==req.revision)return fail('Organizator modificat între timp. Reîncarcă.');
-  if(mode==='claim'&&org.owner)return fail('Organizator deja preluat de '+org.ownerName+'.');
-  if(mode==='transfer'&&(!manager||!org.owner||!text(req.reason)))return fail('Transferul necesită manager, owner existent și motiv.');
+  const r=orgData(org,req);if(r.error)return r;
+  payload.organizations=r.item;payload.orgId=r.item.id;payload.detail=org?'Date organizator actualizate':'Organizator identificat: '+r.item.name;
+ }else if(mode==='claim'||mode==='transfer'||mode==='transferOpportunity'){
+  const p=mode==='transferOpportunity'?opp:org;
+  if(!p||p.revision!==req.revision||mode==='transferOpportunity'&&p.orgId)return fail('Fișă modificată între timp. Reîncarcă.');
+  if(mode==='claim'&&p.owner)return fail('Organizator deja preluat de '+p.ownerName+'.');
+  if(mode!=='claim'&&(!manager||!p.owner||!text(req.reason)))return fail('Transferul necesită manager, owner existent și motiv.');
   const next=mode==='claim'?member(me):member(nbEmail_(req.target));
-  if(!next||next.email===org.owner)return fail('Owner invalid sau neschimbat.');
-  payload.organizations={...org,owner:next.email,ownerName:next.name,revision:id};
-  payload.detail=mode==='claim'?'Preluat de '+next.name:'Transfer '+org.ownerName+' → '+next.name+': '+text(req.reason);
+  if(!next||next.email===p.owner)return fail('Owner invalid sau neschimbat.');
+  payload[mode==='transferOpportunity'?'opportunities':'organizations']={...p,owner:next.email,ownerName:next.name,revision:id};
+  payload.detail=mode==='claim'?'Preluat de '+next.name:'Transfer '+p.ownerName+' → '+next.name+': '+text(req.reason);
  }else if(mode==='opportunity'){
-  if(!org)return fail('Selectează organizatorul.');
-  if(req.oppId&&(!opp||opp.orgId!==org.id))return fail('Oportunitate inexistentă.');
+  if(req.oppId&&!opp||req.orgId&&!org||opp&&String(req.orgId||'')!==String(opp.orgId||''))return fail('Oportunitate sau organizator inexistent; asociază organizatorul separat.');
   if(opp&&(!owner&&!manager||opp.revision!==req.revision))return fail('Doar owner-ul sau managerul poate edita versiunea curentă.');
+  if(!opp&&org?.owner&&org.owner!==me)return fail('Organizator deja preluat de '+org.ownerName+'. Coordonează cu owner-ul.');
   const title=text(req.title,220),sourceUrl=text(req.sourceUrl,800),due=text(req.due,10);
-  if(!title||!['Critică','Ridicată','Normală','Scăzută'].includes(req.priority)||due&&!validDate_(due)||sourceUrl&&!safeUrl_(sourceUrl))return fail('Titlu, prioritate, termen sau link invalid.');
-  if(state.opportunities.some(x=>x.orgId===org.id&&x.id!==opp?.id&&nbKey_(x.title)===nbKey_(title)))return fail('Oportunitate deja înregistrată pentru acest organizator.');
-  payload.opportunities={...opp,id:opp?.id||id,orgId:org.id,title,category:text(req.category,80),sourceUrl,source:text(req.source,200),tour:text(req.tour),proposal:text(req.proposal),space:text(req.space,100),period:text(req.period,120),priority:req.priority,due,next:text(req.next,400),stage:opp?.stage||'Identificat',lostReason:opp?.lostReason||'',eventId:opp?.eventId||'',createdAt:opp?.createdAt||at,createdBy:opp?.createdBy||me,revision:id};
-  payload.oppId=payload.opportunities.id;payload.detail=opp?'Fișă oportunitate actualizată':'Oportunitate identificată: '+title;
+  if(!title||!nbKey_(title)||!['Critică','Ridicată','Normală','Scăzută'].includes(req.priority)||due&&!validDate_(due)||sourceUrl&&!safeUrl_(sourceUrl))return fail('Titlu, prioritate, termen sau link invalid.');
+  const duplicate=state.opportunities.find(x=>x.id!==opp?.id&&nbKey_(x.title)===nbKey_(title));
+  if(duplicate)return fail('Oportunitate deja înregistrată: '+duplicate.title+' · '+(nbResponsible_(state,duplicate)?.ownerName||'nepreluat')+'.');
+  if(!opp&&org&&!org.owner){payload.organizations={...org,owner:me,ownerName:member(me).name,revision:id};}
+  const item={...opp,id:opp?.id||id,orgId:org?.id||'',title,category:text(req.category,80),sourceUrl,source:text(req.source,200),tour:text(req.tour),proposal:text(req.proposal),space:text(req.space,100),period:text(req.period,120),priority:req.priority,due,next:text(req.next,400),stage:opp?.stage||'Identificat',lostReason:opp?.lostReason||'',eventId:opp?.eventId||'',approached:opp?.approached||'',createdAt:opp?.createdAt||at,createdBy:opp?.createdBy||me,owner:org?'':opp?.owner||me,ownerName:org?'':opp?.ownerName||member(me).name,revision:id};
+  payload.opportunities=item;payload.oppId=item.id;payload.detail=opp?'Fișă oportunitate actualizată':'Oportunitate identificată: '+title;
+  if(!opp&&(!req.stage||req.stage==='Identificat')&&(text(req.approached)||text(req.channel)||text(req.detail)))return fail('Alege stadiul discuției pentru a înregistra abordarea.');
+  if(!opp&&req.stage&&req.stage!=='Identificat'){const err=activity(req,item,true);if(err)return err;payload.detail='Oportunitate preluată: '+title+' · '+payload.detail;}
+ }else if(mode==='attachOrganizer'){
+  if(!opp||opp.orgId||!current()||!owner&&!manager)return fail('Doar owner-ul sau managerul poate asocia organizatorul la versiunea curentă.');
+  const target=req.targetOrgId?state.organizations.find(x=>x.id===req.targetOrgId):null;
+  if(req.targetOrgId&&(!target||target.revision!==req.targetOrgRevision))return fail('Organizator modificat între timp. Reîncarcă.');
+  if(target?.owner&&target.owner!==opp.owner)return fail('Conflict de owner: organizatorul este preluat de '+target.ownerName+'. Managerul trebuie să transfere oportunitatea înainte de asociere.');
+  let item=target;
+  if(!item){const r=orgData(null,req);if(r.error)return r;item=r.item;}
+  if(!item.owner){item={...item,owner:opp.owner,ownerName:opp.ownerName,revision:id};payload.organizations=item;}
+  payload.orgId=item.id;payload.opportunities={...opp,orgId:item.id,owner:'',ownerName:'',revision:id};payload.detail='Organizator asociat: '+item.name+' · Owner: '+item.ownerName;
  }else if(mode==='activity'){
-  if(!org||!opp||opp.orgId!==org.id||opp.revision!==req.revision||org.revision!==req.orgRevision)return fail('Fișă modificată între timp. Reîncarcă.');
-  if(!owner)return fail('Abordarea poate fi înregistrată numai de owner: '+(org.ownerName||'preia organizatorul întâi')+'.');
-  const stage=text(req.stage,40),channel=text(req.channel,40),detail=text(req.detail,2000),next=text(req.next,400),due=text(req.due,10);
-  const closed=['Contract semnat','Renunțat / pierdut'].includes(stage),reason=text(req.reason,500);
-  if(!NB_STAGES.includes(stage)||stage==='Identificat'||!['Telefon','Email','Întâlnire','WhatsApp','Alt canal','Actualizare internă'].includes(channel)||!detail||!closed&&(!next||!validDate_(due))||stage==='Renunțat / pierdut'&&!reason)return fail('Completează canalul, rezultatul, etapa și următorul pas cu termen (sau motivul pierderii).');
-  if(channel==='Actualizare internă'&&!state.history.some(h=>h.orgId===org.id&&h.action==='activity'&&h.channel!=='Actualizare internă'))return fail('Înregistrează întâi o abordare efectivă.');
-  if(stage==='Opțiune'&&(!opp.eventId||!events.some(e=>e.id===opp.eventId&&['Opțiune','Confirmat'].includes(e.status)&&e.arhivat!=='DA'&&!holdExpired_(e))))return fail('Creează rezervarea în Calendar și asociaz-o mai întâi.');
-  if(stage==='Contract semnat'&&(!opp.eventId||!events.some(e=>e.id===opp.eventId&&e.status==='Confirmat'&&e.arhivat!=='DA')))return fail('Asociază întâi evenimentul confirmat din Calendar.');
-  payload.opportunities={...opp,stage,next:closed?'':next,due:closed?'':due,lostReason:stage==='Renunțat / pierdut'?reason:'',revision:id};
-  payload.channel=channel;payload.stage=stage;payload.first=channel!=='Actualizare internă'&&!state.history.some(h=>h.orgId===org.id&&h.action==='activity'&&h.channel!=='Actualizare internă');
-  payload.detail=detail+(reason?' · Motiv: '+reason:'');
+  if(!current())return fail('Fișă modificată între timp. Reîncarcă.');
+  if(!owner)return fail('Abordarea poate fi înregistrată numai de owner: '+(principal?.ownerName||'preia organizatorul întâi')+'.');
+  const err=activity(req,opp);if(err)return err;
  }else if(mode==='link'){
-  if(!org||!opp||opp.orgId!==org.id||opp.revision!==req.revision||!owner&&!manager)return fail('Acces sau versiune invalidă.');
+  if(!opp||opp.revision!==req.revision||!owner&&!manager)return fail('Acces sau versiune invalidă.');
   const eid=text(req.eventId,100),event=events.find(e=>e.id===eid&&e.arhivat!=='DA'&&e.status!=='Anulat');
   if(!event||holdExpired_(event)||!['Opțiune','Confirmat'].includes(event.status)||state.opportunities.some(x=>x.id!==opp.id&&x.eventId===eid))return fail('Selectează o rezervare/eveniment activ, neasociat.');
   payload.opportunities={...opp,eventId:eid,revision:id};payload.detail='Referință Calendar: '+eid+' · '+event.titlu;
  }else if(mode==='help'){
-  if(!org||!opp||opp.orgId!==org.id||!owner||opp.revision!==req.revision||org.revision!==req.orgRevision)return fail('Doar owner-ul poate cere sprijin pentru versiunea curentă.');
+  if(!current()||!owner)return fail('Doar owner-ul poate cere sprijin pentru versiunea curentă.');
   const targets=Array.isArray(req.targets)?[...new Set(req.targets.map(nbEmail_))]:[],message=text(req.message,1200);
   if(!message||!targets.length||targets.some(t=>t===me||!member(t)))return fail('Selectează colegii activi și descrie sprijinul necesar.');
-  payload.help={id,orgId:org.id,oppId:opp.id,requester:me,requesterName:user.name,targets,createdAt:at,message,responses:[],closed:false,revision:id};
+  payload.help={id,orgId:org?.id||'',oppId:opp.id,requester:me,requesterName:user.name,targets,createdAt:at,message,responses:[],closed:false,revision:id};
   payload.helpId=id;payload.detail='Sprijin solicitat: '+message;
  }else if(mode==='reply'||mode==='closeHelp'){
   const h=state.help.find(x=>x.id===req.helpId);
   if(!h||h.closed||h.revision!==req.revision)return fail('Solicitare închisă sau modificată. Reîncarcă.');
-  const o=state.organizations.find(x=>x.id===h.orgId),message=text(req.message,1200);
+  const related=state.opportunities.find(x=>x.id===h.oppId),p=nbResponsible_(state,related),message=text(req.message,1200);
   if(mode==='reply'&&(!h.targets.includes(me)||!message))return fail('Doar colegii solicitați pot răspunde.');
-  if(mode==='closeHelp'&&o?.owner!==me&&!manager)return fail('Doar owner-ul sau managerul poate închide solicitarea.');
-  payload.orgId=h.orgId;payload.oppId=h.oppId;payload.helpId=h.id;
+  if(mode==='closeHelp'&&p?.owner!==me&&!manager)return fail('Doar owner-ul sau managerul poate închide solicitarea.');
+  payload.orgId=related?.orgId||h.orgId;payload.oppId=h.oppId;payload.helpId=h.id;
   payload.help={...h,closed:mode==='closeHelp',responses:mode==='reply'?[...h.responses,{author:me,name:user.name,at,message}]:h.responses,revision:id};
   payload.detail=mode==='reply'?'Răspuns: '+message:'Solicitare închisă';
  }else return fail('Acțiune New Business invalidă.');
