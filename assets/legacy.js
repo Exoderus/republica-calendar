@@ -622,7 +622,7 @@ const FIELDS = [
   ['client','Client / partener'],['contact','Contact'],['adusDe','Contact adus de'],['sprijinTehnic','Sprijin tehnic la montaj'],['participanti','Număr persoane estimate'],
   ['valoare','Valoare (lei)'],['avans','Avans contractual (lei)'],['pachetBar','Pachet bar inclus (lei)'],['barInterval','Bar: interval'],
   ['bilPlatforma','Bilete: platformă'],['bilLink','Bilete: link'],['capacitate','Capacitate'],['bilVandute','Bilete vândute'],
-  ['tehnic','Necesar tehnic / de închiriat de la noi'],['bar','Bar și consum'],['note','Note'],
+  ['tehnic','Necesar tehnic / de închiriat de la noi'],['bar','Bar și consum'],['note','Altele · Observații și cerințe speciale'],
   ['spectatoriReali','Spectatori reali'],['consumBar','Consum bar realizat (lei)'],['feedback','Feedback client'],
   ['montaj','Montaj de la'],['demontaj','Demontaj până la'],['deschide','Deschide la montaj'],['inchide','Închide după demontaj'],
   ['echipOrg','Vin cu echipamentul lor'],['configurare','Configurare sală'],['contactTehnic','Contact tehnic organizator'],
@@ -970,7 +970,7 @@ function openForm(e, prefill) {
       <div><label>Capacitate</label><input id="f_capacitate" inputmode="numeric" value="${f('capacitate')}"></div></div>
       <div class="row2"><div><label>Bilete: link</label><input id="f_bilLink" value="${f('bilLink')}"></div>
       <div><label>Bilete vândute</label><input id="f_bilVandute" inputmode="numeric" value="${f('bilVandute')}"></div></div></div>
-    <label>Note</label><textarea id="f_note">${f('note')}</textarea>
+    <div id="fOtherBox"><label for="f_note">Altele · Observații și cerințe speciale</label><textarea id="f_note" rows="4" placeholder="Solicitări speciale, particularități, promoții sau alte informații utile echipei…">${f('note')}</textarea><div class="hint">Opțional · Informații interne, nepublice.</div></div>
     <details id="pubDet" ${v.titluPublic || v.descrierePublic || v.afis || v.aprobatPublicare ? 'open' : ''}><summary>Program public (site, ziar-meniu, ecrane)</summary>
       <div class="row2">
         <div><label>Vizibil</label><select id="f_vizibil">${opts(['Public','Privat'], v.vizibil || defVizibil(v.tip))}</select></div>

@@ -11,7 +11,18 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  // Production selection is no longer visible in either event form; existing groups survive.
  await page.evaluate(()=>openForm(null));
  assert.equal(await page.locator('#qProduction').getAttribute('type'),'hidden');
+ const extraNote='Promoție bar 10 lei\nSolicitare specială: acces lateral <test>';
+ await page.getByLabel('Altele · Observații și cerințe speciale',{exact:true}).fill(extraNote);
+ await page.locator('#qHold').click();assert.equal(await page.locator('#holdNote').inputValue(),extraNote);
+ await page.locator('#holdBack').click();assert.equal(await page.locator('#qNote').inputValue(),extraNote);
+ await page.setViewportSize({width:393,height:844});assert(await page.locator('#qNote').isVisible());
  await page.locator('#qFull').click();
+ assert(await page.locator('#f_note').isVisible());
+ await page.setViewportSize({width:1440,height:1000});
+ assert.equal(await page.locator('#f_note').inputValue(),extraNote);
+ assert.equal(await page.locator('#fOtherBox').evaluate(el=>el.parentElement.dataset.section),'Rezervare');
+ assert(await page.locator('#fOtherBox').evaluate(el=>el===el.parentElement.lastElementChild));
+ assert.equal(await page.evaluate(()=>readForm(null).note),extraNote);
  assert.equal(await page.locator('#f_productionId').getAttribute('type'),'hidden');
  assert.equal(await page.locator('#f_productionId').inputValue(),'');
  assert(await page.evaluate(()=>[...$('f_sharedContractId').options].filter(o=>o.value).every(o=>{const x=S.data.events.find(e=>e.id===o.value);return x&&x.data>=S.data.now&&!isFilmEvent(x);})));
@@ -215,7 +226,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  console.log('tabs',await page.locator('#sheet .section-tabs').innerText());
  for(const t of ['Sarcini','Tehnic','Documente','Resurse','Comunicare','Activitate'])await page.locator('#sheet .section-tabs button').filter({hasText:t}).click();
  await page.locator('#dEdit').click();await page.locator('#sheet .section-tabs').waitFor();console.log('edit tabs',await page.locator('#sheet .section-tabs').innerText());await page.locator('#sheet .section-tabs button').filter({hasText:'Tehnic'}).click();assert(await page.locator('#configurareBox').isHidden());await page.locator('#sheet .section-tabs button').filter({hasText:'Rezervare'}).click();await page.locator('#f_spatiu').selectOption('Republica Culture Hub');await page.locator('#sheet .section-tabs button').filter({hasText:'Tehnic'}).click();assert(await page.locator('#configurareBox').isVisible());await page.locator('#fCancel').click();await page.locator('#dClose').click();
- await page.locator('#btnNew').click();await page.locator('#qTitle').fill('Test concert');await page.locator('#qType').selectOption('Concert');await page.locator('#qDate').fill('2026-12-24');await page.locator('#qSpace').selectOption('Sala mare');await page.locator('#qCreate').click();await page.locator('#dClose').waitFor();assert(await page.evaluate(()=>S.data.events.some(e=>e.titlu==='Test concert')));await page.locator('#dClose').click();
+ await page.locator('#btnNew').click();await page.locator('#qTitle').fill('Test concert');await page.locator('#qType').selectOption('Concert');await page.locator('#qDate').fill('2026-12-24');await page.locator('#qSpace').selectOption('Sala mare');await page.locator('#qNote').fill(extraNote);await page.locator('#qCreate').click();await page.locator('#dClose').waitFor();assert.equal(await page.evaluate(()=>S.data.events.find(e=>e.titlu==='Test concert').note),extraNote);await page.locator('.section-tabs button[data-section="Rezumat"]').click();assert.match(await page.locator('#sheet').innerText(),/Altele · Observații și cerințe speciale/);assert.match(await page.locator('#sheet').innerText(),/Solicitare specială: acces lateral <test>/);await page.locator('#dEdit').click();assert.equal(await page.locator('#f_note').inputValue(),extraNote);await page.locator('#fCancel').click();await page.locator('#dClose').click();
  // HOLD works on a mobile viewport, with minimal details and no billing data.
  await page.setViewportSize({width:393,height:844});await page.locator('#fab').click();await page.locator('#qHold').click();
  await page.locator('#holdSpace').selectOption('Sala mare');await page.locator('#holdDate').fill(await page.evaluate(()=>{let d=new Date(Date.now()+15*86400000);while(S.data.events.some(e=>e.data===d.toISOString().slice(0,10)))d.setUTCDate(d.getUTCDate()+1);return d.toISOString().slice(0,10);}));await page.locator('#holdHours').selectOption('24');
