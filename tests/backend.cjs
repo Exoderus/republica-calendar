@@ -767,6 +767,15 @@ test('V3 direct payment query does not invoke model even for more than 100 rows'
  assert.match(ev("aiChat_({question:'Ce evenimente avem încasate în decembrie'}).result.answer"),/10000,00 RON/);
  ev("getData=v3OldGet;contractAiReady_=v3OldReady;aiExecute_=v3OldExec;USER_=v3OldUser");
 });
+test('V3 contract value question bypasses AI, counts the shared principal once and distinguishes missing from zero',()=>{
+ ev(`var amountD={...v3D,events:[...v3D.events,{id:'cinema',titlu:'Film',data:'2026-12-10',status:'Confirmat',tip:CINEMA_TYPE},{id:'missing',titlu:'Eveniment fără sumă',data:'2026-12-14',status:'Confirmat',tip:'Concert'},{id:'option',titlu:'Opțiune',data:'2026-12-14',status:'Opțiune',valoare:8000}],archivedFinancialEvents:[{id:'arch',titlu:'Arhivat',data:'2026-12-01',status:'Confirmat',valoare:1000,arhivat:'DA'}]};var savedGet=getData,savedReady=contractAiReady_,savedExec=aiExecute_,savedUser=USER_;getData=()=>amountD;contractAiReady_=()=>true;USER_=v3User;aiExecute_=()=>{throw Error('must not invoke model')};`);
+ const answer=ev("aiChat_({question:'Ce valoare au contractele din decembrie 2026?'}).result.answer");
+ assert.match(answer,/23000,00 RON/);assert.match(answer,/4 înregistrări cu valoare/);assert.match(answer,/1 evenimente confirmate fără valoare/);
+ assert.equal(ev("aiFinanceDirectAnswer_('Ce valoare au contractele din decembrie 2026?',amountD,{finance:false},[])"),null);
+ assert.equal(ev("aiFinanceDirectAnswer_('Ce valoare au contractele semnate din decembrie 2026?',amountD,v3User,[])"),null);
+ assert.match(ev("aiFinanceDirectAnswer_('Care este valoarea totală a contractelor din decembrie 2026?',amountD,v3User,[]).result.answer"),/23000,00 RON/);
+ ev("getData=savedGet;contractAiReady_=savedReady;aiExecute_=savedExec;USER_=savedUser");
+});
 test('V3 HOLD proposal is a validated draft, never a reservation',()=>{
  ev("var v3Hold={space:'Sala mare',date:'2026-12-11',start:'18:00',end:'20:00',hours:72,title:'Ofertă'};v3D.lists={spatii:[{name:'Sala mare'}]}");
  assert.equal(ev("aiHoldDraft_(v3Hold,'Rezervă sala mare vineri la 18 pentru 72h',v3D,v3User).holdHours"),72);

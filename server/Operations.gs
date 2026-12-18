@@ -1587,6 +1587,14 @@ function aiMoney_(cents){return cents===null?'necunoscut':(cents/100).toFixed(2)
 function aiFinanceDirectAnswer_(question,d,user,history,remembered=''){
  if(!aiFinanceAllowed_(user))return null;
  const q=aiNorm_(question),month=aiChatMonth_(question,d.now,history,remembered),priorFinance=history.some(h=>h.role==='user'&&aiFinanceIntent_(h.text));
+ // A simple aggregate must never depend on the language model or a sampled context.
+ const contractValue=/^(?:ce valoare au contractele|care este valoarea (?:totala a |a )?contractelor|cat (?:valoreaza contractele|am contractat|avem contractat)|ce suma (?:am|avem) contractat(?:a)?|care este totalul contractelor)(?: confirmate)? (?:in|din|pentru|pe) (?:luna )?(?:ianuarie|februarie|martie|aprilie|mai|iunie|iulie|august|septembrie|octombrie|noiembrie|decembrie)(?: 20\d{2})?$/.test(q);
+ if(contractValue&&month){
+  const rows=aiFinanceRows_(d).filter(r=>r.status==='Confirmat'&&String(r.date||'').startsWith(month)&&(r.type!==CINEMA_TYPE||r.contract!==null||r.received>0||r.invoiceDocs>0));
+  const totals=aiFinanceSum_(rows),known=rows.filter(r=>r.contract!==null),scope='Registru financiar · '+month+' (luna evenimentului principal)';
+  const answer=!d.financeReady?'Registrul financiar nu este configurat. Nu pot confirma valoarea contractuală.':!rows.length?'Nu există contracte confirmate înregistrate pentru '+month+'.': 'Valoarea contractuală cunoscută · '+month+': '+aiMoney_(totals.contractCents)+' (fără TVA), din '+known.length+' înregistrări cu valoare.'+(totals.missing?' '+totals.missing+' evenimente confirmate fără valoare contractuală; totalul este parțial.':'')+' Contractele comune sunt numărate o singură dată, în luna evenimentului principal. Proiecțiile obișnuite fără date financiare nu sunt incluse. Suma nu reprezintă încasări.';
+  return {ok:true,cached:false,result:{answer,tasks:[],window:month,conversationMonth:month,source:scope,sources:known.slice(0,40).map(r=>({eventId:r.id,title:r.title,date:r.date,kind:'finance'}))}};
+ }
  const named=aiFinanceRows_(d).filter(r=>[r,...r.linked].some(e=>{const title=aiNorm_(e.title),words=title.split(' ').filter(w=>w.length>=4);return title.length>=4&&(q.includes(title)||words.some(w=>w.length>=5&&q.split(' ').includes(w)));})).filter(r=>!month||String(r.date||'').startsWith(month)||r.linked.some(x=>String(x.date||'').startsWith(month)));
  const list=/^(?:ce|care)(?: sunt)? (?:evenimente|contracte).*\b(?:incasat\w*|achitat\w*|platit\w*)\b/.test(q)&&!/\b(?:de incasat|de platit|neincasat\w*|neplatit\w*|neachitat\w*|nu)\b/.test(q);
  const total=/^(?:cat|cati bani|ce suma|care este totalul)\b/.test(q)&&/\b(?:incas\w*|contractat\w*|restant\w*)\b/.test(q)&&!/\b(?:comision\w*|profit\w*|dator\w*|cost\w*|cheltu\w*|pe fiecare|fiecare|cate)\b/.test(q);
