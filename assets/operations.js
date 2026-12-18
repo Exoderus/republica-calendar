@@ -868,12 +868,16 @@ function refreshAiUsage(){if(!canManageAiCost())return;const uid=aiUserKey(S.dat
 
 // Multi-document panel, enabled only after a compatible backend migration.
 const UPLOAD_DOCUMENT_TYPES=['Contract','Anexă','Act adițional','Factură','Dovadă plată','Proces-verbal','Altul'];
-function documentRiskText(e){
- if(!S.data.documentReady||e._montaj||isHold(e)||e.status==='Anulat')return '';
+function documentRiskItems(e){
+ if(!S.data.documentReady||e._montaj||isHold(e)||e.status==='Anulat')return [];
  const x=(S.data.documentCompleteness||[]).find(d=>d.eventId===e.id);
- return x?.required?[x.missingContract?'Lipsă contract':'',x.missingInvoice?'Lipsă factură':''].filter(Boolean).join(' · '):'';
+ if(!x?.required)return [];
+ return [['Contract',x.missingContract,x.contractDue,x.contractOverdue],['Factură finală',x.missingInvoice,x.invoiceDue,x.invoiceOverdue]].filter(a=>a[1]).map(([label,_,due,overdue])=>({label,due,overdue:!!overdue,text:label+(overdue?(label==='Contract'?' restant':' restantă'):' de încărcat')+(due?' · termen '+due:' · termen nestabilit')}));
 }
-function documentRiskBadge(e){const t=documentRiskText(e);return t?cap(t,'red'):'';}
+function documentRiskText(e){return documentRiskItems(e).map(x=>x.text).join(' · ');}
+function documentRiskBadge(e){return documentRiskItems(e).map(x=>cap(x.text,x.overdue?'red':'amber')).join('');}
+function documentCalendarRisk(e){const items=documentRiskItems(e);if(!items.length)return '';const overdue=items.some(x=>x.overdue);return ' <span class="doc-calendar-risk '+(overdue?'':'doc-calendar-pending')+'" aria-label="'+esc(documentRiskText(e))+'" title="'+esc(documentRiskText(e))+'">!</span>';}
+function documentCalendarLegend(){return S.data.documentReady?'<span><span class="doc-calendar-risk doc-calendar-pending">!</span> Documente de încărcat (termen nedepășit/nestabilit)</span><span><span class="doc-calendar-risk">!</span> Documente restante</span>':'';}
 function documentDisplayName(x){return x.documentKey?x.titlu:String(x.titlu||'').replace(/^Contract PDF — /,'');}
 function documentLogicalKey(x){return x.documentKey||(isUploadedContract(x)?'contract':x.id);}
 function documentOwner(e){return e.sharedContractId?S.data.events.concat(S.data.archivedFinancialEvents||[]).find(x=>x.id===e.sharedContractId)||e:e;}

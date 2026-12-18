@@ -27,6 +27,21 @@ ctx.pdf1=pdf('contract');ctx.pdf2=pdf('annex');ctx.pdf3=pdf('annex revised');ctx
 assert.equal(ev("documentCompleteness_(rows,docs,legacy)[0].missingContract"),true);
 assert.equal(ev("documentCompleteness_(rows,docs,legacy)[1].required"),false);
 assert.equal(ev("documentCompleteness_(rows,docs,legacy)[2].required"),false);
+// A confirmed rental without client or price still needs documents; deadlines are actual task dates.
+ev(`var pending=[{...event,id:'nc',client:'',valoare:'',data:'2027-04-15'},{...event,id:'free',client:'',valoare:0},{...event,id:'hold',status:'Opțiune'},{...event,id:'cancel',status:'Anulat'},{...event,id:'shared',sharedContractId:'nc'}];
+var deadlines=[{eventId:'nc',sablon:'S15',termen:'2026-12-22',stare:'De făcut'},{eventId:'nc',sablon:'S17',termen:'2027-04-17',stare:'De făcut'},{eventId:'nc',sablon:'S15',termen:'2026-12-01',stare:'Anulată'}];`);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-18')[0].required"),true);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-18')[0].missingContract"),true);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-18')[0].contractDue"),'2026-12-22');
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-22')[0].contractOverdue"),false);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-23')[0].contractOverdue"),true);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-23')[0].invoiceOverdue"),false);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2027-04-18')[0].invoiceOverdue"),true);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-18').slice(1,4).every(x=>!x.required)"),true);
+assert.equal(ev("documentCompleteness_(pending,[],[],deadlines,'2026-12-23')[4].contractOverdue"),true);
+assert.equal(ev("documentCompleteness_(pending,[],[],[],'2027-04-18')[0].contractOverdue"),false);
+assert.equal(ev("documentCompleteness_(pending,[{eventId:'nc',tip:'Contract'}],[],deadlines,'2027-04-18')[0].contractOverdue"),false);
+assert.equal(ev("documentCompleteness_(pending,[],[{eventId:'nc'}],deadlines,'2027-04-18')[0].invoiceOverdue"),false);
 assert.equal(ev("documentException_({eventId:'e1',expectedModified:'1',enabled:true,reason:''}).ok"),undefined);
 assert.equal(ev("documentException_({eventId:'e1',expectedModified:'1',enabled:true,reason:'Aprobat fără contract'}).ok"),true);
 assert.equal(ev("documentCompleteness_(rows,docs,legacy)[0].missingContract"),false);

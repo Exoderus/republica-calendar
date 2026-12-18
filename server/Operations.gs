@@ -2072,12 +2072,21 @@ function syncUploadedContractTasks_(events,docs=documentRows_()){
   }
   return changed;
 }
-function documentCompleteness_(events,docs,legacyInvoices){
+function documentCompleteness_(events,docs,legacyInvoices,tasks=[],today=''){
+  // Document expectations apply to confirmed paid (or not-yet-priced) rentals, not to the client field.
+  // Deadlines come from the existing signed-contract/final-invoice tasks, including manual adjustments.
+  const dueFor=(owner,event,code)=>{
+    const dates=id=>tasks.filter(t=>t.eventId===id&&t.sablon===code&&!['Anulată','Nu se aplică'].includes(t.stare)&&validDate_(t.termen)).map(t=>t.termen).sort();
+    return dates(owner.id)[0]||dates(event.id)[0]||'';
+  };
   return events.map(e=>{
     const owner=events.find(x=>x.id===e.sharedContractId)||e;
-    const required=e.status==='Confirmat'&&e.tip==='Închiriere sală'&&!!(e.client||owner.client)&&!(owner.valoare!==''&&owner.valoare!=null&&Number(owner.valoare)===0);
+    const required=e.status==='Confirmat'&&e.tip==='Închiriere sală'&&!(owner.valoare!==''&&owner.valoare!=null&&Number(owner.valoare)===0);
     const rows=docs.filter(x=>x.eventId===owner.id||owner.productionId&&x.productionId===owner.productionId);
-    return {eventId:e.id,required,missingContract:required&&!owner.faraContractMotiv&&!rows.some(x=>x.tip==='Contract'),missingInvoice:required&&!rows.some(x=>x.tip==='Factură')&&!legacyInvoices.some(x=>x.eventId===owner.id)};
+    const missingContract=required&&!owner.faraContractMotiv&&!rows.some(x=>x.tip==='Contract');
+    const missingInvoice=required&&!rows.some(x=>x.tip==='Factură')&&!legacyInvoices.some(x=>x.eventId===owner.id);
+    const contractDue=required?dueFor(owner,e,'S15'):'',invoiceDue=required?dueFor(owner,e,'S17'):'';
+    return {eventId:e.id,required,missingContract,missingInvoice,contractDue,invoiceDue,contractOverdue:!!(missingContract&&contractDue&&today&&contractDue<today),invoiceOverdue:!!(missingInvoice&&invoiceDue&&today&&invoiceDue<today)};
   });
 }
 function documentArrears_(events,docs,legacyInvoices,ledger,today=Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd')){
