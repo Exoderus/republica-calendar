@@ -33,6 +33,7 @@ function actionAllowed_(user,action){
   if(!user)return false;
   if(['bootstrap','downloads_list','downloads_get'].includes(action))return true;
   if(['ai_usage','ai_budget'].includes(action))return aiCostOwner_(user);
+  if(action==='new_business')return nbEligible_(user);
   if(action==='bar_save')return (!!user.manager&&!user.readonly)||barCoordinator_(user);
   if(action==='bar_cancel')return !!user.manager&&!user.readonly;
   if(action==='bar_reply'||action==='bar_offer')return !user.readonly&&!user.accounting&&!user.taskOnly;
@@ -2228,4 +2229,145 @@ function migrateMultipleDocuments(){
     }
     return {ok:true,backupId:backup.getId()};
   }finally{lock.releaseLock();}
+}
+
+/** New Business. One append-only private journal; a single row is the atomic change. */
+const NB_SHEET='NewBusinessJournal';
+const NB_COLS=['id','actor','actorName','at','action','payload'];
+const NB_STAGES=['Identificat','Abordat','În discuție','Opțiune','Ofertă transmisă','În negociere','Contract semnat','Renunțat / pierdut'];
+const NB_PEOPLE=['mihai','ioana','mara','diana','matei jr'];
+function nbKey_(x){return String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();}
+function nbNameKey_(x){return nbKey_(x).replace(/ (s r l|srl|s a|sa|s r l d|srld)$/,'').trim();}
+function nbEmail_(x){return String(x||'').trim().toLowerCase();}
+function nbPhone_(x){return String(x||'').replace(/\D/g,'').replace(/^(0040|40)(?=\d{9}$)/,'0');}
+function nbEligible_(u){return !!u&&!u.readonly&&!u.accounting&&!u.taskOnly&&NB_PEOPLE.includes(nbKey_(u.name));}
+function nbMembers_(){return team_().filter(p=>{const key=nbKey_(p.name);return p.role!=='Proiecție'&&p.role!=='Contabilitate'&&NB_PEOPLE.includes(key);}).map(p=>({name:p.name,email:nbEmail_(p.email)}));}
+function nbReady_(){const sh=ss_().getSheetByName(NB_SHEET);return !!sh&&sh.getLastRow()>=1&&sh.getMaxColumns()>=NB_COLS.length&&sh.getRange(1,1,1,NB_COLS.length).getDisplayValues()[0].every((v,i)=>v===NB_COLS[i]);}
+function migrateNewBusiness(){
+ const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+  const ss=ss_();if(ss.getSheetByName(NB_SHEET)){if(!nbReady_())throw Error('Registru incompatibil. Nicio modificare.');return {ok:true,alreadyInstalled:true};}
+  const file=DriveApp.getFileById(operationsProperty_('OPERATIONS_SHEET_ID')),parents=file.getParents(),parent=parents.hasNext()?parents.next():DriveApp.getRootFolder();
+  const folders=parent.getFoldersByName('Backup calendar'),folder=folders.hasNext()?folders.next():parent.createFolder('Backup calendar');
+  const copy=file.makeCopy('Calendar backup înainte de New Business '+Utilities.formatDate(new Date(),TZ,'yyyy-MM-dd HHmmss'),folder);
+  if(!copy||!copy.getId()||copy.getId()===file.getId())throw Error('Backup nereușit.');
+  const check=SpreadsheetApp.openById(copy.getId());
+  if(ss.getSheets().some(s=>!check.getSheetByName(s.getName())||check.getSheetByName(s.getName()).getLastRow()!==s.getLastRow()||check.getSheetByName(s.getName()).getLastColumn()!==s.getLastColumn()))throw Error('Backup neverificat.');
+  const sh=ss.insertSheet(NB_SHEET);sh.getRange(1,1,1,NB_COLS.length).setValues([NB_COLS]);sh.setFrozenRows(1);
+  return {ok:true,backupId:copy.getId()};
+ }finally{lock.releaseLock();}
+}
+function nbReplay_(rows){
+ const state={organizations:[],opportunities:[],help:[],history:[]};
+ for(const r of rows){
+  const p=JSON.parse(r.payload);if(!p||typeof p!=='object')throw Error('Invalid New Business journal');
+  for(const key of ['organizations','opportunities','help'])if(p[key]){
+   const item=p[key],i=state[key].findIndex(x=>x.id===item.id);
+   if(i<0)state[key].push(item);else state[key][i]=item;
+  }
+  state.history.push({id:r.id,actor:r.actor,actorName:r.actorName,at:r.at,action:r.action,orgId:p.orgId||'',oppId:p.oppId||'',helpId:p.helpId||'',detail:p.detail||'',channel:p.channel||'',first:p.first===true,stage:p.stage||''});
+ }
+ return state;
+}
+function nbRead_(){return nbReplay_(readTable_(NB_SHEET,NB_COLS,[]));}
+function nbSnapshot_(){
+ if(!nbEligible_(USER_))return null;
+ try{if(!nbReady_())return {ready:false};
+ return {ready:true,members:nbMembers_(),...nbRead_()};}catch(e){console.error('New Business unavailable',e);return {ready:false};}
+}
+function nbString_(v,max=1000){return String(v==null?'':v).trim().slice(0,max);}
+function nbPlan_(state,req,user,members,events,at,id){
+ const fail=error=>({error}),mode=req.mode,me=nbEmail_(user.email),text=nbString_;
+ const org=state.organizations.find(x=>x.id===req.orgId),opp=state.opportunities.find(x=>x.id===req.oppId);
+ const member=mail=>members.find(x=>x.email===mail),owner=org&&org.owner===me,manager=!!user.manager;
+ const payload={orgId:org?.id||'',oppId:opp?.id||'',detail:''};
+ if(!nbEligible_(user)||!me||!member(me))return fail('Acces New Business refuzat.');
+ if(mode==='organization'){
+  if(req.orgId&&!org)return fail('Organizator inexistent.');
+  if(org&&!owner&&!manager)return fail('Doar owner-ul sau managerul poate modifica organizatorul.');
+  if(org&&org.revision!==req.revision)return fail('Date modificate între timp. Reîncarcă.');
+  const name=text(req.name,180),email=nbEmail_(text(req.email,180)),phone=text(req.phone,60),contact=text(req.contact,180);
+  if(!name||!nbNameKey_(name))return fail('Completează numele organizatorului.');
+  if(email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return fail('Email invalid.');
+  if(phone&&nbPhone_(phone).length<7)return fail('Telefon invalid.');
+  const duplicate=state.organizations.find(x=>x.id!==org?.id&&(nbNameKey_(x.name)===nbNameKey_(name)||email&&nbEmail_(x.email)===email||phone&&nbPhone_(x.phone)===nbPhone_(phone)));
+  if(duplicate)return fail('Organizator deja înregistrat: '+duplicate.name+' · '+(duplicate.ownerName||'nepreluat')+'. Folosește fișa existentă.');
+  payload.organizations={...org,id:org?.id||id,name,email,phone,contact,notes:text(req.notes),owner:org?.owner||'',ownerName:org?.ownerName||'',revision:id};
+  payload.orgId=payload.organizations.id;payload.detail=org?'Date organizator actualizate':'Organizator identificat: '+name;
+ }else if(mode==='claim'||mode==='transfer'){
+  if(!org||org.revision!==req.revision)return fail('Organizator modificat între timp. Reîncarcă.');
+  if(mode==='claim'&&org.owner)return fail('Organizator deja preluat de '+org.ownerName+'.');
+  if(mode==='transfer'&&(!manager||!org.owner||!text(req.reason)))return fail('Transferul necesită manager, owner existent și motiv.');
+  const next=mode==='claim'?member(me):member(nbEmail_(req.target));
+  if(!next||next.email===org.owner)return fail('Owner invalid sau neschimbat.');
+  payload.organizations={...org,owner:next.email,ownerName:next.name,revision:id};
+  payload.detail=mode==='claim'?'Preluat de '+next.name:'Transfer '+org.ownerName+' → '+next.name+': '+text(req.reason);
+ }else if(mode==='opportunity'){
+  if(!org)return fail('Selectează organizatorul.');
+  if(req.oppId&&(!opp||opp.orgId!==org.id))return fail('Oportunitate inexistentă.');
+  if(opp&&(!owner&&!manager||opp.revision!==req.revision))return fail('Doar owner-ul sau managerul poate edita versiunea curentă.');
+  const title=text(req.title,220),sourceUrl=text(req.sourceUrl,800),due=text(req.due,10);
+  if(!title||!['Critică','Ridicată','Normală','Scăzută'].includes(req.priority)||due&&!validDate_(due)||sourceUrl&&!safeUrl_(sourceUrl))return fail('Titlu, prioritate, termen sau link invalid.');
+  if(state.opportunities.some(x=>x.orgId===org.id&&x.id!==opp?.id&&nbKey_(x.title)===nbKey_(title)))return fail('Oportunitate deja înregistrată pentru acest organizator.');
+  payload.opportunities={...opp,id:opp?.id||id,orgId:org.id,title,category:text(req.category,80),sourceUrl,source:text(req.source,200),tour:text(req.tour),proposal:text(req.proposal),space:text(req.space,100),period:text(req.period,120),priority:req.priority,due,next:text(req.next,400),stage:opp?.stage||'Identificat',lostReason:opp?.lostReason||'',eventId:opp?.eventId||'',createdAt:opp?.createdAt||at,createdBy:opp?.createdBy||me,revision:id};
+  payload.oppId=payload.opportunities.id;payload.detail=opp?'Fișă oportunitate actualizată':'Oportunitate identificată: '+title;
+ }else if(mode==='activity'){
+  if(!org||!opp||opp.orgId!==org.id||opp.revision!==req.revision||org.revision!==req.orgRevision)return fail('Fișă modificată între timp. Reîncarcă.');
+  if(!owner)return fail('Abordarea poate fi înregistrată numai de owner: '+(org.ownerName||'preia organizatorul întâi')+'.');
+  const stage=text(req.stage,40),channel=text(req.channel,40),detail=text(req.detail,2000),next=text(req.next,400),due=text(req.due,10);
+  const closed=['Contract semnat','Renunțat / pierdut'].includes(stage),reason=text(req.reason,500);
+  if(!NB_STAGES.includes(stage)||stage==='Identificat'||!['Telefon','Email','Întâlnire','WhatsApp','Alt canal','Actualizare internă'].includes(channel)||!detail||!closed&&(!next||!validDate_(due))||stage==='Renunțat / pierdut'&&!reason)return fail('Completează canalul, rezultatul, etapa și următorul pas cu termen (sau motivul pierderii).');
+  if(channel==='Actualizare internă'&&!state.history.some(h=>h.orgId===org.id&&h.action==='activity'&&h.channel!=='Actualizare internă'))return fail('Înregistrează întâi o abordare efectivă.');
+  if(stage==='Opțiune'&&(!opp.eventId||!events.some(e=>e.id===opp.eventId&&['Opțiune','Confirmat'].includes(e.status)&&e.arhivat!=='DA'&&!holdExpired_(e))))return fail('Creează rezervarea în Calendar și asociaz-o mai întâi.');
+  if(stage==='Contract semnat'&&(!opp.eventId||!events.some(e=>e.id===opp.eventId&&e.status==='Confirmat'&&e.arhivat!=='DA')))return fail('Asociază întâi evenimentul confirmat din Calendar.');
+  payload.opportunities={...opp,stage,next:closed?'':next,due:closed?'':due,lostReason:stage==='Renunțat / pierdut'?reason:'',revision:id};
+  payload.channel=channel;payload.stage=stage;payload.first=channel!=='Actualizare internă'&&!state.history.some(h=>h.orgId===org.id&&h.action==='activity'&&h.channel!=='Actualizare internă');
+  payload.detail=detail+(reason?' · Motiv: '+reason:'');
+ }else if(mode==='link'){
+  if(!org||!opp||opp.orgId!==org.id||opp.revision!==req.revision||!owner&&!manager)return fail('Acces sau versiune invalidă.');
+  const eid=text(req.eventId,100),event=events.find(e=>e.id===eid&&e.arhivat!=='DA'&&e.status!=='Anulat');
+  if(!event||holdExpired_(event)||!['Opțiune','Confirmat'].includes(event.status)||state.opportunities.some(x=>x.id!==opp.id&&x.eventId===eid))return fail('Selectează o rezervare/eveniment activ, neasociat.');
+  payload.opportunities={...opp,eventId:eid,revision:id};payload.detail='Referință Calendar: '+eid+' · '+event.titlu;
+ }else if(mode==='help'){
+  if(!org||!opp||opp.orgId!==org.id||!owner||opp.revision!==req.revision||org.revision!==req.orgRevision)return fail('Doar owner-ul poate cere sprijin pentru versiunea curentă.');
+  const targets=Array.isArray(req.targets)?[...new Set(req.targets.map(nbEmail_))]:[],message=text(req.message,1200);
+  if(!message||!targets.length||targets.some(t=>t===me||!member(t)))return fail('Selectează colegii activi și descrie sprijinul necesar.');
+  payload.help={id,orgId:org.id,oppId:opp.id,requester:me,requesterName:user.name,targets,createdAt:at,message,responses:[],closed:false,revision:id};
+  payload.helpId=id;payload.detail='Sprijin solicitat: '+message;
+ }else if(mode==='reply'||mode==='closeHelp'){
+  const h=state.help.find(x=>x.id===req.helpId);
+  if(!h||h.closed||h.revision!==req.revision)return fail('Solicitare închisă sau modificată. Reîncarcă.');
+  const o=state.organizations.find(x=>x.id===h.orgId),message=text(req.message,1200);
+  if(mode==='reply'&&(!h.targets.includes(me)||!message))return fail('Doar colegii solicitați pot răspunde.');
+  if(mode==='closeHelp'&&o?.owner!==me&&!manager)return fail('Doar owner-ul sau managerul poate închide solicitarea.');
+  payload.orgId=h.orgId;payload.oppId=h.oppId;payload.helpId=h.id;
+  payload.help={...h,closed:mode==='closeHelp',responses:mode==='reply'?[...h.responses,{author:me,name:user.name,at,message}]:h.responses,revision:id};
+  payload.detail=mode==='reply'?'Răspuns: '+message:'Solicitare închisă';
+ }else return fail('Acțiune New Business invalidă.');
+ return {payload};
+}
+function nbAction_(req){
+ if(!nbEligible_(USER_))return {error:'Acces New Business refuzat.'};
+ const lock=LockService.getScriptLock();lock.waitLock(20000);
+ try{
+  if(!nbReady_())return {error:'Registrul New Business nu este instalat.'};
+  const state=nbRead_(),members=nbMembers_(),me=nbEmail_(USER_.email);
+  if(!members.some(x=>x.email===me))return {error:'Contul nu este în echipa comercială activă.'};
+  if(req.mode==='read')return {ok:true,newBusiness:{ready:true,members,...state}};
+  const id=String(req.requestId||'');if(!/^[a-zA-Z0-9-]{16,80}$/.test(id))return {error:'Identificator solicitare invalid.'};
+  const old=state.history.find(x=>x.id===id);if(old){if(old.actor!==me||old.action!==req.mode)return {error:'Identificator utilizat.'};return {ok:true,newBusiness:{ready:true,members,...state}};}
+  const at=stamp_(),planned=nbPlan_(state,req,USER_,members,req.mode==='link'||req.mode==='activity'?readAll_(false):[],at,id);
+  if(planned.error)return planned;
+  const encoded=JSON.stringify(planned.payload);if(encoded.length>40000)return {error:'Înregistrare prea mare.'};
+  appendTableRows_(NB_SHEET,NB_COLS,[],[{id,actor:me,actorName:safeText_(USER_.name),at,action:req.mode,payload:encoded}]);
+  SpreadsheetApp.flush();
+  if(req.mode==='help')try{
+   const props=PropertiesService.getScriptProperties();
+   if(props.getProperty('OPERATIONS_ENABLE_NOTIFICATIONS')==='yes'&&props.getProperty('OPERATIONS_ENABLE_NEW_BUSINESS_NOTIFICATIONS')==='yes'){
+    const h=planned.payload.help,o=state.opportunities.find(x=>x.id===h.oppId);
+    h.targets.forEach(to=>MailApp.sendEmail({to,subject:'Republica | 1963 – solicitare New Business',body:USER_.name+' solicită sprijin pentru '+o.title+'.\n\n'+h.message+'\n\nRăspunde în New Business: https://calendar.republica1963.ro/'}));
+   }
+  }catch(e){console.error('New Business notification failed',e);}
+  return {ok:true,newBusiness:{ready:true,members,...nbRead_()}};
+ }finally{lock.releaseLock();}
 }
