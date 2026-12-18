@@ -335,7 +335,7 @@ function renderHome() {
   const viit = live.filter(e => e.data >= today && Number(e.valoare) > 0);
   const deIncasat = viit.reduce((a, e) => a + Math.max(0, (Number(e.valoare) || 0) - (Number(e.avans) || 0)), 0);
   const liveIds = new Set(live.map(e => e.id));
-  const openT = (D.tasks || []).filter(t => t.stare === 'De făcut' && liveIds.has(t.eventId));
+  const openT = (D.tasks || []).filter(t => t.stare === 'De făcut' && operationalTaskInScope(t,live,today));
   const lateAll = openT.filter(t => t.termen && t.termen < today);
   const mine = openT.filter(t => t.responsabil === me);
   const lateMine = mine.filter(t => t.termen && t.termen < today);
@@ -488,7 +488,7 @@ function openBrief(day) {
     if (e.inchide && e.demontaj && (e.dataSfarsit||e.data) === day) add(e.inchide, 'demontaj până la ' + e.demontaj + ', ' + e.spatiu);
   });
   const liveIds = new Set(evs.map(e => e.id));
-  (S.data.tasks || []).filter(t => isOpenTask(t) && t.termen === day && (!t.eventId || S.data.events.some(e=>e.id===t.eventId && e.status!=='Anulat')) && t.modul !== 'montaj').forEach(t => add(t.responsabil || 'fără responsabil', shown(t.sarcina)));
+  (S.data.tasks || []).filter(t => isOpenTask(t) && t.termen === day && operationalTaskInScope(t,S.data.events,day) && t.modul !== 'montaj').forEach(t => add(t.responsabil || 'fără responsabil', shown(t.sarcina)));
   const nepreg = evs.filter(e => e.data === day).map(e => [e, readiness(e)]).filter(([e, r]) => r.total && r.gata < r.total);
   let h = `<div class="brief"><h3>Brief operațional</h3><div class="hint" style="font-size:14px">${esc(longDate(day))} · Republica | 1963</div>
     <div class="bnav noprint"><button class="navbtn" id="bPrev">&#8249; ziua dinainte</button><button class="navbtn" id="bNext">ziua următoare &#8250;</button><button class="navbtn" id="bPrint" style="padding:0 12px">Tipărește</button><button class="navbtn" id="bClose" style="padding:0 12px">Închide</button></div>`;
@@ -878,7 +878,7 @@ function bindDossier(e) {
 function renderTasks() {
   const me = S.data.user && S.data.user.name;
   const live = new Set(S.data.events.map(e => e.id));
-  let list = (S.data.tasks || []).filter(t => t.stare === 'De făcut' && live.has(t.eventId));
+  let list = (S.data.tasks || []).filter(t => t.stare === 'De făcut' && operationalTaskInScope(t,S.data.events,S.data.now));
   if (S.taskScope !== 'toti') list = list.filter(t => t.responsabil === me);
   else if (S.resp) list = list.filter(t => t.responsabil === S.resp);
   list.sort((a, b) => (a.termen || '9').localeCompare(b.termen || '9'));
