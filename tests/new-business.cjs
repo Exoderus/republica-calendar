@@ -19,9 +19,10 @@ assert(run("plan({...addOrg,name:'Other',email:'other@example.test',phone:''},vi
 assert(run("plan({mode:'claim',orgId:org().id,revision:org().revision}).payload"));
 assert(run("plan({mode:'claim',orgId:org().id,revision:org().revision},diana).error"));
 assert(run("plan({mode:'claim',orgId:org().id,revision:'old'},diana).error"));
-assert(run("plan({mode:'opportunity',orgId:org().id,title:'Show',priority:'Ridicată',due:'2026-12-23'},diana).payload"));
-assert(run("plan({mode:'opportunity',orgId:org().id,title:'SHOW',priority:'Ridicată'},diana).error"));
-run("var act=()=>({mode:'activity',orgId:org().id,oppId:opp().id,revision:opp().revision,orgRevision:org().revision,stage:'Abordat',channel:'Email',detail:'Primul contact',next:'Sună',due:'2026-12-23'});");
+assert(run("plan({mode:'opportunity',orgId:org().id,title:'Show',priority:'Ridicată',due:'2026-12-23'},diana).error"));
+assert(run("plan({mode:'opportunity',orgId:org().id,title:'Show',priority:'Ridicată',due:'2026-12-23'}).payload"));
+assert(run("plan({mode:'opportunity',title:'SHOW',priority:'Ridicată'},diana).error"));
+run("var act=()=>({mode:'activity',orgId:org().id,oppId:opp().id,revision:opp().revision,orgRevision:org().revision,stage:'Abordat',channel:'Email',approached:'Contact test',detail:'Primul contact',next:'Sună',due:'2026-12-23'});");
 assert(run("plan(act(),diana).error"));
 assert(run("plan(act(),manager).error")); // managers must transfer before approaching
 assert(run("plan({...act(),detail:''}).error"));
@@ -59,6 +60,40 @@ assert.equal(run("nbEligible_({name:'MATEI JR.',role:'Comunicare'})"),true);
 assert.equal(run("nbEligible_({name:'Mihai',manager:true,readonly:true})"),false);
 run("team_=()=>[...members,{name:'Alina',role:'Comercial',email:'alina@example.test'},{name:'Matei Jr',role:'Comunicare',email:'mateijr@example.test'},{name:'Ioana',role:'Comercial',email:'ioana@example.test'}]");
 assert.equal(run("nbMembers_().map(x=>x.name).sort().join(',')"),'Diana,Ioana,Mara,Matei Jr,Mihai');
+// Prospect first: the opportunity is independently owned with no organizer; initial contact is atomic.
+run(`var leadReq={mode:'opportunity',title:'Artist nou',priority:'Normală',stage:'În discuție',approached:'Agent test',channel:'WhatsApp',detail:'A răspuns',next:'Trimite ofertă',due:'2026-12-24'};
+var lead=()=>state().opportunities.find(x=>x.title==='Artist nou');`);
+assert(run('plan(leadReq,mara).payload'));
+assert.equal(run('lead().orgId'),'');
+assert.equal(run('lead().owner'), 'mara@example.test');
+assert.equal(run('lead().stage'),'În discuție');
+assert.equal(run('lead().approached'),'Agent test');
+assert(run("state().history.some(h=>h.oppId===lead().id&&h.approached==='Agent test'&&h.first)"));
+assert(run("plan({...leadReq,title:'ARTIST NOU'},diana).error"));
+assert(run("plan({...leadReq,title:'Another',stage:'Identificat'},diana).error"));
+assert(run("plan({...leadReq,title:'Another',approached:''},diana).error"));
+run("var nextAct=()=>({mode:'activity',oppId:lead().id,revision:lead().revision,stage:'În negociere',channel:'Telefon',approached:'Agent nou',detail:'Test',next:'Followup',due:'2026-12-24'});");
+assert(run("plan(nextAct(),diana).error"));
+assert(run("plan(nextAct(),mara).payload"));
+assert.equal(run("lead().approached"),'Agent nou');
+assert(run("plan({mode:'help',oppId:lead().id,revision:lead().revision,targets:[diana.email],message:'Cine știe impresarul?'},mara).payload"));
+run("var leadHelp=()=>state().help.find(h=>h.oppId===lead().id)");
+assert(run("plan({mode:'reply',helpId:leadHelp().id,revision:leadHelp().revision,message:'Am contact'},diana).payload"));
+assert(run("plan({mode:'attachOrganizer',oppId:lead().id,revision:lead().revision,targetOrgId:org().id,targetOrgRevision:org().revision},mara).error"));
+assert(run("plan({mode:'transferOpportunity',oppId:lead().id,revision:lead().revision,target:diana.email,reason:'Coordonare'},mara).error"));
+assert(run("plan({mode:'transferOpportunity',oppId:lead().id,revision:lead().revision,target:diana.email,reason:'Coordonare'},manager).payload"));
+assert(run("plan({mode:'attachOrganizer',oppId:lead().id,revision:lead().revision,targetOrgId:org().id,targetOrgRevision:org().revision},diana).payload"));
+assert.equal(run('lead().orgId'),run('org().id'));
+assert.equal(run('nbResponsible_(state(),lead()).owner'),'diana@example.test');
+assert(run("state().history.some(h=>h.oppId===lead().id&&h.approached==='Agent test')"));
+assert(run("plan({mode:'closeHelp',helpId:leadHelp().id,revision:leadHelp().revision},diana).payload"));
+assert(run("plan({mode:'opportunity',title:'Solo',priority:'Normală'},mara).payload"));
+run("var solo=()=>state().opportunities.find(x=>x.title==='Solo')");
+assert(run("plan({mode:'attachOrganizer',oppId:solo().id,revision:solo().revision,name:'New producer'},mara).payload"));
+assert.equal(run("nbResponsible_(state(),solo()).owner"),'mara@example.test');
+assert(run("plan({mode:'opportunity',title:'Fourth',priority:'Normală'},mara).payload"));
+run("var fourth=()=>state().opportunities.find(x=>x.title==='Fourth')");
+assert(run("plan({mode:'attachOrganizer',oppId:fourth().id,revision:fourth().revision,name:'New producer'},mara).error"));
 // Exercise server path with replay, lock and idempotent retry, without touching calendar.
 run(`
 var locked=false,flushed=0,writes=0;
