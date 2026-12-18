@@ -8,6 +8,20 @@ const minOf=t=>/^\\d{2}:\\d{2}$/.test(t||'')?Number(t.slice(0,2))*60+Number(t.sl
 demoData=buildDemo();`,ctx);
 const e=s=>vm.runInContext(s,ctx);
 (async()=>{
+ e("var histEvents=[{id:'old',data:'2026-12-03',status:'Confirmat'},{id:'today',data:'2026-12-18',status:'Confirmat'},{id:'fest',data:'2026-12-10',dataSfarsit:'2026-12-21',status:'Confirmat'},{id:'cancel',data:'2026-12-20',status:'Anulat'},{id:'p1',productionId:'p',data:'2026-12-03',status:'Confirmat'},{id:'p2',productionId:'p',data:'2026-12-20',status:'Confirmat'}];");
+ assert.equal(e("operationalTaskInScope({eventId:'old',sablon:'S11',termen:'2026-11-23'},histEvents,'2026-12-18')"),false);
+ assert.equal(e("operationalTaskInScope({eventId:'old',sablon:'S16',termen:'2026-11-23'},histEvents,'2026-12-18')"),false);
+ assert.equal(e("operationalTaskInScope({eventId:'old',sablon:'S17',termen:'2026-12-05'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({eventId:'old',sablon:'DOC_RESTANT:invoice'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({eventId:'old',modul:'dupa',sablon:'S23'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({eventId:'old',sablon:'CIN05'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({eventId:'old',termen:'2026-12-20'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({eventId:'old',termen:'2026-12-02'},histEvents,'2026-12-18')"),false);
+ assert.equal(e("operationalTaskInScope({eventId:'today',sablon:'S11'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({eventId:'fest',sablon:'S11'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({eventId:'cancel',sablon:'S11'},histEvents,'2026-12-18')"),false);
+ assert.equal(e("operationalTaskInScope({eventId:'p1',productionId:'p',sablon:'S11'},histEvents,'2026-12-18')"),true);
+ assert.equal(e("operationalTaskInScope({termen:'2026-12-01'},histEvents,'2026-12-18')"),true);
  for(const tip of ['Proiecție film','Film tematic','Film multicultural','Cult Nights','Închiriază un film'])assert(e(`isFilmEvent({tip:${JSON.stringify(tip)},spatiu:'Republica Culture Hub'})`));
  assert(!e("isFilmEvent({tip:'Concert',spatiu:'Sala mare'})"));
  assert(!e("isFilmEvent({tip:'Proiecție film',_montaj:'2026-12-03'})"));

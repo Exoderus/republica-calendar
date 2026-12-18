@@ -1045,12 +1045,30 @@ function fmtZi_(d) {
 }
 function h_(s) { return String(s == null ? '' : s).replace(/^'/, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
+// Past preparation is history, not an active obligation. Keep close-out and genuine payment follow-up.
+function historicalTaskFinancial_(t){
+ const code=String(t.sablon||''),title=String(t.sarcina||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ return code==='S17'||code.startsWith('DOC_RESTANT:')||/factura finala|urmare.*incasar|incasar.*termen|rest de incasat|decont final/.test(title);
+}
+function operationalTaskInScope_(t,events,today){
+ if(!t.eventId&&!t.productionId)return true;
+ const linked=events.filter(e=>e.id===t.eventId||t.productionId&&e.productionId===t.productionId).filter(e=>e.status!=='Anulat'&&e.arhivat!=='DA');
+ if(!linked.length)return false;
+ const end=e=>e.dataSfarsit||e.data||'';
+ if(linked.some(e=>!end(e)||end(e)>=today))return true;
+ if(historicalTaskFinancial_(t)||t.modul==='dupa'||['S23','S24','S25','CIN05'].includes(t.sablon))return true;
+ // Preserve explicit, unscheduled or post-event manual follow-up; old automatic preparation isn't actionable.
+ return !t.sablon&&(!t.termen||linked.some(e=>t.termen>end(e)));
+}
+
 function sendDigests_(today, cancelled, onlyName, previewTo) {
   const all = readAll_(false);
     const events = all.filter(e => e.arhivat !== 'DA');
   const byId = {}; events.forEach(e => byId[e.id] = e);
   const allTasks = readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM), templates = readTemplates_();
-  const tasks = allTasks.filter(t => taskOpen_(t) && (!t.eventId || (byId[t.eventId] && byId[t.eventId].status !== STATUS_ANULAT)));
+  const scopedTasks = allTasks.filter(t => taskOpen_(t) && operationalTaskInScope_(t,events,today));
+  const pastFinance = scopedTasks.filter(t => historicalTaskFinancial_(t) && byId[t.eventId] && (byId[t.eventId].dataSfarsit||byId[t.eventId].data)<today);
+  const tasks = scopedTasks.filter(t => !pastFinance.includes(t));
   const tomorrow = addDays_(today, 1);
   const live = events.filter(e => e.status !== STATUS_ANULAT);
   const barDigestRows=barDigestRows_();
@@ -1061,19 +1079,20 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
       .sort((a, b) => a.termen.localeCompare(b.termen));
     const escalated = p.role==='Manager'?tasks.filter(t=>t.responsabil!==p.name&&t.termen&&t.termen<today&&(t.critica==='DA'||templates.some(x=>x.cod===t.sablon&&x.critica))):[];
     const late = mine.filter(t => t.termen < today), now = mine.filter(t => t.termen >= today);
+    const financeFollowup=pastFinance.filter(t=>(t.responsabil===p.name||p.role==='Manager')&&t.termen&&t.termen<=tomorrow);
     const roles = e => [e.responsabil === p.name && 'responsabil', e.deschide === p.name && 'montaj', e.inchide === p.name && 'demontaj'].filter(Boolean);
     const myEv = live.filter(e => (e.data === today || e.data === tomorrow || e.montajData === today || e.montajData === tomorrow) && roles(e).length)
       .sort((a, b) => (a.data + a.start).localeCompare(b.data + b.start));
-    const opts = live.filter(e => e.status === STATUS_OPTIUNE && (e.responsabil ? e.responsabil === p.name : p.name === 'Mihai') && e.optiunePana && e.optiunePana.slice(0,10) <= addDays_(today, ZILE_AVERTIZARE))
+    const opts = live.filter(e => e.status === STATUS_OPTIUNE && (e.dataSfarsit||e.data)>=today && (e.responsabil ? e.responsabil === p.name : p.name === 'Mihai') && e.optiunePana && e.optiunePana.slice(0,10) <= addDays_(today, ZILE_AVERTIZARE))
       .sort((a, b) => a.optiunePana.localeCompare(b.optiunePana));
     const expTxt = e => holdStamp_(e.optiunePana) ? 'HOLD până la '+Utilities.formatDate(new Date(e.optiunePana),TZ,'dd.MM.yyyy HH:mm') : e.optiunePana < today ? `<b style="color:#CB2125">expirată de ${daysBetween_(e.optiunePana, today)} ${daysBetween_(e.optiunePana, today) === 1 ? 'zi' : 'zile'}</b> (era până ${fmtZi_(e.optiunePana)})`
       : e.optiunePana === today ? '<b style="color:#CB2125">expiră azi</b>' : 'expiră ' + fmtZi_(e.optiunePana);
     const barLines=barDigestLines_(barDigestRows,all,p,today,tomorrow);
     const lipsa = []; // omul de la montaj/demontaj nu mai lipsește: dacă nu e ales, e cel de tură
     const anulate = cancelled.filter(e => e.responsabil === p.name);
-    const nepreg = live.filter(e => (e.responsabil === p.name || p.role==='Manager') && e.data >= today && e.data <= addDays_(today, 3))
+    const nepreg = live.filter(e => (e.responsabil === p.name || p.role==='Manager') && (e.dataSfarsit||e.data) >= today && e.data <= addDays_(today, 3))
       .map(e => ({ e: e, r: readiness_(e, allTasks, templates) })).filter(x => x.r.total && x.r.gata < x.r.total);
-    if (!escalated.length && !late.length && !now.length && !myEv.length && !opts.length && !lipsa.length && !anulate.length && !nepreg.length && !barLines.length) return;
+    if (!escalated.length && !late.length && !now.length && !myEv.length && !opts.length && !lipsa.length && !anulate.length && !nepreg.length && !barLines.length && !financeFollowup.length) return;
 
     const evLine = e => `<a href="${APP_URL}#e=${encodeURIComponent(e.id)}" style="color:#24382E"><b>${h_(e.titlu)}</b></a> · ${fmtZi_(e.data)}, ${h_(e.start)}${e.sfarsit ? '–' + h_(e.sfarsit) : ''} · ${h_(e.spatiu)}`;
     const taskLine = t => `${h_(t.sarcina)}<br><span style="color:#6B706C">${byId[t.eventId] ? evLine(byId[t.eventId]) : ''} · termen ${fmtZi_(t.termen)}</span>`;
@@ -1084,6 +1103,7 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
     html += sec('Escaladări echipă', escalated.slice(0,20).map(t=>taskLine(t)+' · '+h_(t.responsabil||'Neatribuit')), '#CB2125');
     html += sec('Întârziate' + (late.length > 15 ? ' (primele 15 din ' + late.length + ')' : ''), late.slice(0, 15).map(taskLine), '#CB2125');
     html += sec('De făcut azi și mâine', now.map(taskLine));
+    html += sec('Financiar · după eveniment',financeFollowup.map(t=>taskLine(t)+' · '+h_(t.responsabil||'Neatribuit')),'#B24732');
     html += sec('Alocări bar · azi și mâine',barLines);
     html += sec('Evenimentele tale, azi și mâine', myEv.map(e => {
       const r = roles(e), extra = [];
@@ -1097,7 +1117,7 @@ function sendDigests_(today, cancelled, onlyName, previewTo) {
     html += sec('Lipsește omul de la montaj sau demontaj', lipsa.map(e => evLine(e) + `<br><span style="color:#6B706C">${!e.deschide ? 'montaj: nimeni ales' : ''}${!e.deschide && !e.inchide ? ' · ' : ''}${!e.inchide ? 'demontaj: nimeni ales' : ''}</span>`), '#B24732');
     html += sec('Anulate automat azi-noapte', anulate.map(e => evLine(e) + `<br><span style="color:#6B706C">opțiunea a expirat și n-a fost confirmată</span>`), '#6B706C');
     html += `<p style="margin:26px 0 0"><a href="${APP_URL}" style="background:#24382E;color:#fff;text-decoration:none;padding:10px 16px;border-radius:8px;display:inline-block">Deschide calendarul</a></p></div>`;
-    const parts = [escalated.length && escalated.length + ' escaladări', nepreg.length && nepreg.length + ' nepregătite', late.length && late.length + ' întârziate', now.length && now.length + ' de făcut', myEv.length && (myEv.length === 1 ? '1 eveniment' : myEv.length + ' evenimente'),
+    const parts = [financeFollowup.length && financeFollowup.length+' urmăriri financiare', escalated.length && escalated.length + ' escaladări', nepreg.length && nepreg.length + ' nepregătite', late.length && late.length + ' întârziate', now.length && now.length + ' de făcut', myEv.length && (myEv.length === 1 ? '1 eveniment' : myEv.length + ' evenimente'),
       opts.length && (opts.length === 1 ? '1 rezervare de confirmat' : opts.length + ' rezervări de confirmat'), anulate.length && anulate.length + ' anulate automat', lipsa.length && 'lipsesc oameni la montaj'].filter(Boolean);
     MailApp.sendEmail({ to: previewTo || p.email, subject: (previewTo ? '[Test, rezumatul lui ' + p.name + '] ' : '') + 'Calendar Republica: ' + (parts.join(', ') || 'rezumatul zilei'), htmlBody: html, name: 'Calendar Republica | 1963' });
     sent++;

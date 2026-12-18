@@ -34,6 +34,22 @@ function managerialCalendarCounts(rows){
  }
  return {events,screenings};
 }
+// Past preparation is history, not an active obligation. Keep close-out and genuine payment follow-up.
+function historicalTaskFinancial(t){
+ const code=String(t.sablon||''),title=String(t.sarcina||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ return code==='S17'||code.startsWith('DOC_RESTANT:')||/factura finala|urmare.*incasar|incasar.*termen|rest de incasat|decont final/.test(title);
+}
+function operationalTaskInScope(t,events,today){
+ if(!t.eventId&&!t.productionId)return true;
+ const linked=events.filter(e=>e.id===t.eventId||t.productionId&&e.productionId===t.productionId).filter(e=>e.status!=='Anulat'&&e.arhivat!=='DA');
+ if(!linked.length)return false;
+ const end=e=>e.dataSfarsit||e.data||'';
+ if(linked.some(e=>!end(e)||end(e)>=today))return true;
+ if(historicalTaskFinancial(t)||t.modul==='dupa'||['S23','S24','S25','CIN05'].includes(t.sablon))return true;
+ // Preserve explicit, unscheduled or post-event manual follow-up; old automatic preparation isn't actionable.
+ return !t.sablon&&(!t.termen||linked.some(e=>t.termen>end(e)));
+}
+
 function isOpenTask(t){return !['Gata','Anulată','Nu se aplică'].includes(t.stare);}
 function splitIds(s){return String(s||'').split(',').map(x=>x.trim()).filter(Boolean);}
 function blockers(t,all){return splitIds(t.dependsOn).filter(id=>!all.some(x=>x.id===id&&['Gata','Nu se aplică'].includes(x.stare)));}
