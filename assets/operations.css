@@ -159,6 +159,7 @@ main{max-width:1540px!important;padding:26px 26px 70px!important}.page-head{disp
 .doc-history {margin:4px 0 12px 12px;padding:8px 10px;border-left:2px solid var(--line,#888);}
 .doc-history summary {cursor:pointer;font-size:.85rem;}
 .doc-exception {border-top:1px solid var(--line,#444);margin-top:16px;padding-top:10px;}
+.doc-calendar-pending.doc-calendar-risk {background:#a16207;color:white;}
 .doc-calendar-risk {display:inline-flex;align-items:center;justify-content:center;background:#b42318;color:white;border-radius:4px;min-width:14px;font-weight:700;}
 .invoice-due {margin-top:6px;}
 @media(max-width:600px){.multi-document-panel .contract-doc{flex-direction:column;}.multi-document-panel .contract-actions{max-width:100%;justify-content:flex-start;}}

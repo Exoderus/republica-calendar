@@ -275,12 +275,12 @@ function renderMonth() {
     ev.slice(0, maxPills).forEach(e => {
       const c = esc(colorOf(e.spatiu));
       const cls = e.status === 'Anulat' ? 'cancel' : (e.status === 'Opțiune' ? 'opt' + (optState(e) === 'expired' ? ' expired' : '') : '');
-      h += `<div class="pill ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" title="${esc(timeRange(e) + ' · ' + e.tip + ' · ' + shown(e.titlu)+(typeof documentRiskText==='function'&&documentRiskText(e)?' · '+documentRiskText(e):''))}" style="background:${c};border-color:${c}">${maxPills > 3 ? esc(e._dayRange==='Toată ziua'?'Toată ziua':e.start) + ' ' : ''}${esc(shown(e.titlu))}${typeof documentRiskText==='function'&&documentRiskText(e)?' <span class="doc-calendar-risk">!</span>':''}</div>`;
+      h += `<div class="pill ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" title="${esc(timeRange(e) + ' · ' + e.tip + ' · ' + shown(e.titlu)+(typeof documentRiskText==='function'&&documentRiskText(e)?' · '+documentRiskText(e):''))}" style="background:${c};border-color:${c}">${maxPills > 3 ? esc(e._dayRange==='Toată ziua'?'Toată ziua':e.start) + ' ' : ''}${esc(shown(e.titlu))}${typeof documentCalendarRisk==='function'?documentCalendarRisk(e):''}</div>`;
     });
     if (ev.length > maxPills) h += `<div class="more">+${ev.length - maxPills}</div>`;
     h += `</div>`;
   }
-  h += `</div><div class="legend"><span><i class="c"></i>Confirmat</span><span><i class="o"></i>Opțiune: dată propusă, neconfirmată</span><span><i class="film-swatch"></i>Film</span><span>Culoarea sălii (margine la filme): ${S.data.lists.spatii.map(x => `<b style="color:${esc(x.color)}">${esc(x.name)}</b>`).join(', ')}</span></div><div class="daypanel" id="dayPanel"></div>`;
+  h += `</div><div class="legend"><span><i class="c"></i>Confirmat</span><span><i class="o"></i>Opțiune: dată propusă, neconfirmată</span><span><i class="film-swatch"></i>Film</span>${typeof documentCalendarLegend==='function'?documentCalendarLegend():''}<span>Culoarea sălii (margine la filme): ${S.data.lists.spatii.map(x => `<b style="color:${esc(x.color)}">${esc(x.name)}</b>`).join(', ')}</span></div><div class="daypanel" id="dayPanel"></div>`;
   $('view').innerHTML = h;
   $('mPrev').onclick = () => { S.month = new Date(m.getFullYear(), m.getMonth() - 1, 1); S.selDay = null; renderMonth(); };
   $('mNext').onclick = () => { S.month = new Date(m.getFullYear(), m.getMonth() + 1, 1); S.selDay = null; renderMonth(); };
@@ -447,11 +447,11 @@ function renderWeek() {
       h += `<div class="wc ${d === today ? 'today' : ''}" data-day="${d}" data-sp="${esc(sp.name)}">` + l.map(e => {
         const cls = e._montaj ? 'mont' : isBlock(e) ? 'blk' : e.status === 'Anulat' ? 'cancel' : e.status === 'Opțiune' ? 'opt' : '';
         const tm = e._montaj ? 'montaj de la ' + e.start : (e.montaj && !e.montajData ? 'montaj ' + e.montaj + ' · ' : '') + timeRange(e);
-        return `<div class="wb ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" style="border-left-color:${esc(colorOf(e.spatiu))}" title="${esc(e.tip + ' · ' + shown(e.titlu)+(typeof documentRiskText==='function'&&documentRiskText(e)?' · '+documentRiskText(e):''))}"><div class="tm">${isFilmEvent(e) ? 'Film · ' : ''}${esc(tm)}${e.status === 'Opțiune' && !e._montaj ? ' · opțiune' : ''}</div><div class="tt">${esc(e._montaj ? 'Montaj: ' + shown(e.titlu).replace(/^Montaj: /, '') : shown(e.titlu))}${typeof documentRiskText==='function'&&documentRiskText(e)?' <span class="doc-calendar-risk">!</span>':''}</div></div>`;
+        return `<div class="wb ${cls} ${isFilmEvent(e) ? 'film-event' : ''}" data-id="${esc(e.id)}" style="border-left-color:${esc(colorOf(e.spatiu))}" title="${esc(e.tip + ' · ' + shown(e.titlu)+(typeof documentRiskText==='function'&&documentRiskText(e)?' · '+documentRiskText(e):''))}"><div class="tm">${isFilmEvent(e) ? 'Film · ' : ''}${esc(tm)}${e.status === 'Opțiune' && !e._montaj ? ' · opțiune' : ''}</div><div class="tt">${esc(e._montaj ? 'Montaj: ' + shown(e.titlu).replace(/^Montaj: /, '') : shown(e.titlu))}${typeof documentCalendarRisk==='function'?documentCalendarRisk(e):''}</div></div>`;
       }).join('') + `<div class="add">+ adaugă</div></div>`;
     });
   });
-  h += `</div><div class="wlegend"><span><i style="background:#E4EEE8"></i>eveniment confirmat</span><span><i class="film-swatch"></i>film</span><span><i style="background:#FADCE3;outline:1px dashed #F2B8C6"></i>opțiune (propusă, neconfirmată)</span><span><i style="background:repeating-linear-gradient(135deg,#F3EFE7 0 4px,#EAE4D8 4px 8px)"></i>montaj în altă zi</span><span>Apasă pe o celulă goală ca să adaugi un eveniment în sala și ziua respectivă.</span></div>`;
+  h += `</div><div class="wlegend"><span><i style="background:#E4EEE8"></i>eveniment confirmat</span><span><i class="film-swatch"></i>film</span><span><i style="background:#FADCE3;outline:1px dashed #F2B8C6"></i>opțiune (propusă, neconfirmată)</span><span><i style="background:repeating-linear-gradient(135deg,#F3EFE7 0 4px,#EAE4D8 4px 8px)"></i>montaj în altă zi</span>${typeof documentCalendarLegend==='function'?documentCalendarLegend():''}<span>Apasă pe o celulă goală ca să adaugi un eveniment în sala și ziua respectivă.</span></div>`;
   $('view').innerHTML = h; bindWeekNav();
   $('view').querySelectorAll('.wb').forEach(b => b.onclick = x => { x.stopPropagation(); openDetail(b.dataset.id); });
   $('view').querySelectorAll('[data-brief]').forEach(b => b.onclick = () => openBrief(b.dataset.brief));

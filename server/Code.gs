@@ -171,6 +171,7 @@ function getData() {
     syncUploadedContractTasks_(all);
     if(docReady) syncDocumentArrears_(all);
     events.forEach(e => delete e._row);
+    const tasks=readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM).map(strip_),today=Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
     return redactData_({
       version: 2, newBusiness:nbSnapshot_(), documentReady:docReady, bar: USER_.accounting ? null : barSnapshot_(all), user: {...USER_, aiCostAdmin: aiCostOwner_(USER_)}, aiReady: contractAiReady_(),
       ...(USER_.finance ? {commissionRates:true, ...invoiceSnapshot_(), ...signatureSnapshot_(), financeReady: !!ss_().getSheetByName(FIN_LEDGER), contractAiReady: contractAiReady_(), financialLedger: financeRead_().map(strip_), archivedFinancialEvents: all.filter(e=>e.arhivat==='DA').map(financeEvent_)} : {}),
@@ -181,14 +182,14 @@ function getData() {
       modules: readModules_(),
       templates: technicalTemplates_(readTemplates_()),
       events: events,
-      tasks: readTable_(SHEET_TASKS, TASK_COLS, TASK_NUM).map(strip_),
+      tasks,
       rider: readTable_(SHEET_RIDER, RIDER_COLS, RIDER_NUM).map(strip_),
       productions: readTable_('Productii', PRODUCTION_COLS, []).map(strip_),
       resources: readTable_('Resurse', RESOURCE_COLS, ['cantitate']).map(strip_),
       reservations: readTable_('RezervariResurse', RESERVATION_COLS, ['cantitate']).map(strip_),
       documents: documentRows_().map(strip_),
-      ...(docReady?{documentCompleteness:documentCompleteness_(events,documentRows_(),invoiceRead_()), ...(USER_.finance?{documentArrears:documentArrears_(all,documentRows_(),invoiceRead_(),financeRead_())}:{})}:{}),
-      now: Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd')
+      ...(docReady?{documentCompleteness:documentCompleteness_(all,documentRows_(),invoiceRead_(),tasks,today).filter(x=>events.some(e=>e.id===x.eventId)), ...(USER_.finance?{documentArrears:documentArrears_(all,documentRows_(),invoiceRead_(),financeRead_())}:{})}:{}),
+      now: today
     });
   } finally {
     lock.releaseLock();
