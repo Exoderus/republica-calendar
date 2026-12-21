@@ -56,6 +56,23 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.locator('#barDayClose').click();
  await page.locator('#barMonth').selectOption('2027-01');
  assert.match(await page.locator('[data-bar-day="2027-01-01"]').innerText(),/Veronica/);
+ // Shared bar traffic alerts in month, week, agenda, event detail and rota. Demo only.
+ await page.evaluate(()=>{window._trafficSaved={events:S.data.events.slice(),rows:S.data.bar.rows.slice()};S.data.events.push({...S.data.events.find(e=>e.id==='DE3'),id:'TRAFFIC_TEST',titlu:'Test trafic 700',data:'2027-01-08',dataSfarsit:'2027-01-08',start:'19:00',sfarsit:'21:00',acces:'19:00',participanti:700,status:'Confirmat'});renderBar();});
+ const cell=page.locator('[data-bar-day="2027-01-08"]');
+ assert.match(await cell.locator('.bar-traffic.red').innerText(),/1\/3 confirmați/);
+ await page.evaluate(()=>{S.month=new Date(2027,0,1);S.selDay=null;setView('luna');});
+ assert.match(await page.locator('.pill[data-id="TRAFFIC_TEST"] .bar-traffic.red').innerText(),/1\/3.*700/);
+ await page.evaluate(()=>{S.week='2027-01-04';v2.timeline=false;setView('sapt');});
+ assert.match(await page.locator('.wb[data-id="TRAFFIC_TEST"] .bar-traffic.red').innerText(),/1\/3.*700/);
+ await page.locator('[data-view="agenda"]').click();
+ assert.match(await page.locator('.ops-card[data-id="TRAFFIC_TEST"] .bar-traffic.red').innerText(),/Personal insuficient.*1\/3/);
+ await page.locator('.ops-card[data-id="TRAFFIC_TEST"]').click();
+ assert.match(await page.locator('#sheet .bar-traffic-detail.red').first().innerText(),/700 participanți/);await page.locator('#dClose').click();
+ await page.evaluate(()=>{for(const cover of ['Mara','Darius'])S.data.bar.rows.push({kind:'support',dateFrom:'2027-01-08',dateTo:'2027-01-08',start:'18:00',end:'22:00',cover,status:'accepted',eventState:'active'});setView('ture');});
+ assert.match(await cell.locator('.bar-traffic.amber').innerText(),/Suport recomandat.*3\/3/);
+ await page.evaluate(()=>{S.data.bar.rows.push({kind:'support',dateFrom:'2027-01-08',dateTo:'2027-01-08',start:'18:00',end:'22:00',cover:'Matei Jr',status:'accepted',eventState:'active'});renderBar();});
+ assert.match(await cell.locator('.bar-traffic.green').innerText(),/Personal suficient.*4\/3/);
+ await page.evaluate(()=>{S.data.events=window._trafficSaved.events;S.data.bar.rows=window._trafficSaved.rows;S.month=new Date(2026,11,1);S.week='2026-11-30';S.selDay=null;delete window._trafficSaved;});
  await page.locator('[data-view="acasa"]').click();
  // The same space and status must display different backgrounds for films and concerts.
  await page.evaluate(()=>{S.data.events.push({...S.data.events.find(e=>e.id==='DE3'),id:'VIS_FILM',titlu:'Film vizual',tip:'Proiecție film',start:'11:00',sfarsit:'12:30',montaj:'',acces:'',module:'cinema'});render();});
