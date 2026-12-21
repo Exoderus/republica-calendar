@@ -95,7 +95,7 @@ test('provisional event support never counts as confirmed, closed date does not 
  assert.equal(ue("barCoverage('2026-12-03',[{kind:'closed',dateFrom:'2026-12-03',dateTo:'2026-12-03',start:'08:00',end:'22:00',status:'accepted'}]).closed"),true);
 });
 test('event summary shows the approved independent Darius shift, actual hours and concurrent staff',()=>{
- ue("var esc=s=>String(s); var event={id:'bal',data:'2026-12-07',start:'19:00'}; var support={kind:'support',dateFrom:'2026-12-07',dateTo:'2026-12-07',start:'19:00',end:'22:00',cover:'Darius',status:'accepted',eventId:'',eventState:'active'}");
+ ue("var esc=s=>String(s), activeEvents=()=>[],holdExpired=()=>false,isBlock=()=>false,estimatedPeople=e=>e.participanti??null,S={data:{bar:{ready:true,rows:[]}}}; var event={id:'bal',data:'2026-12-07',start:'19:00'}; var support={kind:'support',dateFrom:'2026-12-07',dateTo:'2026-12-07',start:'19:00',end:'22:00',cover:'Darius',status:'accepted',eventId:'',eventState:'active'}");
  const html=ue('barEventPresenceHtml(event,[support])');
  assert.match(html,/08:00–19:00.*Veronica/);
  assert.match(html,/19:00–22:00.*La începutul evenimentului.*Veronica, Darius/);
