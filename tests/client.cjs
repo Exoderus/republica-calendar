@@ -215,5 +215,10 @@ const e=s=>vm.runInContext(s,ctx);
  assert.equal(bar("barCoverage('2027-01-04',[imported]).gap"),120);
  assert.equal(bar("barCoverage('2027-01-04',[morning,imported,{kind:'absence',status:'unassigned',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'10:00',end:'22:00',owner:'Silviu'}]).gap"),720);
  assert.equal(bar("Array.from({length:31},(_,i)=>'2027-01-'+String(i+1).padStart(2,'0')).filter(d=>barOwner(d)==='Silviu').length"),14);
- console.log('January rotation and coverage checks passed');
+ bar("var closure={kind:'closed',status:'accepted',dateFrom:'2027-01-01',dateTo:'2027-01-03',start:'08:00',end:'22:00'};var S={data:{bar:{rows:[closure]}}};var jan=Array.from({length:31},(_,i)=>'2027-01-'+String(i+1).padStart(2,'0'))");
+ assert.equal(bar("JSON.stringify(barMonthStats(jan))"),JSON.stringify({Veronica:14,Silviu:14,Raluca:0,closed:3,uncovered:0}));
+ assert.equal(bar("barCoverage('2027-01-01',[closure]).closed"),true);
+ assert.equal(bar("barCoverage('2027-01-03',[closure]).gap"),0);
+ assert.equal(bar("barCoverage('2027-01-04',[closure,morning]).closed"),false);
+ console.log('January rotation, holidays and coverage checks passed');
 }
