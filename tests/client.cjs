@@ -196,3 +196,24 @@ const e=s=>vm.runInContext(s,ctx);
  const freed=await e("demoApi('save',{event:{data:holdDay,start:'18:30',spatiu:'Sala mare',titlu:'Test',tip:'Concert',status:'Confirmat'},opts:{}})");assert(freed.ok);
  console.log('client/demo checks passed (including HOLD)');
 })().catch(err=>{console.error(err);process.exit(1)});
+
+// Isolated tests of the production calendar's actual coverage calculations.
+{
+ const barCtx=vm.createContext({console,Date,Map,Set,Math,renderHome(){},renderTasks(){},openDetail(){}});
+ vm.runInContext(fs.readFileSync('assets/bar.js','utf8'),barCtx);
+ const bar=s=>vm.runInContext(s,barCtx);
+ assert.equal(bar("barOwner('2027-01-04')"),'Silviu');
+ assert.equal(bar("barOwner('2027-01-05')"),'Silviu');
+ assert.equal(bar("barOwner('2027-01-06')"),'Veronica');
+ assert.equal(bar("barOwner('2027-01-08')"),'Silviu');
+ assert.equal(bar("barOwner('2027-02-01')"),'Silviu');
+ assert.equal(bar("barOwner('2027-01-02')"),'');
+ bar("var morning={id:'morning',kind:'support',status:'accepted',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'08:00',end:'10:00',cover:'Mihai'};var imported={id:'BAR-261221-GCE2',kind:'support',status:'accepted',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'10:00',end:'22:00',cover:'Silviu'}");
+ assert.equal(bar("barCoverage('2027-01-04',[morning,imported]).gap"),0);
+ assert.equal(bar("barCoverage('2027-01-04',[morning,imported]).segments[0].people.join(',')"),'Mihai');
+ assert.equal(bar("barCoverage('2027-01-04',[morning,imported]).segments[1].people.join(',')"),'Silviu');
+ assert.equal(bar("barCoverage('2027-01-04',[imported]).gap"),120);
+ assert.equal(bar("barCoverage('2027-01-04',[morning,imported,{kind:'absence',status:'unassigned',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'10:00',end:'22:00',owner:'Silviu'}]).gap"),720);
+ assert.equal(bar("Array.from({length:31},(_,i)=>'2027-01-'+String(i+1).padStart(2,'0')).filter(d=>barOwner(d)==='Silviu').length"),14);
+ console.log('January rotation and coverage checks passed');
+}
