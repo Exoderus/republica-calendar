@@ -845,4 +845,20 @@ test('daily email omits past preparation and preserves separate financial follow
  assert.equal(emails.length,2);
  for(const mail of emails){assert(!mail.htmlBody.includes('Old rider'));assert(!mail.htmlBody.includes('Old option'));assert(mail.htmlBody.includes('Future rider'));assert(mail.htmlBody.includes('Financiar · după eveniment'));assert(mail.htmlBody.includes('Final invoice'));}
 });
+test('January permanent bar rotation preserves history and absorbs imported rows',()=>{
+ assert.equal(ev("barOwner_('2026-12-03')"),'Veronica');
+ assert.equal(ev("barOwner_('2026-12-05')"),'Raluca');
+ assert.equal(ev("barOwner_('2027-01-02')"),'');
+ assert.equal(ev("barOwner_('2027-01-04')"),'Silviu');
+ assert.equal(ev("barOwner_('2027-01-05')"),'Silviu');
+ assert.equal(ev("barOwner_('2027-01-06')"),'Veronica');
+ assert.equal(ev("barOwner_('2027-01-07')"),'Veronica');
+ assert.equal(ev("barOwner_('2027-01-08')"),'Silviu');
+ assert.equal(ev("barOwner_('2027-02-01')"),'Silviu');
+ assert.equal(ev("barBaseStart_('2027-01-03')"),'08:00');
+ assert.equal(ev("barBaseStart_('2027-01-04')"),'10:00');
+ assert.equal(ev("barPerson_('Silviu')"),'Silviu');
+ assert.equal(ev("barImportedBase_({id:'BAR-261221-GCE2',kind:'support',status:'accepted',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'10:00',end:'22:00',cover:'Silviu'})"),true);
+ assert.equal(ev("barImportedBase_({id:'BAR-261221-FF58',kind:'support',status:'accepted',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'08:00',end:'10:00',cover:'Mihai'})"),false);
+});
 console.log(checks.length+' backend checks passed');
