@@ -1,7 +1,7 @@
 /* Cache static shell only: never cache OAuth tokens, API calls or spreadsheet data.
    On offline startup the shell can load, but the live data remains online-only. */
-const CACHE = 'republica-operations-v3-shell-57';
-const ASSETS = ['./','index.html','config.js','assets/base.css','assets/operations.css?v=55','assets/core.js?v=52','assets/demo.js?v=48','assets/legacy.js?v=55','assets/operations.js?v=55','assets/bar.js?v=53','assets/new-business.js?v=2','assets/boot.js','assets/google-loader.js','logo-white.png','logo.png','icon-192.png','icon-512.png','manifest.webmanifest'];
+const CACHE = 'republica-operations-v3-shell-58';
+const ASSETS = ['./','index.html','config.js','assets/base.css','assets/operations.css?v=56','assets/core.js?v=52','assets/demo.js?v=48','assets/legacy.js?v=55','assets/operations.js?v=55','assets/bar.js?v=54','assets/new-business.js?v=2','assets/boot.js','assets/google-loader.js','logo-white.png','logo.png','icon-192.png','icon-512.png','manifest.webmanifest'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate', event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('republica-operations-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{
