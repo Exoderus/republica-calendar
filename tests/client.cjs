@@ -220,5 +220,20 @@ const e=s=>vm.runInContext(s,ctx);
  assert.equal(bar("barCoverage('2027-01-01',[closure]).closed"),true);
  assert.equal(bar("barCoverage('2027-01-03',[closure]).gap"),0);
  assert.equal(bar("barCoverage('2027-01-04',[closure,morning]).closed"),false);
- console.log('January rotation, holidays and coverage checks passed');
+ // Thresholds, staffing segments, overlapping load, pending vs confirmed and optional recommendation.
+ bar("var holdExpired=()=>false,optState=()=>'',isBlock=e=>e.tip==='Blocaj',estimatedPeople=e=>e.participanti??null; var date='2027-01-08', evt=(id,n,start='19:00',sfarsit='20:00',extra={})=>({id,data:date,start,sfarsit,status:'Confirmat',participanti:n,...extra}); var cov=(n,p=0)=>({closed:false,segments:[{start:'08:00',end:'22:00',people:Array.from({length:n},(_,i)=>'p'+i),pending:Array.from({length:p},(_,i)=>'q'+i)}]}); var calc=(n,staff,pending=0)=>barTrafficSummary(barTrafficIntervals(date,cov(staff,pending),[evt('a',n)]));");
+ for(const [n,min] of [[0,1],[79,1],[80,2],[200,2],[201,3],[400,3],[401,3],[700,3]])assert.equal(bar(`barMinimum(${n})`),min);
+ assert.equal(bar("calc(200,2).level"),'green');assert.equal(bar("calc(201,2).level"),'red');
+ assert.equal(bar("calc(700,1,2).deficit"),2);assert.equal(bar("calc(700,1,2).planned"),3);
+ assert.equal(bar("calc(700,3).level"),'amber');assert.equal(bar("calc(700,4).level"),'green');
+ assert.equal(bar("calc(400,3).level"),'green');assert.equal(bar("calc(401,3).level"),'amber');
+ assert.equal(bar("barTrafficSummary(barTrafficIntervals(date,cov(2),[evt('a',150),evt('b',100,'20:00','21:00')])).n"),250);
+ assert.equal(bar("barTrafficSummary(barTrafficIntervals(date,cov(2),[evt('a',150),evt('b',100,'20:00','21:00')])).deficit"),1);
+ assert.equal(bar("barTrafficSummary(barTrafficIntervals(date,cov(2),[evt('a',150,'09:00','10:00'),evt('b',100,'19:00','20:00')])).level"),'green');
+ assert.equal(bar("barTrafficSummary(barTrafficIntervals(date,{closed:true,segments:[]},[evt('a',700)]))"),null);
+ assert.equal(bar("barTrafficIntervals(date,cov(1),[evt('a',null)]).length"),0);
+ assert.equal(bar("barTrafficIntervals(date,cov(1),[evt('a',700,'19:00','20:00',{dataSfarsit:'2027-01-09'})]).length"),0);
+ assert.equal(bar("barTrafficSummary(barTrafficIntervals(date,cov(2),[evt('a',100),evt('b',null)])).missing"),true);
+ assert.equal(bar("barTrafficSummary(barTrafficIntervals(date,{closed:false,segments:[{start:'08:00',end:'18:00',people:['a','b','c'],pending:[]},{start:'18:00',end:'22:00',people:['a'],pending:[]}]},[evt('a',700)])).confirmed"),1);
+ console.log('January rotation, holidays, overlap and traffic thresholds passed');
 }
