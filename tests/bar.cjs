@@ -6,7 +6,9 @@ const test=(name,fn)=>{fn();console.log('PASS',name);};
 test('real rotation and complete 394-day period, including year transition',()=>{
  assert.equal(ev("barOwner_('2026-12-03')"),'Veronica');assert.equal(ev("barOwner_('2026-12-04')"),'Veronica');assert.equal(ev("barOwner_('2026-12-05')"),'Raluca');assert.equal(ev("barOwner_('2027-01-01')"),'Veronica');assert.equal(ev("barOwner_('2026-12-09')"),'');assert.equal(ev("barOwner_('2026-12-10')"),'');assert.equal(ev("barOwner_('2026-12-11')"),'Veronica');
  assert.equal(ev("barDays_('2026-12-03','2027-12-31').length"),394);
- assert.equal(ev("barDays_('2027-01-01','2027-12-31').filter(d=>barOwner_(d)==='Veronica').length"),183);
+ assert.equal(ev("barDays_('2027-01-01','2027-12-31').filter(d=>barOwner_(d)==='Veronica').length"),181);
+ assert.equal(ev("barDays_('2027-01-01','2027-12-31').filter(d=>barOwner_(d)==='Silviu').length"),182);
+ assert.equal(ev("barDays_('2027-01-01','2027-12-31').filter(d=>!barOwner_(d)).length"),2);
 });
 ev(`var fixtureBar=[],fixtureEvents=[{id:'live',data:'2026-12-03',status:'Confirmat'},{id:'hold',data:'2026-12-04',status:'Opțiune'},{id:'other',data:'2026-12-03',status:'Anulat'}];var modifiedSheets=[];
 barReady_=()=>true;barRows_=()=>fixtureBar.map((r,i)=>({...r,_row:i+2}));readAll_=()=>fixtureEvents;team_=()=>[{name:'Mara',email:'mara@example.test'},{name:'Matei Jr.',email:'matei@example.test'}];
@@ -120,3 +122,5 @@ test('migration requires verified data backup before creating only a new sheet; 
 });
 
 test('coordinator may request but not force confirmation or modify existing rows',()=>{ev("barReady_=()=>true;fixtureBar=[];team_=()=>[{name:'Mara',email:'mara@example.test'},{name:'Matei Jr.',email:'matei@example.test'},{name:'Darius',email:'darius@example.test'}];USER_={name:'Mara',email:'mara@example.test'};var request={kind:'support',dateFrom:'2026-12-10',dateTo:'2026-12-10',start:'16:00',end:'20:00',cover:'Darius'}");assert.ok(ev("barSave_({row:{...request,confirmed:true}}).error"));assert.equal(ev("barSave_({row:request}).ok"),true);assert.equal(ev("fixtureBar[0].status"),"pending");assert.equal(ev("barSnapshot_().rows[0].requestedBy"),"Mara");assert.ok(ev("barSave_({row:{...request,id:fixtureBar[0].id,revision:fixtureBar[0].revision}}).error"));ev("USER_={name:'Darius',email:'darius@example.test'}");assert.equal(ev("actionAllowed_(USER_,'bar_save')"),false);assert.equal(ev("barChange_({id:fixtureBar[0].id,revision:fixtureBar[0].revision,status:'accepted'},false).ok"),true);});
+
+test('new permanent Silviu accepts absence and ignores prior imported support',()=>{ev("fixtureBar=[{id:'BAR-261221-GCE2',kind:'support',status:'accepted',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'10:00',end:'22:00',cover:'Silviu'}];USER_={name:'Mihai',manager:true};team_=()=>[{name:'Silviu',role:'Operațional'},{name:'Mihai',role:'Manager'}]");assert.equal(ev('barSnapshot_().rows.length'),0);assert.equal(ev("barSave_({row:{kind:'absence',dateFrom:'2027-01-04',dateTo:'2027-01-04',start:'10:00',end:'22:00',owner:'Silviu',cover:'Mihai',confirmed:true}}).ok"),true);assert.equal(ev('fixtureBar.length'),2);assert.equal(ev("barSnapshot_().rows[0].owner"),'Silviu');});
